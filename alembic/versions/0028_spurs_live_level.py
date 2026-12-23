@@ -1,10 +1,3 @@
-"""Add subscribers.live_level (all / key Spurs in-play alert level).
-
-Revision ID: 0028
-Revises: 0027
-Create Date: 2026-12-19
-"""
-
 from alembic import op
 
 revision = "0028"
@@ -14,7 +7,6 @@ depends_on = None
 
 
 def _has_live_level() -> bool | None:
-    """None when the table is absent: init_db() creates it with the column on first boot."""
     bind = op.get_bind()
     cols = bind.exec_driver_sql("PRAGMA table_info(subscribers)").fetchall()
     if not cols:

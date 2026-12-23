@@ -20,16 +20,13 @@ logger = logging.getLogger(__name__)
 
 _ics_cache = TTLKeyCache(default_ttl=ICS_CACHE_TTL)
 _ics_flight = SingleFlight()
-# url -> (monotonic time, bytes) of the last fetch with timed events; served when a fetch fails.
 _ics_last_good: dict[str, tuple[float, bytes]] = {}
 _ICS_LAST_GOOD_MAX_AGE = 24 * 3600
-# The full ICS calendar body is larger than the other calls here, so it gets
-# more time than T_NORMAL.
 _ICS_TIMEOUT = aiohttp.ClientTimeout(total=40)
 # Parsed-event memo keyed by payload hash. Bounded: a feed that stamps a generation
 # time on every export would otherwise add an entry per fetch, forever.
 _ICS_PARSED_MAX = 32
-_ics_parsed_cache: dict[int, list] = {}  # {hash(bytes): parsed_events}
+_ics_parsed_cache: dict[int, list] = {}
 
 _TEAM_SHORT = {
     "atletico madrid": "Atletico",
@@ -63,7 +60,6 @@ async def fetch_ics_bytes(url: str, session: aiohttp.ClientSession | None = None
 
 
 async def fetch_ics_bytes_cached(url: str, *, max_stale_s: float | None = None) -> bytes:
-    """ICS bytes within the TTL; max_stale_s serves the last good copy up to that old and refreshes in the background."""
     cached = _ics_cache.get(url)
     if cached is not None:
         return cached
@@ -78,8 +74,6 @@ async def fetch_ics_bytes_cached(url: str, *, max_stale_s: float | None = None) 
 async def _fetch_ics_uncached(url: str) -> bytes:
     from utils.failure_alert import record_failure, record_success
 
-    # Label by calendar, not by full URL: the URLs come from env and one of them
-    # is a private subscription link.
     if "f1" in url.lower():
         label = "F1 calendar (ICS)"
     elif url == KOR_NT_ICS_URL:
@@ -149,8 +143,6 @@ def parse_events(ics_bytes: bytes) -> list:
             }
         )
     if len(_ics_parsed_cache) >= _ICS_PARSED_MAX:
-        # Simple FIFO eviction: only a couple of calendars are ever live, so the
-        # cap exists to survive a churning payload, not to be a smart cache.
         _ics_parsed_cache.pop(next(iter(_ics_parsed_cache)), None)
     _ics_parsed_cache[cache_key] = events
     return events
@@ -168,7 +160,6 @@ def find_next_event(events) -> dict | None:
 
 
 def _earliest_in_window(events, ahead_min: int) -> dict | None:
-    """Earliest event with kickoff from 150min ago (full match length) to *ahead_min* ahead."""
     now = datetime.now(KST)
     window_start = now - timedelta(minutes=150)
     window_end = now + timedelta(minutes=ahead_min)
@@ -180,15 +171,10 @@ def _earliest_in_window(events, ahead_min: int) -> dict | None:
 
 
 def find_lineup_window_match(events) -> dict | None:
-    """Lineup loop: return match within kickoff -90min ~ +150min.
-    150min covers: regular time (90) + half-time (15) + extra time (30) + penalties (15)."""
     return _earliest_in_window(events, 90)
 
 
 def find_recent_spurs_match(events, hours: int = 3) -> dict | None:
-    """Return a match whose kickoff has passed but is within the last *hours*.
-    A tie decided in extra time only settles around kickoff+3h, so result_loop
-    passes a wider window than the default."""
     now = datetime.now(KST)
     window = now - timedelta(hours=hours)
     recent = sorted(
@@ -200,11 +186,9 @@ def find_recent_spurs_match(events, hours: int = 3) -> dict | None:
 
 
 def find_live_match(events) -> dict | None:
-    """Live score loop: return match within kickoff -5min ~ +150min."""
     return _earliest_in_window(events, 5)
 
 
-# (summary needles, i18n key, short-form literal or None); first match wins.
 _F1_SESSIONS = (
     (("sprint shootout", "sprint qualifying", "sprint qualification"), "f1_sprint_q", None),
     (("sprint",), "f1_sprint", None),
@@ -238,7 +222,6 @@ def f1_session_short(summary: str) -> str:
 
 
 def f1_is_race(summary: str) -> bool:
-    """True when *summary* is the Grand Prix race session (sprint excluded)."""
     row = _f1_match(summary)
     return bool(row) and row[1] == "f1_race"
 
@@ -301,8 +284,6 @@ _SIDE = re.compile(r"^(\W*)(.*?)\s*(\(\d+\s*-\s*\d+\))?\s*$")
 
 
 def ko_match_title(summary: str) -> str:
-    """Football ICS summary with each side mapped through ko_team_name; flags and a trailing
-    score kept. Anything that is not exactly "home - away" comes back unchanged."""
     from utils.fotmob import ko_team_name
 
     sides = _MATCH_SPLIT.split(summary.strip())
@@ -319,13 +300,11 @@ _LEAD_MARK = re.compile(r"^[^\w(]+")
 
 
 def plain_match_title(summary: str) -> str:
-    """ko_match_title without the per-side flags/emoji, so both sides read alike."""
     title = ko_match_title(_LEAD_MARK.sub("", summary))
     return " - ".join(_LEAD_MARK.sub("", side) for side in _MATCH_SPLIT.split(title))
 
 
 def venue_line(match: str, location: str) -> str:
-    """Stadium plus the listed home side; FotMob lists the nominal home first even at neutral venues."""
     from utils.i18n import t as _t
 
     if not location:
@@ -340,7 +319,6 @@ def venue_line(match: str, location: str) -> str:
 
 
 def notify_card(prefix: str, title: str, ev, sections: list[str], accent: int) -> "Card":
-    """Pre-start DM card (D-1 / M-30 / M-10); *title* is the F1 session label or empty."""
     from utils.cards import Card
     from utils.i18n import t as _t, weekday_ko
 
@@ -348,7 +326,6 @@ def notify_card(prefix: str, title: str, ev, sections: list[str], accent: int) -
     when = start.strftime(f"%m/%d ({weekday_ko(start)}) %H:%M")
     match = re.sub(r"^\W+", "", ev["summary"])
     if title and _f1_match(match):
-        # The title already names the series and the session; keep only the GP name.
         match = f1_gp_name(match).removeprefix("F1 ").strip()
     elif not title:
         match = plain_match_title(match)
@@ -365,7 +342,6 @@ def notify_card(prefix: str, title: str, ev, sections: list[str], accent: int) -
 
 
 def bbf1_card(gp_name: str, sessions: list, standings: list[str]) -> "Card":
-    """/bbs F1 button card: next GP session times, then the standings sections."""
     from utils.cards import ACCENT_F1, Card, heading
     from utils.i18n import t as _t, weekday_ko
 
@@ -374,7 +350,6 @@ def bbf1_card(gp_name: str, sessions: list, standings: list[str]) -> "Card":
     for ev in sessions:
         t = ev["start_kst"].strftime(f"%m/%d ({weekday_ko(ev['start_kst'])}) %H:%M")
         line = f"{f1_session_short(ev['summary'])} {t}"
-        # Three hours is the race's red-flag cap, so a struck line is surely over.
         done = ev["start_kst"] + timedelta(hours=3) < now
         lines.append(f"~~{line}~~" if done else f"**{line}**")
     return Card(ACCENT_F1, f"\U0001f3ce {gp_name}", "KST", ["\n".join(lines), *standings])
@@ -382,7 +357,6 @@ def bbf1_card(gp_name: str, sessions: list, standings: list[str]) -> "Card":
 
 _standings_cache = TTLKeyCache(default_ttl=3600)
 _standings_flight = SingleFlight()
-# season -> (monotonic, result); a week's bound keeps a new season from showing last season's table.
 _standings_last_good: dict[str, tuple[float, tuple]] = {}
 _LAST_GOOD_MAX_AGE_S = 7 * 86400
 
@@ -392,7 +366,6 @@ _JOLPICA_DRIVER_URL = "https://api.jolpi.ca/ergast/f1/{season}/last/driverStandi
 _JOLPICA_CONSTRUCTOR_URL = "https://api.jolpi.ca/ergast/f1/{season}/last/constructorStandings.json"
 
 
-# season -> error of the last uncached fetch (None = ok); the standings loop alerts off it.
 _standings_error: dict[str, str | None] = {}
 
 
@@ -403,9 +376,6 @@ def standings_fetch_error(season: str = "current") -> str | None:
 async def fetch_f1_standings(
     session: aiohttp.ClientSession, season: str = "current", *, max_stale_s: float | None = None
 ) -> tuple:
-    """Jolpica standings of *season* ("current" or a year): (drivers, constructors, round_no, season_year).
-    ([], [], None, None) on failure or an empty season (the latter cached briefly). max_stale_s: past
-    the TTL, serve the last good result up to that old and refresh in the background."""
     cached = _standings_cache.get(season)
     if cached is not None:
         return cached
@@ -431,7 +401,6 @@ async def fetch_f1_standings(
 
 
 async def _fetch_f1_standings_uncached(session: aiohttp.ClientSession, season: str) -> tuple | None:
-    """Result tuple, or None when the fetch or parse failed."""
 
     async def _get_json(url: str):
         async with session.get(url, timeout=T_NORMAL) as r:
@@ -487,8 +456,6 @@ _PODIUM_MEDALS = {1: "🥇", 2: "🥈", 3: "🥉"}
 
 
 async def fetch_f1_last_result(session: aiohttp.ClientSession) -> dict | None:
-    """Latest race from Jolpica /current/last/results.json, or None on failure.
-    Keys: season, round, raceName, date, results (every entry, API order)."""
     try:
         timeout = T_NORMAL
         async with session.get(_JOLPICA_LAST_RESULT_URL, timeout=timeout) as r:
@@ -507,8 +474,8 @@ async def fetch_f1_last_result(session: aiohttp.ClientSession) -> dict | None:
             "season": race.get("season", ""),
             "round": race.get("round", ""),
             "raceName": race.get("raceName", ""),
-            "date": race.get("date", ""),  # "YYYY-MM-DD" for stale guard
-            "time": race.get("time", ""),  # "HH:MM:SSZ" race start (UTC)
+            "date": race.get("date", ""),
+            "time": race.get("time", ""),
             "results": race.get("Results", []),
         }
     except (KeyError, IndexError, TypeError):
@@ -518,8 +485,6 @@ async def fetch_f1_last_result(session: aiohttp.ClientSession) -> dict | None:
 def format_f1_race_result(
     race_data: dict, sent_positions: dict[str, int] | None = None, extra_section: str = ""
 ) -> "Card":
-    """F1 race result DM card: top 10 with grid delta, fastest lap, not classified.
-    sent_positions (driver code -> position) renders the revision card: change vs the sent position."""
     from utils.cards import ACCENT_F1, Card
     from utils.i18n import t as _t
 
@@ -600,7 +565,6 @@ def _points(v) -> float:
 
 
 def _grid_suffix(grid, pos: int) -> str:
-    """Grid-to-finish delta suffix: ' ▲n' / ' ▼n', ' (PL)' for pit-lane start, '' otherwise."""
     if grid == "0":
         return " (PL)"
     try:
@@ -619,8 +583,6 @@ def f1_standings_sections(
     driver_deltas: dict | None = None,
     constructor_deltas: dict | None = None,
 ) -> list[str]:
-    """Top-5 driver and constructor standings as two card sections (code tables, ~30 columns).
-    Deltas map driver code / constructor name to points gained; only positive values render (" +N")."""
     from utils.cards import heading
     from utils.i18n import t as _t
 
@@ -669,7 +631,6 @@ def f1_standings_sections(
 
 
 def f1_standings_card(drivers: list, constructors: list, round_no, **deltas) -> "Card":
-    """Standings-change DM card; summary is the top three drivers."""
     from utils.cards import ACCENT_F1, Card
     from utils.i18n import t as _t
 

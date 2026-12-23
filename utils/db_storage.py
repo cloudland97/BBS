@@ -1,5 +1,3 @@
-"""SQLite-backed storage for persistent state: notification dedupe, subscribers, guild settings."""
-
 import re
 from datetime import datetime, timedelta, timezone
 
@@ -7,16 +5,12 @@ from utils.database import get_db, init_db
 from utils.cache import TTLKeyCache
 
 _ISO_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[+-]\d{2}:\d{2}|Z)?")
-# Keys whose first 10 characters are a plain YYYY-MM-DD date, so they can be
-# compared against a cutoff as strings.
 _DATE_PREFIX_RE = re.compile(r"^\d{4}-\d{2}-\d{2}")
 
-# Subscriber list cache — TTL 60s, invalidated on subscribe/unsubscribe
 _subscribers_cache = TTLKeyCache(default_ttl=60)
 
 
 def ensure_db():
-    """Initialize the SQLite database (called on startup)."""
     init_db()
 
 
@@ -24,7 +18,6 @@ def ensure_db():
 
 
 def _load_category(category: str) -> dict:
-    """Return {state_key: True} for a given category."""
     with get_db() as conn:
         rows = conn.execute(
             "SELECT state_key FROM notification_state WHERE category = ?",
@@ -60,7 +53,6 @@ def make_subscriber_crud(table: str):
 
 
 def mark_notification_sent(category: str, state_key: str) -> bool:
-    """Insert (category, state_key) if absent; True if newly inserted, False on duplicate."""
     with get_db() as conn:
         rowcount = conn.execute(
             "INSERT OR IGNORE INTO notification_state (category, state_key) VALUES (?, ?)",
@@ -70,9 +62,6 @@ def mark_notification_sent(category: str, state_key: str) -> bool:
 
 
 def clear_notification_sent(category: str, state_key: str) -> None:
-    """Drop a dedup key so a failed send can be retried inside its alert window.
-
-    Releases the pre-fetch claim, so a transient upstream error does not cost the day's alert."""
     with get_db() as conn:
         conn.execute(
             "DELETE FROM notification_state WHERE category = ? AND state_key = ?",
@@ -81,12 +70,10 @@ def clear_notification_sent(category: str, state_key: str) -> None:
 
 
 def _like_prefix(prefix: str) -> str:
-    """Escape *prefix* for a LIKE ... ESCAPE '\\' match (rate keys are full of underscores, which LIKE reads as wildcards)."""
     return prefix.replace("\\", "\\\\").replace("%", r"\%").replace("_", r"\_") + "%"
 
 
 def latest_notification_key(category: str, prefix: str) -> str | None:
-    """Newest stored key in *category* starting with *prefix*; rowid breaks created_at ties."""
     with get_db() as conn:
         row = conn.execute(
             "SELECT state_key FROM notification_state WHERE category = ?"
@@ -98,7 +85,6 @@ def latest_notification_key(category: str, prefix: str) -> str | None:
 
 
 def has_notification_key(category: str, state_key: str) -> bool:
-    """True when this exact key is recorded; a pure read that never claims (unlike mark_notification_sent)."""
     with get_db() as conn:
         row = conn.execute(
             "SELECT 1 FROM notification_state WHERE category = ? AND state_key = ?",
@@ -108,7 +94,6 @@ def has_notification_key(category: str, state_key: str) -> bool:
 
 
 def latest_notification_time(category: str) -> datetime | None:
-    """When *category* last recorded a key, as aware UTC (created_at is naive UTC CURRENT_TIMESTAMP)."""
     with get_db() as conn:
         row = conn.execute(
             "SELECT MAX(created_at) AS last FROM notification_state WHERE category = ?",
@@ -124,7 +109,6 @@ def latest_notification_time(category: str) -> datetime | None:
 
 
 def notification_keys_with_prefix(category: str, prefix: str, limit: int = 200) -> list[str]:
-    """Stored keys in *category* starting with *prefix*, newest first; callers filter key format."""
     with get_db() as conn:
         rows = conn.execute(
             "SELECT state_key FROM notification_state WHERE category = ?"
@@ -136,7 +120,6 @@ def notification_keys_with_prefix(category: str, prefix: str, limit: int = 200) 
 
 
 def _event_key_expired(key: str, cutoff: datetime) -> bool:
-    """True when the ISO timestamp inside *key* is at or before *cutoff*; keys without one never expire."""
     m = _ISO_RE.search(key)
     if not m:
         return False
@@ -177,7 +160,6 @@ def prune_dated_notification_keys() -> int:
 
 
 def make_key(source: str, uid: str, start_iso: str, kind: str) -> str:
-    """Build a composite notification state key."""
     return f"{source}:{uid}:{start_iso}:{kind}"
 
 
@@ -212,12 +194,10 @@ def get_subscribers_for_source(source: str) -> list:
 
 
 SPURS_LIVE_LEVELS = ("all", "key")
-# Shares _subscribers_cache so add/remove_subscriber invalidate it too.
 _SPURS_KEY_ONLY_CACHE_KEY = "__spurs_live_key_only__"
 
 
 def get_spurs_live_level(user_id: int) -> str:
-    """Return the subscriber's Spurs in-play alert level, "all" when there is no row."""
     with get_db() as conn:
         row = conn.execute(
             "SELECT live_level FROM subscribers WHERE user_id = ?", (user_id,)
@@ -226,7 +206,6 @@ def get_spurs_live_level(user_id: int) -> str:
 
 
 def set_spurs_live_level(user_id: int, level: str) -> None:
-    """Set the Spurs in-play alert level of an existing subscriber row."""
     if level not in SPURS_LIVE_LEVELS:
         raise ValueError(f"invalid spurs live level: {level!r}")
     with get_db() as conn:
@@ -235,7 +214,6 @@ def set_spurs_live_level(user_id: int, level: str) -> None:
 
 
 def get_spurs_key_only_uids() -> frozenset:
-    """Return user_ids whose Spurs in-play level is 'key'."""
     cached = _subscribers_cache.get(_SPURS_KEY_ONLY_CACHE_KEY)
     if cached is not None:
         return cached
@@ -246,7 +224,6 @@ def get_spurs_key_only_uids() -> frozenset:
     return result
 
 
-# South Korea national team subscribers: separate from `subscribers`, so mode 'all' excludes them.
 (
     add_kor_nt_subscriber,
     remove_kor_nt_subscriber,
@@ -265,7 +242,6 @@ def get_subscriber_mode(user_id: int):
 
 
 def load_guild_settings() -> dict:
-    """Return {guild_id_str: {channel_id, feed_message_id}} dict."""
     with get_db() as conn:
         rows = conn.execute(
             "SELECT guild_id, channel_id, feed_message_id FROM guild_settings"

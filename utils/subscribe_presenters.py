@@ -1,5 +1,3 @@
-"""Presenter helpers for the bbup subscription panel."""
-
 import asyncio
 import logging
 from typing import Any
@@ -165,7 +163,6 @@ async def _welcome_morning(user: Any) -> None:
     from utils.util_presenters import fetch_bbday_content
 
     now = datetime.now(KST)
-    # Before today's briefing the loop sends it anyway; a card now would arrive twice.
     if (now.hour, now.minute) < (MORNING_ALERT_HOUR, MORNING_ALERT_MINUTE):
         await user.send(
             _t("morning_welcome_later").format(
@@ -185,8 +182,6 @@ async def _welcome_bongnews(user: Any) -> None:
 
 
 async def send_subscribe_dm(user: Any, category: str) -> None:
-    """Send an instant welcome DM when a user first subscribes to a category."""
-    # Deferred: utils.subscriptions imports this module for the welcome functions.
     from utils.subscriptions import REGISTRY
 
     logger.info("Sending subscribe welcome DM (category=%s, uid=%s)", category, user.id)
@@ -214,7 +209,6 @@ async def send_subscribe_dm(user: Any, category: str) -> None:
 
 
 def describe_quiet(setting: tuple[int, int, str]) -> dict[str, str]:
-    """Display strings (days, start, end) for a quiet-hours setting."""
     start, end, days = setting
     if len(days) == 7:
         day_text = _t("quiet_every_day")
@@ -233,8 +227,6 @@ def describe_quiet(setting: tuple[int, int, str]) -> dict[str, str]:
 
 
 def build_subscribe_panel_sections(uid: int) -> list[str]:
-    """bbup card texts: the header, then one section per toggle button row, in row order.
-    A section adds one -# line only for what a button's on/off state cannot show."""
     from utils.pubg import get_pubg_subscriptions
 
     cities = get_morning_cities(uid)

@@ -1,10 +1,3 @@
-"""Regression pins for pubg_daily_loop dedupe by newest reported match createdAt (2026-11-08).
-
-- a second session later on an already-reported day is still reported
-- a range overlapping the last report counts only the matches newer than it
-- a legacy "MM/DD" snapshot does not re-send that day's matches
-"""
-
 import asyncio
 import os
 import sys
@@ -78,7 +71,6 @@ class TestPubgDailyDedupe:
         asyncio.run(self.pubg.pubg_daily_loop())
 
     def test_later_session_on_a_reported_day_is_reported(self):
-        """11/08 morning was reported at 11/08 10:00; that evening's session must still go out."""
         self.snapshot = {"last_match_date": "11/08", "last_match_at": "2026-11-07T17:00:00Z"}
         self.fetched = (
             [

@@ -1,10 +1,3 @@
-"""Initial schema — mirrors database.py SCHEMA after index cleanup.
-
-Revision ID: 0001
-Revises:
-Create Date: 2026-04-16
-"""
-
 from alembic import op
 
 revision = "0001"
@@ -12,7 +5,6 @@ down_revision = None
 branch_labels = None
 depends_on = None
 
-# Full DDL from utils/database.py SCHEMA (post-cleanup, 3 redundant indexes removed)
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS subscribers (
     user_id INTEGER PRIMARY KEY,
@@ -141,8 +133,6 @@ CREATE INDEX IF NOT EXISTS idx_feedback_created_at ON feedback(created_at);
 
 
 def upgrade() -> None:
-    # op.execute() accepts only one SQL statement at a time in SQLite.
-    # Split _SCHEMA on ';' and execute each non-empty statement individually.
     for stmt in _SCHEMA.split(";"):
         stripped = stmt.strip()
         if stripped:

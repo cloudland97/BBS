@@ -1,9 +1,3 @@
-"""live_score_loop must DM one real event once, even as the feed re-keys it.
-
-Reproduced 2026-11-07 (Leeds 1-0 Tottenham): Pulselive revised timestamps and
-filled player ids mid-match, so one card, two subs and one goal were DM'd 2-3 times.
-"""
-
 import asyncio
 import os
 import sys
@@ -72,7 +66,6 @@ class TestLiveDedupe:
         sports._live.held_ticks = {}
         self.ctx = LoopCtx()
         monkeypatch.setattr(sports, "_ctx", self.ctx)
-        # First tick seeds an empty feed, as at kickoff.
         self._tick([])
         yield
 
@@ -160,7 +153,6 @@ class TestLiveDedupe:
         return [label for _u, _m, label in self.ctx.sent]
 
     def test_a_goal_gone_from_the_feed_with_the_score_down_sends_one_correction(self):
-        # 2026-10-20: five goal DMs went out for four goals, with no correction.
         goal = _ev("goal", "79", "p7", "Noah Okafor", "t1")
         card = _ev("card", "51", "p9", "Pedro Porro", "t2")
         self._score(0, 1)

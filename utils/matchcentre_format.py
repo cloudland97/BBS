@@ -1,5 +1,3 @@
-"""Tottenham MatchCentre message formatters."""
-
 import logging
 
 from utils.cards import ACCENT_SPURS, Card, as_section
@@ -67,7 +65,6 @@ def format_matchcentre_lineup_message(data: dict) -> str:
 
 
 def matchcentre_lineup_card(data: dict, absentees: str | None = None) -> Card:
-    """Lineup DM card: one section per team, Spurs first, then the absentee block if given."""
     title = _t("lineup").replace("**", "")
     sections = [as_section("\U0001f455 " + b) for b in _lineup_blocks(data)]
     if absentees:
@@ -103,8 +100,6 @@ def format_matchcentre_result_message(
         # drop back to the level score and announce a decided tie as a draw.
         logger.warning("pulselive result: half a shootout tally (%s-%s)", home_pens, away_pens)
     if home_pens is not None and away_pens is not None:
-        # The 90/120min score stays level after a shootout, so the tally is what
-        # decides the tie and the level score alone would announce a draw.
         score_str += f" ({_t('pens_label')} {home_pens}-{away_pens})"
         hs, as_ = home_pens, away_pens
         score_known = True
@@ -139,7 +134,6 @@ def format_matchcentre_result_message(
 def format_fotmob_result_card(
     result: dict, team_id: int, accent: int, next_fixture: dict | None
 ) -> Card:
-    """Result DM from a parse_espn_result summary alone (no football-data / Pulselive)."""
     hs, as_, pens = result["hs"], result["as"], result["pens"]
     score_str = f"{hs} - {as_}"
     ours_home = result["home_id"] == team_id

@@ -1,5 +1,3 @@
-"""F1 background loops: f1_standings_loop, f1_result_loop, f1_session_result_loop."""
-
 import asyncio
 import hashlib
 import json
@@ -40,7 +38,6 @@ logger = logging.getLogger(__name__)
 
 
 async def _f1_ics_events() -> list[dict]:
-    """F1 ICS events with F1_SKIP_GPS removed."""
     ics = await fetch_ics_bytes_cached(F1_ICS_URL)
     return [
         e
@@ -53,7 +50,6 @@ _inactive_until: datetime | None = None
 
 
 async def _f1_active_window() -> bool:
-    """Return True if any F1 session is within 3 days of now. Fail-open on error."""
     global _inactive_until
     now = datetime.now(KST)
     if _inactive_until is not None and now < _inactive_until:
@@ -66,21 +62,17 @@ async def _f1_active_window() -> bool:
     if any(abs(now - e["start_kst"]) <= window for e in events):
         return True
     if not events:
-        return False  # 200 with an unparseable body: re-check next tick, never park for a day
-    # Off-season and gaps: skip the ICS until 3 days before the next session, re-reading
-    # at least daily so calendar changes and the next season's file are picked up.
+        return False
     upcoming = [e["start_kst"] - window for e in events if e["start_kst"] > now]
     _inactive_until = min([now + timedelta(days=1), *upcoming])
     return False
 
 
-# Appeals and late stewarding decisions can land well after the 72 h revision window.
 _LATE_CHECK_WINDOW = timedelta(days=14)
 _late_checked_on: dict[str, _date] = {}
 
 
 async def _late_check_due(loop_id: str) -> bool:
-    """Once a KST day per loop: True while the latest race is at most 14 days old."""
     now = datetime.now(KST)
     if _late_checked_on.get(loop_id) == now.date():
         return False
@@ -103,16 +95,13 @@ _ICS_STALE_LEAD = timedelta(days=30)
 
 
 async def _check_ics_stale() -> None:
-    """Once a day: tell the operator when the ICS has no future session but OpenF1 has one soon."""
     global _ics_checked_on
     now = datetime.now(KST)
     if _ics_checked_on == now.date():
         return
     _ics_checked_on = now.date()
     try:
-        # Unfiltered: F1_SKIP_GPS must not make a current file look stale.
         events = parse_events(await fetch_ics_bytes_cached(F1_ICS_URL))
-        # Empty = broken feed (the season file keeps past events); that is not this alert.
         if not events or any(e["start_kst"] > now for e in events):
             return
         starts = []
@@ -140,12 +129,10 @@ async def _check_ics_stale() -> None:
         logger.warning("F1 ICS staleness check failed: %s %s", type(e).__name__, e)
 
 
-# None = first run, skip alert; str = last known points hash
 _f1_standings_hash: str | None = None
 
 
 def _pts(v) -> float:
-    """Coerce API points (string, fractional after half-points races) to float, 0 on failure."""
     try:
         return float(v)
     except (TypeError, ValueError):
@@ -161,7 +148,6 @@ _ctx: "LoopContext | None" = None
 
 
 def setup(ctx: "LoopContext") -> None:
-    """Store shared context needed by F1 loops."""
     global _ctx
     _ctx = ctx
 
@@ -175,7 +161,6 @@ def setup(ctx: "LoopContext") -> None:
 @tasks.loop(minutes=30)
 @loop_error_handler("f1_standings_loop")
 async def f1_standings_loop():
-    """Detect F1 standings change and DM subscribers."""
     if _ctx is None:
         return
     await _check_ics_stale()
@@ -189,7 +174,6 @@ async def f1_standings_loop():
 
     session = _get_session()
     drivers, constructors, round_no, _ = await fetch_f1_standings(session)
-    # Counted here only: panel clicks call the same fetch and would inflate the streak.
     from utils.failure_alert import record_failure, record_success
     from utils.ics import standings_fetch_error
 
@@ -217,8 +201,6 @@ async def f1_standings_loop():
     prev_snap = {k: v for k, v in prev[0].items() if k != "date"} if prev else {}
 
     if _f1_standings_hash is None:
-        # The baseline is persisted so a restart compares against the last alerted standings.
-        # A baseline stored under another key/format is ignored and re-initialised silently.
         _f1_standings_hash = prev_snap.get("points_hash")
     if _f1_standings_hash is None:
         _f1_standings_hash = current_hash
@@ -270,7 +252,6 @@ async def f1_standings_loop():
 
     _drivers, _constructors, _round_no = drivers, constructors, round_no
     _dd, _cd = driver_deltas, constructor_deltas
-    # key=None: dedupe is the _f1_standings_hash baseline set above, not a DB key.
     result = await deliver_or_release(
         _ctx,
         category="f1_standings",
@@ -289,7 +270,6 @@ async def f1_standings_loop():
             "f1_standings_loop: standings changed, notified %d subscribers", result.delivered
         )
     elif result.status == "released":
-        # Nobody got it: restore the old baseline so the next tick sends these standings again.
         _f1_standings_hash = baseline_hash
         save_snapshot("f1_alerted", "latest", {**prev_snap, "points_hash": baseline_hash})
         logger.warning("f1_standings_loop: notification not delivered; will retry")
@@ -302,14 +282,11 @@ async def f1_standings_loop():
 
 
 _RACE_RESULT_SOURCE = "F1 race result"
-# Jolpica normally publishes within a few hours (post-race penalties can delay it);
-# 3 days matches the DM stale guard.
 _RACE_RESULT_MIN_AGE = timedelta(hours=12)
 _RACE_RESULT_MAX_AGE = timedelta(days=3)
 
 
 async def _check_jolpica_behind_ics(race_data: dict | None) -> None:
-    """Alert when the ICS shows a race 12h-3d old that Jolpica's latest race does not cover."""
     from utils.ics import f1_is_race
     from utils.failure_alert import record_failure, record_success
 
@@ -352,13 +329,11 @@ async def _check_jolpica_behind_ics(race_data: dict | None) -> None:
 
 
 _RESULT_SNAPSHOT_TYPE = "f1_result_sent"
-# Post-race penalties are settled within hours; 72 h from the race start bounds the re-check.
 _REVISION_WINDOW = timedelta(hours=72)
 _MAX_REVISIONS = 2
 
 
 def _result_snapshot(race_data: dict) -> dict:
-    """Compact classification: entry count, classified code -> position, code -> points."""
     results = race_data.get("results") or []
     positions, points = {}, {}
     for e in results:
@@ -390,7 +365,6 @@ def _load_result_snapshot(season: str, round_no: str) -> dict | None:
 
 
 def _race_start_utc(race_data: dict) -> datetime | None:
-    """Race start from Jolpica date+time (UTC); midnight UTC when time is missing."""
     try:
         start = datetime.fromisoformat(race_data.get("date", ""))
     except ValueError:
@@ -412,14 +386,12 @@ async def _check_result_revision(
     uids: list[int],
     window: timedelta = _REVISION_WINDOW,
 ):
-    """Send one revision DM when the classification changed after the result DM went out."""
     start = _race_start_utc(race_data)
     if start is None or datetime.now(timezone.utc) - start > window:
         return
     sent = _load_result_snapshot(season, round_no)
     cur = _result_snapshot(race_data)
     if sent is None:
-        # Result DM predates snapshots: baseline now, never DM on it.
         _save_result_snapshot(season, round_no, {**cur, "revisions": 0})
         return
     # An empty or shorter classification is a partial Jolpica response, not a revision.
@@ -477,7 +449,6 @@ async def _check_result_revision(
 
 
 async def _race_control_section(race_data: dict) -> str:
-    """race_control section for the race card; '' when the OpenF1 Race session is missing, locked or fails."""
     start = _race_start_utc(race_data)
     if start is None:
         return ""
@@ -501,7 +472,6 @@ async def _race_control_section(race_data: dict) -> str:
 @tasks.loop(minutes=30)
 @loop_error_handler("f1_result_loop")
 async def f1_result_loop():
-    """Poll Jolpica for the latest race result and DM F1 subscribers once per race."""
     if _ctx is None:
         return
     if not await _f1_active_window() and not await _late_check_due("result"):
@@ -520,7 +490,6 @@ async def f1_result_loop():
     state_key = f"f1_result_{season}_{round_no}"
     from utils.db_storage import has_notification_key
 
-    # Stale guard: skip DM if race was more than 3 days ago (e.g. after bot restart)
     race_date_str = race_data.get("date", "")
     if race_date_str:
         try:
@@ -547,7 +516,6 @@ async def f1_result_loop():
 
     _race_data = race_data
 
-    # Already sent: this tick only checks revisions, so skip the OpenF1 lookups.
     sent = has_notification_key("f1_result", state_key)
     rc_section = "" if sent else await _race_control_section(race_data)
     result = await deliver_or_release(
@@ -583,7 +551,6 @@ async def f1_result_loop():
 _SESSION_SOURCE = "OpenF1 session result"
 _SESSION_MIN_AGE = timedelta(minutes=10)
 _SESSION_MAX_AGE = timedelta(hours=3)
-# Leaves several ticks before the session drops out of the candidate window.
 _SESSION_ALERT_AGE = timedelta(hours=2, minutes=30)
 _ICS_MATCH_TOLERANCE = timedelta(minutes=30)
 _MIN_CLASSIFIED = 10
@@ -603,7 +570,6 @@ def _parse_iso(v) -> datetime | None:
 def f1_session_candidates(
     sessions: list[dict], events: list[dict], now: datetime
 ) -> list[tuple[dict, dict]]:
-    """Non-race OpenF1 sessions that ended 10 min to 3 h before *now*, paired with their ICS event."""
     out = []
     for s in sessions:
         if s.get("session_name") == "Race" or s.get("is_cancelled"):
@@ -645,7 +611,6 @@ async def _deliver_session_result(s: dict, ev: dict, uids: list[int], now: datet
         return
     drivers = await fetch_session_drivers(key)
     if not drivers:
-        # A DM of bare "#16" rows cannot be recalled; retry next tick instead.
         logger.warning("f1_session_result_loop: drivers unavailable for session %s", key)
         if (
             now - _parse_iso(s.get("date_end")) >= _SESSION_ALERT_AGE
@@ -661,7 +626,6 @@ async def _deliver_session_result(s: dict, ev: dict, uids: list[int], now: datet
             await asyncio.wait_for(fetch_race_control(key), 5), keep_sc=not practice
         )
     except Exception as e:
-        # The section is optional; the result DM must still go out.
         logger.warning(
             "f1_session_result_loop: race_control section failed: %s %s", type(e).__name__, e
         )
@@ -698,7 +662,6 @@ async def _deliver_session_result(s: dict, ev: dict, uids: list[int], now: datet
 @tasks.loop(minutes=5)
 @loop_error_handler("f1_session_result_loop")
 async def f1_session_result_loop():
-    """DM each non-race F1 session result (practice, qualifying, sprint) once, from OpenF1."""
     if _ctx is None:
         return
     if not await _f1_active_window():
@@ -710,17 +673,13 @@ async def f1_session_result_loop():
         return
     now = datetime.now(timezone.utc)
     sessions = await fetch_openf1_sessions(now.year)
-    # Own label: a sessions-list success must not clear a pending "no result" alert.
     if sessions is None:
-        # None only when no list was fetched since boot; a restart inside the free tier's
-        # 401 window (session +/-30 min, utils.openf1) lasts up to ~2 h, i.e. 24 ticks.
         record_failure("OpenF1 sessions", after_s=145 * 60, detail="sessions fetch failed")
         return
     record_success("OpenF1 sessions")
     try:
         events = await _f1_ics_events()
     except Exception as e:
-        # The ICS fetch has its own failure alert; avoid a traceback every 5 min.
         logger.warning("f1_session_result_loop: ICS unavailable: %s %s", type(e).__name__, e)
         return
     for s, ev in f1_session_candidates(sessions, events, now):

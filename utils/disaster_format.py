@@ -1,5 +1,3 @@
-"""Disaster alert card (Discord render layer)."""
-
 from config import KST
 from utils.cards import Card
 from utils.i18n import t as _t
@@ -8,7 +6,6 @@ _ACCENT_DISASTER = 0xD32F2F
 
 
 def format_disaster(ev: dict) -> Card:
-    """DM card for a normalized event from utils.disaster_fetch."""
     title = _t("disaster_title").format(kind=_t(f"disaster_kind_{ev['hazard'].lower()}"))
     source, level = ev["source"], ev["level"]
     if source == "gdacs":

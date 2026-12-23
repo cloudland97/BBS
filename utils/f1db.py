@@ -1,6 +1,3 @@
-"""F1DB circuit cards for the F1 race D-1 DM.
-Source: F1DB (github.com/f1db/f1db, CC BY 4.0) latest-release sqlite; self-check label "F1DB"."""
-
 import asyncio
 import json
 import logging
@@ -33,10 +30,9 @@ _RETRY_AFTER_FAILURE = 3600
 _ALERT_AFTER_S = 2 * _RETRY_AFTER_FAILURE
 # f1db.db is ~74 MB (v2026.17.0); the cap rejects a decompression bomb in untrusted data.
 _MAX_DB_BYTES = 512 * 1024 * 1024
-_MAX_ZIP_BYTES = 64 * 1024 * 1024  # f1db-sqlite.zip is ~15.7 MB (v2026.17.0)
+_MAX_ZIP_BYTES = 64 * 1024 * 1024
 _QUERY_DEADLINE_SEC = 60
 _CARD_SOURCE = "F1DB card"
-# A missing card inside this window is a broken refresh, not a far-off race.
 _EXPECT_AHEAD = timedelta(days=8)
 
 _last_refresh: float | None = None
@@ -96,7 +92,6 @@ def _build_cards(con: sqlite3.Connection, year: int) -> dict:
 
 
 def _rebuild(blob: bytes, tag: str, year: int) -> int:
-    """Extract f1db.db from the zip bytes, build this year's cards, write CARDS_PATH atomically."""
     with tempfile.TemporaryDirectory() as tmp:
         zip_path = os.path.join(tmp, _ASSET_NAME)
         db_path = os.path.join(tmp, _DB_NAME)
@@ -124,14 +119,12 @@ def _rebuild(blob: bytes, tag: str, year: int) -> int:
 
 
 async def refresh_f1db_cards() -> None:
-    """Rebuild CARDS_PATH when F1DB publishes a new release; at most once per 24 h. Never raises."""
     global _last_refresh
     from utils.failure_alert import record_failure, record_success
 
     now = time.monotonic()
     if _last_refresh is not None and now - _last_refresh < _REFRESH_INTERVAL:
         return
-    # Provisional stamp that expires in 1 h; only a clean pass below holds it for the full 24 h.
     _last_refresh = now - _REFRESH_INTERVAL + _RETRY_AFTER_FAILURE
     try:
         release = await get_json_with_retry(
@@ -190,7 +183,6 @@ async def refresh_f1db_cards() -> None:
 
 
 def load_circuit_card(race_start_utc: datetime) -> dict | None:
-    """Card whose F1DB race date is within +-1 day of *race_start_utc*, else None. Never raises."""
     from utils.failure_alert import record_failure, record_success
 
     try:
@@ -218,7 +210,6 @@ def load_circuit_card(race_start_utc: datetime) -> dict | None:
 
 
 def format_circuit_card(card: dict) -> str:
-    """Circuit card block for the F1 race D-1 DM."""
     from utils.i18n import t as _t
 
     facts = " · ".join(

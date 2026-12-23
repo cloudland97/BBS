@@ -1,6 +1,3 @@
-"""PreToolUse hook (Bash): block shell writes to .md, .py and i18n.json (Git Bash heredocs
-silently strip escapes and flip line endings). Exit 2 blocks; internal errors fail open."""
-
 import re
 import sys
 from pathlib import Path
@@ -14,16 +11,13 @@ GUARDED_EXT = re.compile(GUARDED, re.IGNORECASE)
 REDIRECT = re.compile(
     r"""(?:(?:^|[\s\d])>>?|\btee\b[^|;&]*?)\s*['"]?[^\s'";|&]*""" + GUARDED, re.IGNORECASE
 )
-# Only when the guarded name and a write mode sit in the same open() call.
 OPEN_WRITE = re.compile(
     r"""open\([^)]*""" + GUARDED + r"""[^)]*['"][wa][a-zA-Z+]*['"]"""
     r"""|open\([^)]*['"][wa][a-zA-Z+]*['"][^)]*""" + GUARDED,
     re.IGNORECASE,
 )
 PY_WRITE_CALL = re.compile(r"\bwrite_text\(|\bwrite_bytes\(")
-# sed in-place only, limited to the same pipe segment.
 SED_INPLACE = re.compile(r"\bsed\b[^|;&]*?(\s-[a-zA-Z]*i\b|\s--in-place\b)")
-# `p = 'x.md'; open(p, 'w')` escapes OPEN_WRITE, so bind the name first.
 VAR_BOUND = re.compile(
     r"""\b(\w+)\s*(?:=|\bin\b)\s*[\[\(]?\s*['"][^'"\n]*""" + GUARDED + r"""['"]""",
     re.IGNORECASE,
@@ -59,7 +53,6 @@ def is_blocked(command: str) -> bool:
 
 
 def check(payload: dict) -> tuple:
-    """Pure decision: (exit_code, message or None). Internal errors fail open."""
     try:
         if payload.get("tool_name") != "Bash":
             return 0, None

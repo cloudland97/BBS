@@ -1,6 +1,3 @@
-"""Tottenham MatchCentre fetch (YinzCam API https://app-tot-fa.yinzcam.com/V1/Game/).
-/Scores?date=YYYY-MM-DD -> games (gameId lookup); /Formation/{gameId} -> XI, formation, bench (XML)."""
-
 import logging
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
@@ -30,18 +27,14 @@ _PARAMS = {
     "deviceId": YINZCAM_DEVICE_ID,
 }
 
-# game_id -> formation data. TTL 5min (includes unconfirmed lineups)
 _formation_cache = TTLKeyCache(default_ttl=300)
 
-# kickoff_iso -> game_id. Per-call TTL: hit=4h, miss=2min
 _gameid_cache = TTLKeyCache(default_ttl=120)
 _GAMEID_TTL_HIT = 14400
 _GAMEID_TTL_MISS = 120
 
-# Calendar cache — full season game list (includes all competitions). TTL 30min
 _calendar_cache = TTLCache(ttl=1800)
 
-# Persist gameId across restarts — kickoff_iso -> game_id (positive values only)
 _GAMEID_PERSIST_FILE = str(Path(__file__).parent.parent / "data" / "matchcentre_gameid.json")
 
 
@@ -86,7 +79,6 @@ def _nearest_game(
     ts_of: Callable[[ET.Element], str],
     keep: Callable[[ET.Element], bool] = lambda g: True,
 ) -> tuple[int | None, float]:
-    """Return (game id, seconds apart) of the kept game whose timestamp is nearest kickoff."""
     best_id, best_diff = None, float("inf")
     for game in games:
         if not keep(game):
@@ -103,7 +95,6 @@ def _nearest_game(
 
 
 async def _find_gameid_from_calendar(kickoff_utc: datetime) -> int | None:
-    """Fallback: search full-season Calendar for a game matching kickoff_utc (±1h)."""
     games = _calendar_cache.get()
     if games is None:
         session = _get_session()
@@ -132,7 +123,6 @@ async def _find_gameid_from_calendar(kickoff_utc: datetime) -> int | None:
 
 
 async def find_matchcentre_game_id(kickoff_kst: datetime) -> int | None:
-    """KST kickoff -> Spurs gameId for that day. Returns None if not found."""
     from utils.cache import _MISSING
 
     cache_key = kickoff_kst.isoformat()
@@ -140,7 +130,6 @@ async def find_matchcentre_game_id(kickoff_kst: datetime) -> int | None:
     if cached is not _MISSING:
         return cached
 
-    # Recover from file when in-memory cache is cold (e.g. after restart)
     if cache_key in _gameid_persist:
         game_id = _gameid_persist[cache_key]
         _gameid_cache.set(cache_key, game_id, ttl=_GAMEID_TTL_HIT)
@@ -203,7 +192,6 @@ async def find_matchcentre_game_id(kickoff_kst: datetime) -> int | None:
 
 
 def _safe_int(value: str | None) -> int:
-    """Parse an XML attribute to int; non-numeric/empty -> 0 (YinzCam sends 'N/A' etc.)."""
     try:
         return int(str(value or "0").strip() or "0")
     except (ValueError, TypeError):
@@ -233,8 +221,6 @@ def _parse_players(parent: ET.Element | None) -> list[dict]:
 
 
 async def fetch_matchcentre_formation(game_id: int) -> dict | None:
-    """Parse Formation XML -> {game_id, competition, round, home/away team, formation, xi, bench}.
-    None if the lineup is not confirmed."""
     from utils.cache import _MISSING
 
     key = str(game_id)
@@ -269,7 +255,6 @@ async def fetch_matchcentre_formation(game_id: int) -> dict | None:
     home_el = root.find("HomeTeam")
     away_el = root.find("AwayTeam")
 
-    # State: "F" = Full-time/Final, "P" = in Progress, "S" = Scheduled, etc.
     state = root.findtext("State", "")
 
     result = {
@@ -298,7 +283,6 @@ async def fetch_matchcentre_formation(game_id: int) -> dict | None:
 
 
 async def fetch_matchcentre_lineup(kickoff_kst: datetime) -> dict | None:
-    """KST kickoff -> gameId lookup -> lineup. Returns None if not found."""
     game_id = await find_matchcentre_game_id(kickoff_kst)
     if not game_id:
         logger.warning("matchcentre gameId not found: %s", kickoff_kst)

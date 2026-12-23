@@ -1,5 +1,3 @@
-"""PUBG subscription modal and manage view."""
-
 import asyncio
 import logging
 
@@ -17,9 +15,8 @@ logger = logging.getLogger(__name__)
 
 
 async def _refresh_view(view) -> None:
-    """Rebuild *view* and push its buttons to the stored message, if any."""
     if view is None or view.is_finished():
-        return  # an expired panel stays disabled with its notice
+        return
     build = getattr(view, "_build", None)
     if build is None:
         return
@@ -38,8 +35,6 @@ async def _refresh_view(view) -> None:
 
 
 class _PubgSubModal(BasePubgModal):
-    """Modal to collect Steam nickname for PUBG daily subscription."""
-
     def __init__(self, manage_view: "discord.ui.View"):
         super().__init__()
         self._manage_view = manage_view
@@ -87,7 +82,6 @@ class _PubgSubModal(BasePubgModal):
                 f"\u2705 {_t('pubg_sub_on')} ({player['nickname']})",
                 ephemeral=True,
             )
-            # Re-render the manage panel: Add disables once the cap is reached.
             await _refresh_view(self._manage_view)
             try:
                 from utils.cards import card_embed
@@ -119,7 +113,6 @@ class _PubgManageView(BotLayoutView):
         self._build()
 
     def _build(self):
-        """Redraw the whole card (text + buttons) so the nickname list follows adds/removes."""
         self.clear_items()
         from utils.pubg import get_pubg_subscriptions
 
@@ -143,7 +136,7 @@ class _PubgManageView(BotLayoutView):
             disabled=self.load_failed or len(subs) >= self.MAX_SUBS,
         )
         add_btn.callback = self._on_add
-        add_btn.rate_free = True  # opens a modal; the submit is what counts
+        add_btn.rate_free = True
         row = discord.ui.ActionRow(add_btn)
         if subs:
             stats_btn = discord.ui.Button(
@@ -227,7 +220,7 @@ class _PubgManageView(BotLayoutView):
         async def _remove_cb(inner: discord.Interaction):
             if not await owner_check(inner, uid):
                 return
-            if select.disabled:  # a second pick dispatched before stop() below
+            if select.disabled:
                 await reply_expired(inner)
                 return
             from utils.pubg import remove_pubg_subscription_by_nickname

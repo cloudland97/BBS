@@ -1,5 +1,3 @@
-"""Disaster loop: casualty-level alerts (GDACS, USGS PAGER, JMA) to bongnews subscribers (10 min)."""
-
 import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
@@ -52,7 +50,6 @@ def _eq_marker(ev: dict) -> str:
 
 
 def _recent_quakes(seen: dict, now: datetime) -> list[dict]:
-    """Earthquakes DMed in the last 24 h, rebuilt from their stored markers."""
     out = []
     for key in seen:
         if not key.startswith("eq:"):
@@ -72,13 +69,11 @@ async def disaster_loop():
 
     seen = _load_category(_CATEGORY)
     events: list[dict] = []
-    # Concurrent, so a slow GDACS recompute (up to ~2 min with its retry) does not hold back JMA/USGS.
     results = await asyncio.gather(*(fetch() for _, fetch in FETCHERS), return_exceptions=True)
     for (source, _), found in zip(FETCHERS, results, strict=True):
         if isinstance(found, BaseException):
             if not isinstance(found, Exception):
                 raise found
-            # One broken source must not discard the others' events this tick.
             logger.error("disaster %s fetch raised: %s %s", source, type(found).__name__, found)
             continue
         if found is None:
@@ -96,14 +91,12 @@ async def disaster_loop():
     now = datetime.now(timezone.utc)
     cutoff = now - _MAX_AGE
     recent = _recent_quakes(seen, now)
-    # A JMA first report has no epicentre, so its eq marker is written once a later row adds one.
     for e in events:
         if e["key"] in seen and _is_quake(e) and now - e["ts"] <= _EQ_MEMORY:
             recent.append(e)
             if _eq_marker(e) not in seen:
                 mark_notification_sent(_CATEGORY, _eq_marker(e))
-    fresh: list[tuple[dict, str]] = []  # (event, key to claim)
-    # Same-quake reports merged into an event sent this tick; marked only once that send settles.
+    fresh: list[tuple[dict, str]] = []
     followers: dict[str, list[dict]] = {}
     for ev in sorted(events, key=lambda e: e["ts"]):
         red_key = ev["red_key"]
@@ -119,7 +112,6 @@ async def disaster_loop():
             continue
         match = next((q for q in recent if same_quake(ev, q)), None) if _is_quake(ev) else None
         if match is not None:
-            # Already alerted via another source: no later GDACS "upgraded" follow-up either.
             muted = dict(ev, red_key=ev["red_key"] or f"{ev['key']}:red")
             if match.get("key") in followers:
                 followers[match["key"]].append(muted)

@@ -1,9 +1,3 @@
-"""result_loop must send the result from Pulselive when football-data never reports FINISHED.
-
-Reproduced 2026-10-25 01:30 KST (Chelsea v Tottenham): football-data stayed
-non-FINISHED past the 4 h result window, so no result DM went out at all.
-"""
-
 import asyncio
 import os
 import sys

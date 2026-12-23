@@ -46,9 +46,7 @@ _CHART_PERIOD_KEYS = {
 _HISTORY_TTL_S = 30 * 60
 _INTRADAY_HISTORY_TTL_S = 5 * 60
 _HISTORY_MAX_STALE_S = 24 * 3600
-# Yahoo answered the history request in 0.20-0.35 s (14 calls, 2026-12-21); a click waits this long at most.
 _HISTORY_REFRESH_BUDGET_S = 1.5
-# (symbol, range_str, interval) -> (monotonic fetched_at, history); only non-empty fetches are stored.
 _history_cache: dict[tuple[str, str, str], tuple[float, dict]] = {}
 _history_flight = SingleFlight()
 
@@ -61,7 +59,6 @@ async def _fetch_history_store(key: tuple[str, str, str]) -> dict | None:
 
 
 async def _chart_history(symbol: str, range_str: str, interval: str) -> dict | None:
-    """Stored history when fresh; past the TTL a refresh gets a short budget, then the stored copy (up to a day old)."""
     key = (symbol, range_str, interval)
     entry = _history_cache.get(key)
     if entry is not None:
@@ -70,7 +67,6 @@ async def _chart_history(symbol: str, range_str: str, interval: str) -> dict | N
         if age < ttl:
             return entry[1]
         if age < _HISTORY_MAX_STALE_S:
-            # The flight keeps running past the budget and fills the store for the next click.
             try:
                 fresh = await asyncio.wait_for(
                     _history_flight.run(key, lambda: _fetch_history_store(key)),
@@ -83,7 +79,6 @@ async def _chart_history(symbol: str, range_str: str, interval: str) -> dict | N
 
 
 async def warm_click_stores() -> None:
-    """Fill F1 standings and the default chart histories behind the panel buttons; never raises."""
     from utils.http_session import get_session
     from utils.ics import fetch_f1_standings
 
@@ -102,11 +97,9 @@ async def warm_click_stores() -> None:
 
 
 async def _pin_quote(symbol: str) -> dict | None:
-    """KIS index quote for the pin; without a snapshot under 5 min, a refresh gets the history's budget."""
     quote = cached_market_quote(symbol)
     if quote is not None or symbol not in _KIS_PINNED_SYMBOLS:
         return quote
-    # A snapshot fetch took 0.36-0.40 s, 2.15 s right after boot (2026-12-21).
     try:
         await asyncio.wait_for(fetch_market_data(), _HISTORY_REFRESH_BUDGET_S)
     except Exception as e:
@@ -117,7 +110,6 @@ async def _pin_quote(symbol: str) -> dict | None:
 async def _chart_file(
     label: str, symbol: str, range_str: str, interval: str
 ) -> "tuple[discord.File | None, str]":
-    """(chart PNG, "") or (None, warning text); renders on every call so the KIS pin is current."""
     history, quote = await asyncio.gather(
         _chart_history(symbol, range_str, interval), _pin_quote(symbol)
     )
@@ -158,7 +150,6 @@ class MarketChartPeriodView(BotView):
             )
 
     async def on_timeout(self) -> None:
-        # The chart stays useful after expiry; drop only the buttons, with no notice over the image.
         if self.message is None:
             return
         try:
@@ -170,7 +161,6 @@ class MarketChartPeriodView(BotView):
         async def callback(interaction: discord.Interaction):
             if not await owner_check(interaction, self._user_id):
                 return
-            # A component defer acknowledges as an update, so the chart message is edited in place.
             await interaction.response.defer()
             file, warning = await _chart_file(self._label, self._symbol, range_str, interval)
             if file is None:
@@ -188,7 +178,6 @@ class MarketChartPeriodView(BotView):
 
 
 def market_chart_rows(user_id: int) -> list[discord.ui.ActionRow]:
-    """Chart symbol buttons as ActionRows (grouped by asset row) for the bbmk V2 card."""
 
     def make_callback(label: str, symbol: str):
         async def callback(interaction: discord.Interaction):
@@ -197,7 +186,6 @@ def market_chart_rows(user_id: int) -> list[discord.ui.ActionRow]:
             await interaction.response.defer(thinking=True, ephemeral=True)
             period_view = MarketChartPeriodView(label, symbol, user_id)
             file, warning = await _chart_file(label, symbol, "3mo", "1d")
-            # The period buttons ride on the chart (or the warning) so another range is one click away.
             kwargs = {"file": file} if file is not None else {"content": warning}
             period_view.message = await interaction.followup.send(
                 view=period_view, ephemeral=True, wait=True, **kwargs
@@ -215,7 +203,6 @@ def market_chart_rows(user_id: int) -> list[discord.ui.ActionRow]:
 
 
 async def _send_treasury_page(interaction: discord.Interaction, user_id: int, page: int) -> None:
-    """Send the filing cards after page `page`; the next-page button sits inside the last card."""
     try:
         pp = TreasuryMoreView._PER_PAGE
         start = pp * (page + 1)
@@ -247,7 +234,6 @@ async def _send_treasury_page(interaction: discord.Interaction, user_id: int, pa
 
 
 async def _send_ark_page(interaction: discord.Interaction, user_id: int, page: int) -> None:
-    """Send one page of older ARK trades, chaining an ArkMoreView for the next page."""
     try:
         data = await fetch_ark_extended_trades()
         msg, has_more = format_ark_extended_message(data, page=page)
@@ -271,7 +257,6 @@ async def _send_ark_page(interaction: discord.Interaction, user_id: int, page: i
 
 
 def _pager_row(user_id: int, label: str, send_page, page: int) -> discord.ui.ActionRow:
-    """One-button ActionRow for a V2 card; the click disables it in place, then sends the page."""
     btn = discord.ui.Button(label=label, style=discord.ButtonStyle.secondary)
 
     async def callback(interaction: discord.Interaction):
@@ -284,7 +269,7 @@ def _pager_row(user_id: int, label: str, send_page, page: int) -> discord.ui.Act
             item is not btn and item.is_dispatchable() and not getattr(item, "disabled", False)
             for item in view.walk_children()
         ):
-            view.stop()  # used pager: no expiry notice later
+            view.stop()
         # Re-send the card's own LayoutView: a plain view here would replace the whole card.
         if view is not None:
             try:
@@ -299,13 +284,11 @@ def _pager_row(user_id: int, label: str, send_page, page: int) -> discord.ui.Act
 
 
 def treasury_more_row(user_id: int, page: int = 0) -> discord.ui.ActionRow:
-    """Earlier-filings pager button for the MSTR card (TreasuryMoreView inside the card)."""
     label = _t("tsy_more_btn") if page == 0 else _t("tsy_next_btn")
     return _pager_row(user_id, label, _send_treasury_page, page)
 
 
 def ark_more_row(user_id: int) -> discord.ui.ActionRow:
-    """Older-trades (D-2~) button for the ARK card (ArkMoreView inside the card)."""
     return _pager_row(user_id, _t("ark_more_btn"), _send_ark_page, 0)
 
 

@@ -1,5 +1,3 @@
-"""FPL bootstrap-static contract: parse, team pick by lineup overlap."""
-
 from utils.fpl_fetch import parse_fpl_bootstrap
 from utils.fpl_format import team_absentees
 
@@ -17,7 +15,6 @@ def _el(team, first, second, status="a", chance=None, news="", added=None):
     }
 
 
-# Shape of GET /api/bootstrap-static/ as measured 2026-12-20.
 BOOTSTRAP = {
     "teams": [{"id": 18, "name": "Spurs"}, {"id": 12, "name": "Liverpool"}],
     "elements": [
@@ -46,5 +43,4 @@ def test_team_pick_and_exclusions():
     fpl = parse_fpl_bootstrap(BOOTSTRAP)
     out = team_absentees(fpl, SPURS_LINEUP)
     assert [p["second_name"] for p in out] == ["Injured", "Suspended", "Tired", "Doubtful"]
-    # Fewer than 5 overlapping names: no team picked.
     assert team_absentees(fpl, SPURS_LINEUP[:3]) == []

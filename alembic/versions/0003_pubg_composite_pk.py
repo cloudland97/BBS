@@ -1,12 +1,3 @@
-"""Recreate pubg_subscribers with composite PK (user_id, account_id).
-
-Allows up to 4 PUBG subscriptions per user instead of 1.
-
-Revision ID: 0003
-Revises: 0002
-Create Date: 2026-04-17
-"""
-
 from alembic import op
 
 revision = "0003"

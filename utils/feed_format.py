@@ -1,5 +1,3 @@
-"""Daily Feed — line formatters and the V2 card builder (Discord render layer)."""
-
 import logging
 import time
 from datetime import datetime, timedelta
@@ -20,10 +18,6 @@ logger = logging.getLogger(__name__)
 
 FEED_COLOR = ACCENT_PANEL
 
-# Last-good rendered text per section formatter. On a render failure, or when the
-# section's fetch returned None, this shows a prefixed prior text instead of nothing.
-# Bounded: only _KNOWN_SECTIONS are cached, and entries older than
-# _SECTION_CACHE_MAX_AGE_SEC are dropped.
 _KNOWN_SECTIONS = (
     "_fmt_morning",
     "_fmt_market",
@@ -38,7 +32,6 @@ _HEADLINE_LIMIT = 300
 
 
 def _md(d) -> str:
-    """'12/20' without zero padding."""
     return f"{d.month}/{d.day}"
 
 
@@ -47,12 +40,10 @@ def _weekday(d) -> str:
 
 
 def _stale_date_tag(d) -> str:
-    """' (MM/DD)' when date *d* is not today's KST date, else ''."""
     return "" if d == datetime.now(KST).date() else f" ({d:%m/%d})"
 
 
 def _aqi_word(raw) -> str:
-    """AQI grade word on the US AQI bands; '' when the station reported nothing."""
     aqi = as_number(raw)
     if aqi is None:
         return ""
@@ -66,14 +57,12 @@ def _aqi_word(raw) -> str:
 
 
 def _fmt_temp(t) -> str:
-    """Format temperature rounded to whole degrees, like the morning DM."""
     if t is None:
         return "-"
     return f"{round(float(t))}°"
 
 
 def _fmt_daily_temps(wx: dict) -> str:
-    """High/low pair, else the current reading alone (the daily min is not the current temp)."""
     tmx, tmn, tmp = wx.get("tmx"), wx.get("tmn"), wx.get("tmp")
     if tmx is None and tmn is None and tmp is not None:
         return _fmt_temp(tmp)
@@ -81,7 +70,6 @@ def _fmt_daily_temps(wx: dict) -> str:
 
 
 def _city_cells(label: str, sky: str | None, aq: dict | None) -> tuple[str | None, str | None]:
-    """(city + sky and temperatures, city + AQI word); a half with nothing to say is None."""
     word = _aqi_word(aq.get("aqi")) if aq else ""
     return (f"{label} {sky}" if sky else None, f"{label} {word}" if word else None)
 
@@ -111,7 +99,6 @@ def _fmt_morning(data) -> str:
             _t("feed_city_qingdao"), _intl_sky(data.get("qingdao_wx")), data.get("qingdao_aq")
         ),
     ]
-    # Weather on one line, air quality on a subtext line that names what the words grade.
     skies = " · ".join(sky for sky, _ in cells if sky)
     air = " · ".join(word for _, word in cells if word)
     if air:
@@ -120,7 +107,6 @@ def _fmt_morning(data) -> str:
 
 
 def _fmt_chg(chg: float) -> str:
-    """'▲1.9%' / '▼0.1%' at the shown precision; '0.0%' with no arrow when it rounds flat."""
     r = round(chg, 1) + 0.0
     if abs(r) < 0.1:
         return "0.0%"
@@ -132,7 +118,6 @@ _SYM_TZ = {"^KS11": KST, "^IXIC": ET}
 
 
 def _quote_basis(sym: str, info: MarketQuote) -> str:
-    """Prior-close word pre-open, else 'M/D' when the session is not today in the market's zone."""
     if info.get("prior_close"):
         return _t("feed_mkt_prev_close")
     ts = info.get("time")
@@ -144,7 +129,6 @@ def _quote_basis(sym: str, info: MarketQuote) -> str:
 
 
 def _fmt_streaks(investors: dict | None) -> str:
-    """Subtext line for KOSPI foreign/institution runs of 3+ days; '' when neither qualifies."""
     streak = (((investors or {}).get("kospi") or {}).get("streak")) or {}
     cells = []
     for key, who in (("foreign", "inv_foreign"), ("inst", "inv_inst")):
@@ -156,7 +140,6 @@ def _fmt_streaks(investors: dict | None) -> str:
 
 
 def _fmt_mstr(filing) -> str:
-    """Subtext line for the latest Strategy 8-K (date, BTC traded, average cost); '' if unusable."""
     if not isinstance(filing, dict) or not mstr_avg_ok(filing.get("total_avg_price")):
         return ""
     try:
@@ -170,7 +153,6 @@ def _fmt_mstr(filing) -> str:
 
 
 def _fmt_market(data, mstr=None, fx_lines: str = "") -> str:
-    """Quote lines (indices, *fx_lines*, oil, metals, BTC), then a subtext naming the stale values."""
     if not data:
         return ""
     yf: dict[str, MarketQuote | None] = data.get("yf") or {}
@@ -178,7 +160,6 @@ def _fmt_market(data, mstr=None, fx_lines: str = "") -> str:
     def _cell(label: str, quote, price_text) -> str | None:
         if not isinstance(quote, dict) or not isinstance(quote.get("price"), (int, float)):
             return None
-        # change_pct is None when the source gave no usable previous close.
         chg = quote.get("change_pct")
         move = "" if chg is None else f" {_fmt_chg(chg)}"
         return f"{label} **{price_text(quote['price'])}**{move}"
@@ -198,7 +179,6 @@ def _fmt_market(data, mstr=None, fx_lines: str = "") -> str:
     if fx_day:
         basis.append(f"{_t('feed_name_fx')} {fx_day}")
 
-    # Metals per don in KRW, same formula as the market card; change % is the USD-quoted move.
     usd_krw = ((exrate or {}).get("rates") or {}).get("USD")
     gold = silver = None
     if isinstance(usd_krw, (int, float)) and usd_krw > 0:
@@ -215,7 +195,6 @@ def _fmt_market(data, mstr=None, fx_lines: str = "") -> str:
             lambda p: _t("feed_silver_won").format(v=f"{krw_per_don_from_usd_oz(p, usd_krw):,.0f}"),
         )
     coin: dict[str, CoinQuote] = data.get("coin") or {}
-    # One index per line: both on one line wrap beside the section button (seen live 2026-12-20).
     lines = [
         indices[0] or "",
         _fmt_streaks(data.get("investors")),
@@ -231,7 +210,6 @@ def _fmt_market(data, mstr=None, fx_lines: str = "") -> str:
 
 
 def _fx_date_tag(data: ExrateData | None) -> str:
-    """'M/D' when the rates are not today's; covers all four pairs."""
     try:
         rate_day = datetime.strptime((data or {}).get("date") or "", "%Y-%m-%d").date()
     except (TypeError, ValueError, AttributeError):
@@ -251,14 +229,11 @@ def _fmt_exchange(data: ExrateData | None) -> str:
         val = rates.get(cur)
         if not isinstance(val, (int, float)):
             continue
-        # The JPY value stays per 100 yen, as on the market card.
         label = _t(f"feed_mkt_{cur.lower()}")
         if cur not in diffs:
-            # No smbs diff for this pair: the move is unknown, so no arrow (as the market card).
             pairs.append(f"{label} **{val:,.0f}**")
             continue
         pairs.append(f"{label} **{val:,.0f}** {EXRATE_ARROW.get(updowns.get(cur, '3'), '─')}")
-    # Two pairs per line; the date goes on the market section's basis line.
     return "\n".join(" · ".join(pairs[i : i + 2]) for i in range(0, len(pairs), 2))
 
 
@@ -282,14 +257,12 @@ def _f1_session_name(name: str) -> str:
 
 
 def _when(start: datetime, now: datetime) -> str:
-    """'M/D (weekday) HH:MM', or the today word plus HH:MM on today's KST date."""
     if start.date() == now.date():
         return f"{_t('feed_today')} {start:%H:%M}"
     return f"{_md(start)} ({_weekday(start)}) {start:%H:%M}"
 
 
 def _match_title(summary: str) -> str:
-    """'Home vs Away' with names through the shared Korean team map; other shapes unchanged."""
     from utils.ics import plain_match_title
 
     title = plain_match_title(summary)
@@ -315,9 +288,7 @@ def _fmt_schedule(data, now: datetime) -> str:
     f1 = data.get("f1")
     if f1:
         gp_name, sessions = f1
-        # Same 3 h window find_next_gp_sessions uses, so the race line never drops out early.
         cutoff = datetime.now(KST) - timedelta(hours=3)
-        # Grand Prix (race) only: practice, qualifying and sprint sessions are not shown.
         race = next(
             (
                 s
@@ -343,13 +314,11 @@ def _fmt_schedule(data, now: datetime) -> str:
                 f"{_match_title(kor.get('summary', ''))}",
             )
         )
-    # The date cell has no year: an event further out reads as this month's (KOR NT 2027-12).
     horizon = now + timedelta(days=_SCHEDULE_HORIZON_DAYS)
     return "\n".join(text for start, text in sorted(lines) if start <= horizon)
 
 
 def _ark_latest(data) -> tuple[str | None, dict[tuple, int]]:
-    """Latest trade date and its (ticker, direction) -> summed shares across ARK_ETFS."""
     dates = (data or {}).get("dates") or []
     if not dates:
         return None, {}
@@ -364,7 +333,6 @@ def _ark_latest(data) -> tuple[str | None, dict[tuple, int]]:
 
 
 def _ark_md(iso: str) -> str:
-    """'2026-10-30' -> '10/30'; unparseable input is returned unchanged."""
     try:
         return _md(datetime.fromisoformat(iso))
     except (TypeError, ValueError):
@@ -372,7 +340,6 @@ def _ark_md(iso: str) -> str:
 
 
 def _ark_title_date(data) -> str:
-    """Trade date for the section title; '' unless the latest date has trades to show."""
     if not data or data.get("_source_down") or data.get("failed"):
         return ""
     date, merged = _ark_latest(data)
@@ -400,7 +367,6 @@ def _fmt_ark(data) -> str:
 
 
 def _last_good(name: str) -> str:
-    """Prefixed last-good text for *name*, or '' when none is fresh enough."""
     cached = _last_good_section_text.get(name)
     if cached is None:
         return ""
@@ -412,7 +378,6 @@ def _last_good(name: str) -> str:
 
 
 def _safe(fn, *args) -> str:
-    """Section text from *fn*; last-good text on a render error or a failed (None) fetch."""
     from utils import failure_alert
 
     name = fn.__name__
@@ -429,14 +394,12 @@ def _safe(fn, *args) -> str:
         if name in _KNOWN_SECTIONS:
             _last_good_section_text[name] = (result, time.monotonic())
         return result
-    # collect_feed_data turns a failed fetch into None.
     return _last_good(name) if args and args[0] is None else ""
 
 
 def build_feed_container(
     data: dict, now: datetime, footer: discord.ui.ActionRow
 ) -> discord.ui.Container:
-    """The feed card: header, the sections that have something to show, then *footer*."""
     from utils.util_views import _bbs_button
 
     def _panel_button(key: str, label_key: str, emoji: str) -> discord.ui.Item:
@@ -461,7 +424,6 @@ def build_feed_container(
     if bongnews:
         day = data.get("bongnews_date")
         tag = _stale_date_tag(day) if day else ""
-        # The first line of bongnews_latest.txt verbatim: one over-long line must not swamp the card.
         if len(bongnews) > _HEADLINE_LIMIT:
             bongnews = bongnews[: _HEADLINE_LIMIT - 1] + "…"
         _add(_t("feed_sec_news"), f"**{bongnews}**{tag}")
@@ -470,7 +432,6 @@ def build_feed_container(
     if weather:
         _add(_t("feed_sec_weather"), weather)
 
-    # Shown even when empty (feed_sched_none), unlike the other sections.
     schedule = _safe(_fmt_schedule, data.get("schedule"), now) or _t("feed_sched_none")
     _add(_t("feed_sec_sched"), schedule)
 

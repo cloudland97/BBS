@@ -16,7 +16,6 @@ logger = logging.getLogger(__name__)
 
 
 def setup_admin(bot) -> None:
-    """Register admin slash commands (bbset, bbsync)."""
 
     @app_commands.guild_only()
     @app_commands.default_permissions(administrator=True)
@@ -41,10 +40,7 @@ def setup_admin(bot) -> None:
         set_guild_channel(guild_id, interaction.channel_id)
         moved = old_channel_id is not None and old_channel_id != interaction.channel_id
         if moved:
-            # feed_loop edits feed_message_id inside the configured channel, so a
-            # stale id would never resolve there; 0 makes it post a fresh feed.
             set_guild_feed_message(guild_id, 0)
-            # Today's post was already claimed in the old channel; free it so the new one posts now.
             from datetime import datetime
 
             from config import KST

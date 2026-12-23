@@ -1,6 +1,3 @@
-"""Booth free-asset feed fetch (booth-signal, see drjin97/booth-signal-android) and subscriber CRUD.
-The feed is a snapshot of what is free now (36 h / 2,000 events), not a stream: [] is valid."""
-
 import asyncio
 import html
 import logging
@@ -27,10 +24,8 @@ _HEADERS = {
     "Accept": "application/json",
 }
 
-# In-memory event-list cache (resets on restart).
 _events_cache = TTLCache(ttl=300)
 
-# Retry policy for transient errors (backoff seconds: 2, 4).
 _MAX_RETRIES = 3
 _RETRY_BACKOFF = 2.0
 
@@ -54,7 +49,6 @@ BOOTH_KINDS = ("all", "char", "world")
 
 
 def get_booth_kind(user_id: int) -> str:
-    """Return the subscriber's item filter, "all" when there is no row."""
     with get_db() as conn:
         row = conn.execute(
             "SELECT kind FROM booth_subscribers WHERE user_id = ?", (user_id,)
@@ -63,7 +57,6 @@ def get_booth_kind(user_id: int) -> str:
 
 
 def set_booth_kind(user_id: int, kind: str) -> None:
-    """Set the item filter of an existing subscriber row."""
     if kind not in BOOTH_KINDS:
         raise ValueError(f"invalid booth kind: {kind!r}")
     with get_db() as conn:
@@ -71,7 +64,6 @@ def set_booth_kind(user_id: int, kind: str) -> None:
 
 
 def get_booth_subscribers_by_kind() -> dict[str, list[int]]:
-    """Return {kind: [user_id, ...]}; unknown stored kinds count as "all"."""
     out: dict[str, list[int]] = {k: [] for k in BOOTH_KINDS}
     with get_db() as conn:
         rows = conn.execute("SELECT user_id, kind FROM booth_subscribers").fetchall()
@@ -80,7 +72,6 @@ def get_booth_subscribers_by_kind() -> dict[str, list[int]]:
     return out
 
 
-# booth.pm item JSON: category.name under the "3D Models" parent (English locale).
 _CHAR_CATEGORIES = frozenset(
     {
         "3D Characters",
@@ -103,7 +94,6 @@ _kind_flight = SingleFlight()
 
 
 def kind_from_category(name: object) -> str | None:
-    """Map a Booth category name to "char" / "world"; None when unmapped."""
     if name in _CHAR_CATEGORIES:
         return "char"
     if name in _WORLD_CATEGORIES:
@@ -132,7 +122,6 @@ async def _lookup_kind(item_id: str) -> str | None:
     except aiohttp.ClientResponseError as e:
         if e.status != 404:
             return _lookup_failed(item_id, e)
-        # Delisted, not yet public, or a non-item URL: not an outage.
         _kind_cache.set(item_id, None, ttl=24 * 3600)
         return None
     except Exception as e:
@@ -153,7 +142,6 @@ def _lookup_failed(item_id: str, e: Exception) -> None:
 
 
 async def fetch_item_kind(url: str) -> str | None:
-    """Return "char" / "world" for a Booth item URL; None when unknown (never raises)."""
     item_id = _item_id(url)
     if not item_id:
         return None
@@ -168,9 +156,6 @@ async def fetch_item_kind(url: str) -> str | None:
 
 
 async def classify_events(events: list[dict]) -> dict[str, str | None]:
-    """Map eventId -> kind, pausing between uncached lookups.
-    After one failed lookup the rest of the tick is left unknown (sent to both sides) instead of stalling.
-    """
     out: dict[str, str | None] = {}
     down = False
     for event in events:
@@ -187,7 +172,6 @@ async def classify_events(events: list[dict]) -> dict[str, str | None]:
 
 
 def _normalize_event(raw: dict) -> dict | None:
-    """Normalized dict from a raw feed event; None without eventId or productUrl."""
     event_id = raw.get("eventId")
     url = raw.get("productUrl")
     if not event_id or not url:
@@ -203,7 +187,6 @@ def _normalize_event(raw: dict) -> dict | None:
 
 
 def _check_feed_stall(events: list[dict]) -> None:
-    """Alert once when a reachable feed (200 only) stays empty past the stall horizon."""
     from utils.failure_alert import record_failure, record_success
 
     if events:
@@ -211,7 +194,7 @@ def _check_feed_stall(events: list[dict]) -> None:
         return
     last = latest_notification_time("booth")
     if last is None:
-        return  # nothing ever delivered: no baseline to call this a stall
+        return
     hours = (datetime.now(timezone.utc) - last).total_seconds() / 3600
     if hours < _STALL_ALERT_HOURS:
         return
@@ -223,9 +206,6 @@ def _check_feed_stall(events: list[dict]) -> None:
 
 
 async def fetch_booth_events() -> list[dict]:
-    """Latest Booth events, oldest first: {eventId, sourcePageId, boothId, title, url, detectedAt}.
-    Best-effort: on any error, logs a warning and returns [].
-    """
     cached = _events_cache.get()
     if cached is not None:
         return cached
@@ -270,9 +250,6 @@ async def fetch_booth_events() -> list[dict]:
 
 
 def group_events_by_source(events: list[dict]) -> list[list[dict]]:
-    """Group events by sourcePageId (one DM per community post), preserving feed order.
-    Events without a sourcePageId form their own group by eventId.
-    """
     groups: dict[str, list[dict]] = {}
     for event in events:
         key = event.get("sourcePageId") or event["eventId"]

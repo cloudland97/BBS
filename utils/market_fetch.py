@@ -36,9 +36,6 @@ from utils.market_rates import (
 logger = logging.getLogger(__name__)
 
 
-# market_subscribers.mode: "all" | "kr" | "us"
-
-
 def add_market_subscriber(user_id: int, mode: str = "all") -> None:
     with get_db() as conn:
         conn.execute(
@@ -54,7 +51,6 @@ def remove_market_subscriber(user_id: int) -> None:
 
 
 def get_market_subscribers_for_time(time_type: str) -> list:
-    """time_type: 'kr' or 'us' — returns user_id list subscribed to that time slot."""
     with get_db() as conn:
         rows = conn.execute(
             "SELECT user_id FROM market_subscribers WHERE mode = 'all' OR mode = ?",
@@ -76,14 +72,10 @@ _COINGECKO_IDS = COINGECKO_IDS
 from utils.cache import TTLCache
 
 _coin_cache = TTLCache(ttl=60)
-# A dead CoinGecko must not pin old crypto prices into a briefing; older reads show N/A.
 _COIN_STALE_MAX_AGE = 3600
 
 
 async def fetch_coin_data() -> dict[str, CoinQuote]:
-    """CoinGecko price, change%, market cap and rank.
-    change_pct is None when the API omits the 24h move (renders as N/A, not 0.00%).
-    """
     cached = _coin_cache.get()
     if cached is not None:
         return cached
@@ -109,7 +101,6 @@ async def fetch_coin_data() -> dict[str, CoinQuote]:
                 if item.get("id") in id_to_sym
             }
             _coin_cache.set(result)
-            # A 200 whose rows lost their ids or price field is not a healthy fetch.
             btc_price = (result.get("BTC-USD") or {}).get("price")
             if isinstance(btc_price, (int, float)) and not isinstance(btc_price, bool):
                 record_success("CoinGecko (market)")
@@ -128,7 +119,6 @@ _YF_SYMBOLS = MARKET_YF_SYMBOLS
 
 
 def _yf_previous_close(chart_result: dict) -> float | None:
-    """Prior close from the series; meta.previousClose/chartPreviousClose invert the move's sign."""
     quote = chart_result.get("indicators", {}).get("quote") or []
     closes = (quote[0].get("close") if quote else None) or []
     meta = chart_result.get("meta", {})
@@ -176,7 +166,6 @@ _FUTURES_MONTH_CODES = dict(
 
 
 def _front_contract_symbol(symbol: str, meta: dict) -> str | None:
-    """Explicit contract behind a continuous future, e.g. CL=F "Crude Oil Dec 26" -> CLZ26.NYM."""
     parts = (meta.get("shortName") or "").split()
     exchange = meta.get("exchangeName")
     if not symbol.endswith("=F") or len(parts) < 2 or not exchange:
@@ -193,7 +182,6 @@ async def _contract_quote(
     # The continuous series splices the old contract's closes in on roll day (2026-10-21
     # CL=F: -4.56% shown, -0.68% on CLZ26), so price and base come from the contract itself.
     url = f"https://query2.finance.yahoo.com/v8/finance/chart/{url_quote(contract, safe='-.')}?interval=1d&range=5d"
-    # Per root (CLZ26.NYM -> CL): the month code changes every roll.
     source = f"YF futures {contract.split('.')[0][:-3]}"
     try:
         async with session.get(url, headers=YF_HEADERS) as r:
@@ -229,7 +217,6 @@ async def _fetch_yf(session: aiohttp.ClientSession, symbol: str) -> MarketQuote 
             prev = None
             contract = _front_contract_symbol(symbol, meta)
             if contract:
-                # Price and base from one contract, so a roll mid-update cannot mix two contracts.
                 contract_price, prev = await _contract_quote(session, contract)
                 if prev is not None and contract_price is not None:
                     price = contract_price
@@ -248,7 +235,6 @@ async def _fetch_yf(session: aiohttp.ClientSession, symbol: str) -> MarketQuote 
 async def fetch_yf_history(
     symbol: str, range_str: str = "3mo", interval: str = "1d"
 ) -> dict | None:
-    """Yahoo Finance price history. Returns {'timestamps': [...], 'closes': [...], 'currency': str} or None."""
     encoded = url_quote(symbol, safe="-.")
     url = (
         f"https://query2.finance.yahoo.com/v8/finance/chart/{encoded}"
@@ -280,16 +266,11 @@ async def fetch_yf_history(
 _REER_COUNTRIES = REER_COUNTRIES
 _BIS_REER_BASE = "https://stats.bis.org/api/v1/data/BIS,WS_EER,1.0/M.R.B."
 _BIS_REER_PARAMS = "?detail=dataonly&lastNObservations=2"
-_reer_cache = TTLCache(ttl=86400)  # 24 hours — monthly data
-# REER is a monthly series, so a week-old stale read is still the right month;
-# beyond that the section is dropped rather than shown as current.
+_reer_cache = TTLCache(ttl=86400)
 _REER_STALE_MAX_AGE = 7 * 86400
 
 
 async def fetch_reer() -> dict[str, tuple[float, float | None, str]]:
-    """BIS broad-basket REER (2020=100) as {country: (current, prev_or_None, period)}.
-    Cached data or {} on failure.
-    """
     cached = _reer_cache.get()
     if cached is not None:
         return cached
@@ -334,8 +315,6 @@ async def _fetch_yf_all() -> list:
     session = get_session()
     results = await asyncio.gather(*[_fetch_yf(session, sym) for sym in _YF_SYMBOLS])
 
-    # Escalate to the operator only when the whole YF batch is down (all-None);
-    # a single flaky symbol is routine and reset by the next good fetch.
     from utils.failure_alert import record_failure, record_success
 
     if results and all(r is None for r in results):
@@ -362,9 +341,6 @@ _INDEX_DIVERGENCE_BAND = 0.05
 
 
 def index_quotes_disagree(kis: MarketQuote, yf: "MarketQuote | None") -> bool:
-    """True when a KIS quote's price differs from the Yahoo quote's by more than
-    _INDEX_DIVERGENCE_BAND. Returns False when either price is missing or zero.
-    """
     if not yf:
         return False
     kis_price = kis.get("price")
@@ -398,14 +374,11 @@ _MARKET_TTL_S = 60
 _market_cache = TTLCache(_MARKET_TTL_S)
 _market_flight = SingleFlight()
 
-# Indices whose card price comes from KIS; Yahoo's history lags them after the close.
 _KIS_PINNED_SYMBOLS = frozenset({"^KS11", "^KQ11"})
-# Older quotes may predate the close (a 15-min-stale card at 15:31 holds an intraday price).
 _PINNED_QUOTE_MAX_AGE_SEC = 300
 
 
 def cached_market_quote(symbol: str) -> dict | None:
-    """The symbol's quote from a market snapshot under 5 min old; never fetches."""
     cached = _market_cache.get_stale(max_age=_PINNED_QUOTE_MAX_AGE_SEC)
     return ((cached or {}).get("yf") or {}).get(symbol)
 
@@ -419,30 +392,26 @@ def pin_history_to_quote(
     if symbol not in _KIS_PINNED_SYMBOLS or not quote:
         return
     if quote.get("prior_close") and not quote.get("time"):
-        return  # session unknown
+        return
     price = quote.get("price")
     ts, closes = history.get("timestamps"), history.get("closes")
     if not price or not ts or not closes:
         return
     session = datetime.fromtimestamp(quote.get("time") or time.time(), KST).date()
     bar_day = datetime.fromtimestamp(ts[-1], KST).date()
-    span = 7 if interval == "1wk" else 1  # a week bar spans 7 days
+    span = 7 if interval == "1wk" else 1
     if session < bar_day:
         return
     if session >= bar_day + timedelta(days=span):
-        # Yahoo has no bar for this session yet, or the stored history predates it (stale up to a day).
         history["timestamps"] = [*ts, quote.get("time") or time.time()]
         history["closes"] = [*closes, price]
         return
-    if abs(closes[-1] - price) >= 0.005:  # Yahoo floats (5150.47998) vs KIS 2-dp prices
+    if abs(closes[-1] - price) >= 0.005:
         logger.info("chart %s: pin last close %.2f -> %.2f", symbol, closes[-1], price)
         closes[-1] = price
 
 
 async def fetch_market_data(*, fresh: bool = False, max_stale_s: float | None = None) -> dict:
-    """Market snapshot; fresh=False may return a result under 60 s old. Scheduled sends pass fresh=True.
-    max_stale_s: serve a stored snapshot up to that old at once, refreshing in the background past the TTL.
-    """
     if not fresh:
         cached = _market_cache.get()
         if cached is not None:
@@ -487,8 +456,6 @@ async def _fetch_market_data_uncached() -> dict:
         none_if_exc(v) for v in inner_results
     ]
 
-    # Fallback is a dateless 2-tuple, which the card renders as stale: the last rate
-    # rate_alert_loop recorded, else the config constant.
     if fed_tuple is None:
         fed = _last_recorded_rate("fed") or FED_RATE
         fed_tuple = (fed, fed)
@@ -499,13 +466,10 @@ async def _fetch_market_data_uncached() -> dict:
     if not coin_data:
         coin_data = {}
     if not isinstance(investors, dict):
-        investors = {}  # normalize None (subtask raised) to {} so callers need one guard
+        investors = {}
 
-    # Replace YF results with KIS real-time index (keep YF if KIS fails)
     yf_dict: dict[str, MarketQuote | None] = dict(zip(_YF_SYMBOLS, yf_results))
     if isinstance(kis_indices, dict):
-        # Aggregated once per pass, not per symbol: record_failure/record_success
-        # reset each other's streak, so a per-symbol call would reset it every pass.
         compared = 0
         mismatched: list[str] = []
         for sym, kis_q in kis_indices.items():
@@ -535,7 +499,6 @@ async def _fetch_market_data_uncached() -> dict:
         elif compared:
             failure_alert.record_success("KIS/YF index divergence")
 
-        # KIS still wins the override — the cross-check only logs/alerts.
         for sym, quote in kis_indices.items():
             merged = dict(quote)
             yf_q = yf_dict.get(sym) or {}
@@ -546,7 +509,6 @@ async def _fetch_market_data_uncached() -> dict:
                 if _yf_quote_from_prior_day(yf_q):
                     merged["prior_close"] = True
             elif merged.get("change_pct") is None:
-                # KIS omitted the move; keep yfinance's.
                 merged["change_pct"] = yf_q.get("change_pct")
             yf_price, kis_price = yf_q.get("price"), merged.get("price")
             same_move = abs((merged.get("change_pct") or 0) - (yf_q.get("change_pct") or 0)) < 0.05

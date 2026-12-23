@@ -1,5 +1,3 @@
-"""Central registry of all bot loops — single source of truth for interval, criticality, and description."""
-
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -28,16 +26,10 @@ _PUBG_HM = f"{PUBG_ALERT_HOUR:02d}:{PUBG_ALERT_MINUTE:02d}"
 
 @dataclass(frozen=True)
 class AlertWindow:
-    """One scheduled alert time, for ops_health to cross-check without re-declaring it.
-    hm is "HH:MM" or "nasdaq_open"/"nasdaq_close" (resolved at runtime); key_template builds
-    the mark_notification_sent dedupe key from {today} and {hm}."""
-
     hm: str
     category: str
     key_template: str
     trading_calendar: Literal["krx", "nasdaq"] | None = None
-    # "HH:MM" in KST past which a missed window is no longer worth catching up
-    # (see loops.context.within_catchup_horizon); None means it is never resent.
     catchup_until: str | None = None
 
 
@@ -49,18 +41,12 @@ class LoopDefinition:
     description: str
     enabled: bool = True
     alert_windows: tuple[AlertWindow, ...] = ()
-    # "HH:MM" in KST: this loop is scheduled once a day at this time and its
-    # content is safe to run late (see missed_daily_loops below).
     daily_at: str | None = None
-    # Python weekday numbers (Monday=0) this loop's own body skips as a no-op;
-    # missed_daily_loops must not report a catch-up for one of these days.
     skip_weekdays: tuple[int, ...] = ()
 
 
 @dataclass
 class LoopEntry:
-    """Runtime binding of a discord.ext.tasks loop object to its definition."""
-
     loop_obj: Any
     definition: LoopDefinition
 
@@ -69,12 +55,10 @@ _registered: list[LoopEntry] = []
 
 
 def register(loop_obj: Any, definition: LoopDefinition) -> None:
-    """Register a loop object with its definition for dynamic startup."""
     _registered.append(LoopEntry(loop_obj=loop_obj, definition=definition))
 
 
 def get_all_loops() -> list[LoopEntry]:
-    """Return all registered loop entries."""
     return list(_registered)
 
 
@@ -239,7 +223,6 @@ _LOOP_BY_ID: dict[str, LoopDefinition] = {d.id: d for d in LOOP_REGISTRY}
 
 
 def get_definition(loop_id: str) -> LoopDefinition:
-    """Return the LoopDefinition for the given id. Raises KeyError if not found."""
     return _LOOP_BY_ID[loop_id]
 
 
@@ -251,7 +234,6 @@ _DAILY_INTERVAL_SEC = 86400
 
 
 def stale_threshold_sec(definition: LoopDefinition) -> int:
-    """Return how old *definition*'s last_run may get before it counts as stale."""
     if definition.interval_sec >= _DAILY_INTERVAL_SEC:
         return _DAILY_STALE_SEC
     return max(2 * definition.interval_sec, _MIN_STALE_SEC)
@@ -262,8 +244,6 @@ def check_loop_health(
     last_runs: dict[str, Any] | None = None,
     now: Any | None = None,
 ) -> list[dict]:
-    """Return issues for enabled loops that are not running or, given *last_runs*, have gone
-    stale. A loop with no recorded run yet is not reported (normal after a restart)."""
     from datetime import datetime, timezone
 
     issues = []
@@ -305,8 +285,6 @@ _CATCHUP_LEAD = timedelta(minutes=10)
 
 
 def previous_scheduled_run(now: datetime, hm: str) -> datetime:
-    """Return the most recent occurrence of "HH:MM" *hm* at or before *now*, in KST.
-    *now* must be an aware datetime; it is converted to KST before comparing."""
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
     now_kst = now.astimezone(KST)
@@ -318,8 +296,6 @@ def previous_scheduled_run(now: datetime, hm: str) -> datetime:
 
 
 def next_scheduled_run(now: datetime, hm: str) -> datetime:
-    """Return the next occurrence of "HH:MM" *hm* at or after *now*, in KST.
-    *now* must be an aware datetime; it is converted to KST before comparing."""
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
     now_kst = now.astimezone(KST)
@@ -331,9 +307,6 @@ def next_scheduled_run(now: datetime, hm: str) -> datetime:
 
 
 def missed_daily_loops(now: datetime, last_runs: dict[str, datetime]) -> list[str]:
-    """Return ids of enabled `daily_at` loops whose last run predates their most recent scheduled time.
-    Skipped: ids absent from *last_runs* (as in check_loop_health), a loop whose next fire is due
-    within `_CATCHUP_LEAD`, and a missed slot on one of its `skip_weekdays`."""
     missed = []
     for defn in LOOP_REGISTRY:
         if not defn.enabled or defn.daily_at is None:
@@ -351,7 +324,6 @@ def missed_daily_loops(now: datetime, last_runs: dict[str, datetime]) -> list[st
 
 
 def daily_schedule_drift(entries: list[LoopEntry]) -> list[str]:
-    """Return one line per enabled `daily_at` loop whose own `tasks.loop` schedule disagrees with the registry."""
     by_id = {entry.definition.id: entry for entry in entries}
     drift = []
     for defn in LOOP_REGISTRY:
@@ -389,7 +361,6 @@ def daily_schedule_drift(entries: list[LoopEntry]) -> list[str]:
 
 
 def running_loop_ids() -> set[str]:
-    """Return the ids of registered loops whose task object reports it is running."""
     ids = set()
     for entry in _registered:
         is_running = getattr(entry.loop_obj, "is_running", None)

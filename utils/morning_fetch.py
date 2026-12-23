@@ -1,6 +1,3 @@
-"""Morning briefing: air quality (AQICN/WAQI), weather (Open-Meteo, KMA data.go.kr 1360000) and
-special dates (KASI data.go.kr B090041)."""
-
 import asyncio
 import logging
 import time
@@ -34,8 +31,6 @@ logger = logging.getLogger(__name__)
 def _rec_fail(source: str, detail: str, after_s: float = 30 * 60) -> None:
     from utils.failure_alert import record_failure
 
-    # 30 min (3 feed ticks) suits sources polled every feed tick (KMA); an isolated flaky call is reset
-    # by the next success. Concurrent failures within 2 s count once (failure_alert).
     record_failure(source, after_s=after_s, detail=detail[:120])
 
 
@@ -45,32 +40,26 @@ def _exc_detail(e: Exception) -> str:
 
 
 def _rec_ok(source: str, recover_after_s: float = 0.0) -> None:
-    """recover_after_s=20 min only for sources polled every feed tick (KMA, AQICN); daily ones recover at once."""
     from utils.failure_alert import record_success
 
     record_success(source, recover_after_s=recover_after_s)
 
 
 def _data_go_kr_result_code(data) -> str:
-    """header.resultCode of a data.go.kr JSON body; "00" is NORMAL, "03" is NODATA."""
     header = (data.get("response") or {}).get("header") if isinstance(data, dict) else None
     return str((header or {}).get("resultCode", "")) if isinstance(header, dict) else ""
 
 
 _holiday_cache: dict[tuple, list] = {}
 
-# data.go.kr (KMA forecast, KASI special date) is deliberately given more time
-# than the T_NORMAL tier.
 _DATA_GO_KR_TIMEOUT = aiohttp.ClientTimeout(total=20)
 
 
-# aqicn=None skips AQI for that city.
 _JP = "\U0001f1ef\U0001f1f5"
 _CN = "\U0001f1e8\U0001f1f3"
 
 
 def _intl(key: str, name_en: str, name_ko: str, flag: str, lat: float, lon: float, tz: str, aq):
-    # key is the stored id (morning_subscribers.intl_cities); labels are display only.
     return {
         "key": key,
         "label": f"{flag} {name_en}",
@@ -121,7 +110,6 @@ _PM10_BP = (
 )  # fmt: skip
 _kma_cache = TTLKeyCache(1800)
 _kma_flight = SingleFlight()
-# Last good Korean readings per key, served when a click budget expires on an empty source.
 _KR_LAST_GOOD_MAX_AGE = 3 * 3600
 _kr_last_good: dict[tuple, tuple[dict, float, str]] = {}
 
@@ -134,7 +122,6 @@ def _kr_last_good_get(key: tuple) -> dict | None:
     entry = _kr_last_good.get(key)
     if entry is None or time.monotonic() - entry[1] > _KR_LAST_GOOD_MAX_AGE:
         return None
-    # A forecast from before midnight KST describes yesterday.
     return entry[0] if entry[2] == datetime.now(KST).strftime("%Y-%m-%d") else None
 
 
@@ -142,7 +129,6 @@ KR_MAJOR_CITIES = ("서울 종로", "부산")
 
 
 async def fetch_nager_holidays(year: int, country_code: str) -> list:
-    """Return holiday list for the year+country, cached per (year, country_code)."""
     key = (year, country_code)
     if key in _holiday_cache:
         return _holiday_cache[key]
@@ -175,9 +161,6 @@ async def fetch_nager_holidays(year: int, country_code: str) -> list:
 
 
 def get_foreign_holidays_today(date_str: str) -> list:
-    """Today's JP/US holidays as {country_code, name, local_name} ("YYYY-MM-DD" date_str).
-
-    Cache only: call fetch_nager_holidays first."""
     results = []
     for cc in ("JP", "US"):
         try:
@@ -201,7 +184,6 @@ _AIR_MAX_AGE_H = 3
 
 
 def _air_fresh(ts: datetime | None) -> bool:
-    # Unparseable timestamps count as stale: an unverifiable reading must not be shown as current.
     return ts is not None and datetime.now(KST) - ts <= timedelta(hours=_AIR_MAX_AGE_H)
 
 
@@ -215,7 +197,6 @@ def _aqicn_fresh(t) -> bool:
 
 
 def _aqi_to_conc(aqi: float | None, breakpoints: tuple) -> float | None:
-    """Invert a US EPA sub-index to a concentration; None above the table."""
     if aqi is None or aqi < 0:
         return None
     for aqi_lo, aqi_hi, c_lo, c_hi in breakpoints:
@@ -225,7 +206,6 @@ def _aqi_to_conc(aqi: float | None, breakpoints: tuple) -> float | None:
 
 
 async def fetch_kr_air(station_name: str, session: aiohttp.ClientSession) -> MorningAir | None:
-    """Korean PM2.5 / PM10 for a CITY_LIST station via its AQICN feed (cached 30 min)."""
     cached = _kr_air_cache.get(station_name)
     if cached is not None:
         return cached
@@ -250,14 +230,12 @@ async def fetch_kr_air(station_name: str, session: aiohttp.ClientSession) -> Mor
 # City feeds that went >3h stale on and off all day (2026-11/12 logs: kyoto 1164, qingdao 627);
 # same-city stations tried in order when the main feed is stale or fails.
 _AQICN_BACKUPS = {
-    "kyoto": ("@1959", "@2119"),  # Kyoto City Hall, Mibu (Nakagyo-ku)
-    "qingdao": ("@512", "@513"),  # Shinan No. 1, Tuandao
+    "kyoto": ("@1959", "@2119"),
+    "qingdao": ("@512", "@513"),
 }
 
 
 async def fetch_aqicn(city_slug: str, session: aiohttp.ClientSession) -> MorningAir | None:
-    """Fetch AQI for a city from AQICN/WAQI, falling back to `_AQICN_BACKUPS` stations.
-    Returns {"aqi", "pm25", "pm10", "time"} or None; non-numeric readings ("-") become None."""
     if not AQICN_TOKEN:
         return None
     slugs = (city_slug, *_AQICN_BACKUPS.get(city_slug, ()))
@@ -284,7 +262,6 @@ async def _fetch_aqicn_one(
                 return None
             _rec_ok("AQICN", recover_after_s=20 * 60)
             d = data["data"]
-            # Staleness is tracked per city: "AQICN" is shared by every city in one tick.
             stale_source = f"AQICN stale {city}"
             if not _aqicn_fresh(d.get("time")):
                 logger.log(
@@ -325,7 +302,6 @@ def _openmeteo_get_stale(cache_key: tuple, tz: str) -> dict | None:
     if entry is None:
         return None
     result, stored_at = entry
-    # Within 24 h the cached day can still be yesterday in the city's timezone.
     today = datetime.now(ZoneInfo(tz)).strftime("%Y-%m-%d")
     if time.monotonic() - stored_at > _OPENMETEO_STALE_MAX_AGE or result.get("date") != today:
         _openmeteo_stale.pop(cache_key, None)
@@ -336,8 +312,6 @@ def _openmeteo_get_stale(cache_key: tuple, tz: str) -> dict | None:
 async def fetch_openmeteo(
     lat: float, lon: float, tz: str, session: aiohttp.ClientSession
 ) -> dict | None:
-    """Today's Open-Meteo weather {"tmax", "tmin", "pop", "wcode", "date"} or None (no API key).
-    Falls back to a same-day last known good result on transient failure."""
     global _openmeteo_timeouts
     url = "https://api.open-meteo.com/v1/forecast"
     params = {
@@ -396,7 +370,6 @@ _KMA_BASE_HOURS = (2, 5, 8, 11, 14, 17, 20, 23)
 async def _kma_fetch_base(
     nx: int, ny: int, session: aiohttp.ClientSession, base_dt: datetime, now: datetime
 ) -> dict | None:
-    """Single KMA getVilageFcst call for a given base_dt. Returns parsed dict or None."""
     url = "https://apis.data.go.kr/1360000/VilageFcstInfoService_2.0/getVilageFcst"
     params = {
         "serviceKey": KMA_KEY,
@@ -469,15 +442,11 @@ async def _kma_fetch_base(
 async def fetch_kma_forecast(
     nx: int, ny: int, session: aiohttp.ClientSession
 ) -> MorningWeather | None:
-    """KMA short-term forecast {tmp, pop, sky, pty, tmn, tmx} for a grid point, or None.
-
-    Newest base for the current hour; TMN/TMX fall back to the 02:00 base once their slot passed."""
     if not KMA_KEY:
         return None
 
     now = datetime.now(KST)
 
-    # Most recent available base time; KMA publishes a base ~10 min after its hour.
     published = now - timedelta(minutes=10)
     if published.hour < _KMA_BASE_HOURS[0]:
         main_base = (published - timedelta(days=1)).replace(
@@ -497,7 +466,6 @@ async def fetch_kma_forecast(
         out, from_main = await _kma_forecast_uncached(nx, ny, session, now, main_base)
         if out is not None:
             _kr_last_good_put(("kma", nx, ny), out)
-            # Low/high come from a fallback base that can fail alone; keep a partial result briefly.
             whole = out.get("tmn") is not None and out.get("tmx") is not None
             _kma_cache.set(key, out, ttl=None if whole and from_main else 120)
         return out
@@ -532,15 +500,12 @@ async def _kma_forecast_uncached(
     return (result if result else None), from_main
 
 
-# date -> answer; only clean lookups are stored, so a timeout retries next call.
 _special_date_cache: dict[str, str | None] = {}
-# day -> (answer,); unclean lookups are remembered briefly so failing endpoints are not re-hit per press.
 _special_date_unclean = TTLKeyCache(600)
 _special_date_flight = SingleFlight()
 
 
 async def fetch_special_date(dt: datetime) -> str | None:
-    """Special date name (holiday, anniversary or seasonal division) for the date, or None."""
     if not ASTRO_KEY:
         return None
     day = dt.strftime("%Y%m%d")
@@ -563,7 +528,6 @@ async def fetch_special_date(dt: datetime) -> str | None:
 
 
 async def _lookup_special_date(dt: datetime) -> tuple[str | None, bool]:
-    """(name, clean): clean is False when any endpoint failed, so a miss is not trusted."""
     clean = True
 
     base = "https://apis.data.go.kr/B090041/openapi/service/SpcdeInfoService"
@@ -582,7 +546,6 @@ async def _lookup_special_date(dt: datetime) -> tuple[str | None, bool]:
     ]
     session = _get_session()
     for url in endpoints:
-        # One streak per endpoint: a healthy endpoint's success must not reset a broken one.
         label = f"SpcdeInfo {url.rsplit('/', 1)[-1]} (data.go.kr)"
         try:
             async with session.get(url, params=params, timeout=_DATA_GO_KR_TIMEOUT) as r:
@@ -592,7 +555,6 @@ async def _lookup_special_date(dt: datetime) -> tuple[str | None, bool]:
                     _rec_ok(label)
                 items = data.get("response", {}).get("body", {}).get("items") or {}
                 if not items:
-                    # Most days have no entry ("00"/"03"); any other code is an API error.
                     if code not in ("00", "03"):
                         _rec_fail(label, f"empty items, resultCode={code}")
                         clean = False
@@ -622,7 +584,6 @@ _bg_tasks: set[asyncio.Task] = set()
 
 
 async def _within(awaitable, budget: float | None):
-    """Await with a time budget; None on timeout while the shielded task keeps filling caches."""
     if budget is None:
         return await awaitable
     task = asyncio.ensure_future(awaitable)
@@ -642,9 +603,6 @@ async def fetch_morning_briefing(
     special_timeout: float | None = None,
     budget: float | None = None,
 ) -> tuple[str | None, list[dict], list[dict], list]:
-    """Fetch all briefing data in parallel -> (special_date, intl_results, city_rows, foreign_holidays).
-
-    intl_keys None = default pair, [] = none; a source past `budget` s gives stale/None."""
     if not user_cities:
         user_cities = ["서울 종로"]
 
@@ -654,14 +612,12 @@ async def fetch_morning_briefing(
 
     async def _fetch_intl(cfg: dict) -> dict:
         key = cfg["key"]
-        # The local date is part of the weather key: a forecast cached before midnight is yesterday's.
         local_day = datetime.now(ZoneInfo(cfg["tz"])).date().isoformat()
         wx_key = f"{key}:{local_day}"
         aq = _intl_aq_cache.get(key)
         wx = _intl_wx_cache.get(wx_key)
 
         async def _aq_stored():
-            # Stores inside the shielded task so a result past the budget serves the next click.
             res = await fetch_aqicn(cfg["aqicn"], session)
             if isinstance(res, dict):
                 _intl_aq_cache.set(key, res)
@@ -725,7 +681,6 @@ async def fetch_morning_briefing(
 
     async def _special() -> str | None:
         if budget is not None:
-            # Shielded so a slow first lookup of the day still fills the cache for the next click.
             return await _within(fetch_special_date(now), min(budget, special_timeout or budget))
         if special_timeout is None:
             return await fetch_special_date(now)
@@ -749,7 +704,6 @@ async def fetch_morning_briefing(
     today_str = now.strftime("%Y-%m-%d")
     foreign_holidays = get_foreign_holidays_today(today_str)
 
-    # Supplement with NYSE market holidays not covered by Nager.Date (e.g. Good Friday)
     from utils.market_calendar import get_us_holiday_name
 
     # The KST calendar date, as Nager uses: at 08:30 KST the ET clock is still on yesterday.

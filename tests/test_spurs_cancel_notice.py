@@ -1,5 +1,3 @@
-"""Cancellation DMs: a one-tick feed blip or a pruned past match sends nothing; a real one sends once."""
-
 import asyncio
 import os
 import sys
@@ -12,7 +10,6 @@ from tests.fakes import LoopCtx
 
 
 def _run(monkeypatch, ticks):
-    """Run notify_loop once per feed in `ticks`; return the DM labels sent."""
     import loops.sports as sports
 
     feed = {"events": ticks[0]}

@@ -1,5 +1,3 @@
-"""Subscription toggle view and toggle handlers for the bbup panel."""
-
 import asyncio
 import logging
 
@@ -21,7 +19,6 @@ from utils.tasks import fire_and_forget
 
 
 def _welcome_due(uid: int, source: str) -> bool:
-    # Toggles are rate-free and each welcome hits upstream APIs: one welcome per user, category and day.
     from datetime import datetime
 
     from config import KST
@@ -32,14 +29,12 @@ def _welcome_due(uid: int, source: str) -> bool:
 
 logger = logging.getLogger(__name__)
 
-_PANEL_ROWS = 4  # one button row per section of build_subscribe_panel_sections
-_ROW_CAPACITY = 5  # Discord's limit of buttons in one action row
-# Buttons the view adds on its own: morning cities on row 0, PUBG manage on row 3.
+_PANEL_ROWS = 4
+_ROW_CAPACITY = 5
 _ROW_EXTRAS = {0: 1, 3: 1}
 
 
 def _check_registry() -> None:
-    """Fail at import when a registry entry would break the panel for every user."""
     used: dict[int, int] = dict(_ROW_EXTRAS)
     for sub in REGISTRY:
         if sub.button is None:
@@ -59,14 +54,12 @@ _check_registry()
 
 
 def _reopen_dms(uid: int) -> None:
-    """Clear the DM-Forbidden streak so a fresh subscribe skips the weekly retry wait."""
     from utils.delivery import reset_dm_block
 
     fire_and_forget(asyncio.to_thread(reset_dm_block, uid), "reset_dm_block")
 
 
 def _snapshot(uid: int) -> dict:
-    """Blocking read of every panel state; run via asyncio.to_thread."""
     snap = {sub.key: bool(sub.is_on(uid)) for sub in REGISTRY if sub.button is not None}
     if snap["booth"]:
         from utils.booth_fetch import get_booth_kind
@@ -81,7 +74,6 @@ def _snapshot(uid: int) -> dict:
 
 
 def _toggle_off_sync(uid: int, key: str) -> tuple[bool, dict | None]:
-    """Probe and, if on, switch off and snapshot in one blocking call."""
     if subscriptions.is_on(uid, key):
         turn_off_subscription(uid, key)
         return True, _snapshot(uid)
@@ -89,8 +81,6 @@ def _toggle_off_sync(uid: int, key: str) -> tuple[bool, dict | None]:
 
 
 class _OptionSelectView(BotView):
-    """Ephemeral one-pick option menu opened from the /bbdm panel; saving redraws the panel."""
-
     def __init__(
         self, uid, values, label_prefix, title_key, setter, parent_view, parent_interaction
     ):
@@ -109,7 +99,6 @@ class _OptionSelectView(BotView):
         self.add_item(self._sel)
 
     def text(self, value: str, saved: bool = False) -> str:
-        """Menu message: bold title carrying the current value, plus the saved note after a pick."""
         for opt in self._sel.options:
             opt.default = opt.value == value
         label = _t(self._label_prefix + value)
@@ -121,7 +110,6 @@ class _OptionSelectView(BotView):
             return
         value = interaction.data["values"][0]
         await asyncio.to_thread(self._setter, self._uid, value)
-        # Edit this menu in place: one message per option, no stacked confirmations.
         await interaction.response.edit_message(content=self.text(value, saved=True), view=self)
         try:
             await self._parent_view.refresh_state()
@@ -130,12 +118,10 @@ class _OptionSelectView(BotView):
             logger.debug("bbdm panel refresh failed: %s %s", type(e).__name__, e)
 
 
-# Returned by _await_or_defer when the deferred work failed and the user was told.
 _ABORTED = object()
 
 
 async def _await_or_defer(interaction: discord.Interaction, task: asyncio.Future) -> tuple:
-    """Wait up to 2 s for task; on a slow DB defer first. Returns (result, deferred)."""
     try:
         return await asyncio.wait_for(asyncio.shield(task), 2.0), False
     except TimeoutError:
@@ -167,12 +153,10 @@ class _SubscribeToggleView(BotLayoutView):
         return bool(self._snap.get(key))
 
     async def refresh_state(self) -> None:
-        """Reload every state in one thread call, then redraw."""
         self._snap = await asyncio.to_thread(_snapshot, self._uid)
         self._rebuild()
 
     def _rebuild(self):
-        """Redraw the whole card: each panel section is followed by its button row."""
         self.clear_items()
         head, *sections = self._snap["sections"]
         rows = [discord.ui.ActionRow() for _ in sections]
@@ -189,12 +173,9 @@ class _SubscribeToggleView(BotLayoutView):
                 custom_id=f"sub_{key}",
             )
             btn.callback = self._make_cb(key)
-            btn.rate_free = (
-                True  # DB toggle + local redraw; the guardian global limit still applies
-            )
+            btn.rate_free = True
             rows[row].add_item(btn)
         if self._is_on("morning"):
-            # Change cities without switching the briefing off (the toggle clears them).
             city_btn = discord.ui.Button(
                 label=_t("sub_btn_morning_cities"), style=discord.ButtonStyle.secondary
             )
@@ -294,7 +275,6 @@ class _SubscribeToggleView(BotLayoutView):
         view = _OptionSelectView(
             self._uid, values, label_prefix, title_key, setter, self, interaction
         )
-        # Plain defer keeps edit_original_response pointed at this panel (see the morning selector).
         await interaction.response.defer()
         view.message = await interaction.followup.send(
             view.text(current), view=view, ephemeral=True
@@ -333,11 +313,8 @@ class _SubscribeToggleView(BotLayoutView):
         from utils.pubg import get_pubg_subscriptions
 
         try:
-            # Probe only; the manage card loads the list again when it builds.
             get_pubg_subscriptions(self._uid)
         except Exception as e:
-            # An empty panel would read as "no subscriptions" and invite a
-            # duplicate registration.
             logger.warning(
                 "pubg manage: subscription load failed for %s: %s %s",
                 self._uid,
@@ -349,8 +326,6 @@ class _SubscribeToggleView(BotLayoutView):
         from commands_pubg import _PubgManageView
 
         view = _PubgManageView(self._uid, self)
-        # wait=True returns the sent message, which is what lets the view push a
-        # rebuilt card after an add or a remove instead of going stale.
         view.message = await interaction.followup.send(view=view, ephemeral=True, wait=True)
 
     async def _turn_on(self, interaction: discord.Interaction, sub: Subscription) -> None:
@@ -363,12 +338,10 @@ class _SubscribeToggleView(BotLayoutView):
         welcome = await asyncio.to_thread(_write)
         fire_and_forget(asyncio.to_thread(_rec_sub, uid, sub.source, "subscribe"), "_rec_sub")
         _reopen_dms(uid)
-        # Reached only when the category was off; _welcome_due caps repeats per day.
         if welcome:
             fire_and_forget(send_subscribe_dm(interaction.user, sub.source), "send_subscribe_dm")
 
     async def _toggle_morning(self, interaction: discord.Interaction) -> bool:
-        """Open the city selector; True because it answers the interaction itself."""
         uid = self._uid
         already = set(await asyncio.to_thread(get_morning_cities, uid) or [])
         options = [
@@ -394,7 +367,6 @@ class _SubscribeToggleView(BotLayoutView):
         return True
 
     async def _apply_toggle(self, interaction: discord.Interaction, key: str) -> bool:
-        """DB side of one toggle; True means the handler already answered, so skip the panel edit."""
         was_on, snap = await asyncio.to_thread(_toggle_off_sync, self._uid, key)
         if was_on:
             self._snap = snap
@@ -408,7 +380,6 @@ class _SubscribeToggleView(BotLayoutView):
 
     async def _redraw(self, interaction: discord.Interaction, deferred: bool) -> None:
         self._rebuild()
-        # One edit carries the whole redrawn card (rapid clicks drop while it is in flight).
         if deferred:
             await interaction.edit_original_response(view=self)
         else:
@@ -421,7 +392,6 @@ class _SubscribeToggleView(BotLayoutView):
             task = asyncio.ensure_future(self._apply_toggle(interaction, key))
             deferred = False
             if key == "morning":
-                # The city selector answers the interaction itself, so it cannot be deferred here.
                 skip_edit = await task
             else:
                 skip_edit, deferred = await _await_or_defer(interaction, task)

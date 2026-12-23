@@ -1,10 +1,3 @@
-"""Single-instance lock tests.
-
-The duplicate-bot bug these guard against: run.bat's process killer only matched
-command lines containing C:\\DEV\\BBS\\, so an instance launched as `python bot.py`
-survived every restart and double-sent all DMs.
-"""
-
 import subprocess
 import sys
 import textwrap
@@ -13,7 +6,6 @@ from utils import single_instance
 
 
 def test_second_process_cannot_take_a_held_lock(tmp_path):
-    """The real case: a separate process must be refused while we hold the lock."""
     lock = tmp_path / "bot.lock"
     assert single_instance.acquire(str(lock)) is True
 

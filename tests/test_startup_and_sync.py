@@ -1,10 +1,3 @@
-"""Slash-command sync: a place it has silently broken before.
-
-Removing the startup sync once left /bbbit and /bbmstr unregistered in Discord
-with green tests. That is an ordering fact no unit test covered, so it is
-pinned here.
-"""
-
 import asyncio
 import os
 import sys
@@ -16,10 +9,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from tests.fakes import FakeCommand as _Command  # noqa: E402
 from tests.fakes import FakeInteraction  # noqa: E402
 
-
-# ---------------------------------------------------------------------------
-# /bbsync
-# ---------------------------------------------------------------------------
 
 _DEFAULT_GUILD = object()
 
@@ -49,7 +38,6 @@ class _Bot:
 
 
 def _bbsync_handler(bot):
-    """Register the admin commands against *bot* and hand back the bbsync body."""
     import commands_admin
 
     captured = {}
@@ -71,9 +59,6 @@ def _bbsync_handler(bot):
 
 
 class TestBbsync:
-    """Regression: the startup sync was once removed on the assumption /bbsync
-    covered it, and /bbsync itself was never registered - so nothing synced."""
-
     @pytest.fixture(autouse=True)
     def _no_guild(self, monkeypatch):
         import commands_admin
@@ -100,14 +85,7 @@ class TestBbsync:
         assert tree.sync_calls == []
 
 
-# ---------------------------------------------------------------------------
-# _startup ordering
-# ---------------------------------------------------------------------------
-
-
 class _Recorder:
-    """Stands in for every name _startup touches, remembering the calls that matter."""
-
     def __init__(self, log, name="root"):
         self._log = log
         self._name = name
@@ -135,32 +113,6 @@ class _Recorder:
 
 
 def _run_startup(monkeypatch):
-    """Import bot.py for real and run its actual _startup() coroutine, returning
-    the call order recorded against a stand-in `bot`.
-
-    bot.py no longer runs the bot at import (main() is guarded); command
-    registration (bot_commands.setup) also lives in main() now, not at module
-    scope, so a real `import bot` under the test discord/tasks stubs (see
-    conftest.py) registers nothing and touches no network or disk state by
-    itself. That makes it safe to import directly and call the real _startup()
-    coroutine, exercising the shipped code path end to end instead of a
-    description of it — replacing the previous AST-extraction harness this
-    module used before bot.py was safely importable under test.
-
-    _startup runs real `from utils... import` statements, which nothing here
-    intercepts, so the steps that reach outside the process are stubbed on
-    their own modules: the startup self-checks read a log file and talk to
-    Telegram, alembic's own config falls back to the real data/bbs.db path
-    (it does not read utils.database.DB_PATH) so its upgrade call is stubbed
-    out rather than left to trip the live-DB guard, and every other DB call
-    must land on the temp database via the _use_temp_db fixture.
-
-    `bot` itself is replaced with a _Recorder so the loop-setup step's real
-    LoopContext(bot=..., send_dms=..., ...) still gets built (send_dms wraps
-    the real bot), while what the loop modules' setup(ctx) calls capture off
-    of `bot` (tree.sync, add_view, change_presence, ...) is recorded instead
-    of hitting a real Discord connection.
-    """
     import utils.loop_registry as loop_registry
     import utils.ops_health as ops_health
     import utils.tg_notify as tg_notify
@@ -176,10 +128,6 @@ def _run_startup(monkeypatch):
     monkeypatch.setattr(ops_health, "check_missed_windows", _noop_check)
     monkeypatch.setattr(tg_notify, "_send", _refuse_send)
     monkeypatch.setattr(alembic_command, "upgrade", lambda *_a, **_kw: None)
-    # utils.loop_registry._registered is a module-level list that otherwise
-    # persists for the whole test session: without resetting it, every test
-    # that drives _startup() would append another ~20 duplicate entries on
-    # top of the last run's.
     monkeypatch.setattr(loop_registry, "_registered", [])
 
     import bot as botmod
@@ -194,23 +142,15 @@ def _run_startup(monkeypatch):
 
 @pytest.fixture
 def calls(monkeypatch, _use_temp_db):
-    """Function-scoped and explicitly after _use_temp_db.
-
-    As a module-scoped fixture this ran before the autouse temp-database
-    redirect, so _startup's real DB calls went to data/bbs.db.
-    """
     return _run_startup(monkeypatch)
 
 
 class TestStartupOrdering:
     def test_the_sync_still_runs(self, calls):
-        """The startup sync was removed once and left commands unregistered."""
         assert "bot.tree.sync" in calls
 
 
 class TestDailyCatchup:
-    """_step_daily_catchup spawns a background task that re-runs missed daily loops."""
-
     class _FakeCoro:
         def __init__(self, name, calls):
             self.__name__ = name
@@ -251,7 +191,7 @@ class TestDailyCatchup:
             task = botmod._daily_catchup_task
             assert task is not None
             await task
-            await asyncio.sleep(0)  # let the done-callback clear _daily_catchup_task
+            await asyncio.sleep(0)
 
         asyncio.run(_invoke())
         assert calls == ["ark_loop"]

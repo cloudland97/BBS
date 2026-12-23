@@ -1,5 +1,3 @@
-"""Daily Feed — re-export layer (feed_fetch + feed_format) plus persistent view."""
-
 import logging
 from datetime import datetime
 
@@ -19,8 +17,6 @@ logger = logging.getLogger(__name__)
 
 
 class _FeedButtons(discord.ui.ActionRow):
-    """Open-panel and subscribe buttons under the feed card; custom_ids are persistent."""
-
     @discord.ui.button(
         label=_t("feed_btn_open"),
         emoji="▶️",
@@ -60,9 +56,6 @@ class _FeedButtons(discord.ui.ActionRow):
 
 
 class FeedView(BotLayoutView):
-    """Persistent daily feed card. Without data it holds only the buttons (startup add_view);
-    the section buttons are BBSButton dynamic items, registered on their own."""
-
     def __init__(self, data: dict | None = None, now: datetime | None = None):
         super().__init__(timeout=None)
         row = _FeedButtons()

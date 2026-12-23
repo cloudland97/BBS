@@ -13,7 +13,7 @@ def _setup(env, raw_result, calls):
 
     market = env["market"]
     mp = env["monkeypatch"]
-    env["use_clock"](datetime(2026, 11, 15, 20, 0, tzinfo=KST))  # Sunday
+    env["use_clock"](datetime(2026, 11, 15, 20, 0, tzinfo=KST))
 
     async def _raw(lookback_days, date_selector):
         calls.append(date_selector(["2026-11-06", *_WEEK, "2026-11-16"]))

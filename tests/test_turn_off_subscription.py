@@ -1,5 +1,3 @@
-"""turn_off_subscription keeps the other side of a shared spurs/f1 row (mode "all")."""
-
 from commands_subscribe import turn_off_subscription
 from utils.db_storage import add_subscriber, get_subscriber_mode
 

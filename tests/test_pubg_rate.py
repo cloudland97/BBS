@@ -1,5 +1,3 @@
-"""PUBG key rate-limit contract: 429 handling, match_ids parsing, window delay (2026-12-17)."""
-
 import asyncio
 import time
 
@@ -71,5 +69,5 @@ def test_window_delay_reports_time_until_slot_frees():
     asyncio.run(_fill())
 
     assert 58 < limiter.delay(1) <= 60
-    assert 58 < limiter.delay(5) <= 60  # n is capped at the rate
+    assert 58 < limiter.delay(5) <= 60
     assert WindowRateLimiter(rate=2, per=60.0).delay(2) == 0.0

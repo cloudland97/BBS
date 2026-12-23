@@ -1,6 +1,3 @@
-"""Per-user rate limit and temp-ban ladder for both slash (CommandTree) and component (View)
-interaction_check paths. Window is in memory; bans and 48h strikes are in SQLite (survive restart)."""
-
 import asyncio
 import logging
 import time
@@ -14,17 +11,13 @@ from utils.tasks import fire_and_forget
 
 logger = logging.getLogger(__name__)
 
-# uid -> recent interaction timestamps (sliding window, resets on restart)
 _user_cmd_times: dict[int, deque] = defaultdict(lambda: deque(maxlen=20))
-# uid -> ban expiry (mirrored in the temp_bans table so restarts keep it)
 _temp_banned: dict[int, datetime] = {}
-# Monotonic time of the last failed ban load; None once a load succeeded.
 _ban_load_failed_at: float | None = None
 _BAN_RELOAD_S = 60.0
 
 
 def init_temp_bans() -> None:
-    """Load active temp bans from DB into memory; a failure is retried from check_user_rate."""
     global _ban_load_failed_at
     try:
         from utils.database import load_temp_bans
@@ -41,7 +34,6 @@ def init_temp_bans() -> None:
 
 
 def _retry_ban_load() -> None:
-    """Re-run a failed ban load in the background, at most once per _BAN_RELOAD_S."""
     global _ban_load_failed_at
     now = time.monotonic()
     if _ban_load_failed_at is None or now - _ban_load_failed_at < _BAN_RELOAD_S:
@@ -51,20 +43,16 @@ def _retry_ban_load() -> None:
 
 
 async def _reply(interaction, msg: str) -> None:
-    """Send a rejection notice, whichever response slot is still free."""
     try:
         if interaction.response.is_done():
             await interaction.followup.send(msg, ephemeral=True)
         else:
             await interaction.response.send_message(msg, ephemeral=True)
     except Exception as e:
-        # The user sees Discord's "interaction failed" with no reason otherwise.
         logger.warning("rate-limit notice failed: %s %s", type(e).__name__, e)
 
 
 async def check_user_rate(interaction, count: bool = True) -> bool:
-    """Return True to let the interaction proceed, False if it is rate-limited.
-    Both entry points share one window; ``count=False`` (local-only edit) checks the ban only."""
     uid = interaction.user.id
     now = datetime.now(timezone.utc)
     _retry_ban_load()
@@ -97,9 +85,6 @@ async def check_user_rate(interaction, count: bool = True) -> bool:
     if len(times) < _RATE_LIMIT:
         return True
 
-    # Repeat offenders escalate: strike count within 48h picks the duration
-    # (5min -> 1h -> 24h). The strike write is awaited because the duration
-    # depends on its result; it is one small local write.
     from utils.guardian import ban_duration_for_strikes
 
     strikes = 1

@@ -1,5 +1,3 @@
-"""ESPN Korea summary contract: lineup and key-event parsing (fixture: KSA v KOR, 2026-11-13)."""
-
 import copy
 import json
 from pathlib import Path
@@ -36,7 +34,6 @@ def test_events_normalized_and_noise_dropped():
 
 
 def test_refined_goal_types_are_goals():
-    # 2026-11-14 KSA-KOR 59': "goal---header" was skipped as an unknown type.
     header = copy.deepcopy(_FIXTURE)
     row = next(k for k in header["keyEvents"] if k["type"]["type"] == "goal")
     row["type"]["type"] = "goal---header"

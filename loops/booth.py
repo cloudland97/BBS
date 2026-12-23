@@ -1,5 +1,3 @@
-"""Booth free-asset loop: polls the booth-signal feed for new free items."""
-
 import logging
 
 from discord.ext import tasks
@@ -36,7 +34,7 @@ def setup(ctx: "LoopContext") -> None:
 _ZERO_DELIVERY_GIVE_UP_S = 4 * 15 * 60
 
 
-@tasks.loop(seconds=900)  # the upstream Android client's minimum refresh interval
+@tasks.loop(seconds=900)
 @loop_error_handler("booth_loop")
 async def booth_loop():
     if _ctx is None:
@@ -46,8 +44,6 @@ async def booth_loop():
     if not events:
         return
 
-    # First run (no booth keys yet): mark the backlog sent without DMs; new subscribers get a
-    # catch-up DM at subscribe time. Age-pruning the sha256 keys later re-seeds silently.
     already_sent = _load_category("booth")
     if not already_sent:
         for event in events:
@@ -74,8 +70,6 @@ async def booth_loop():
     if not fresh:
         return
 
-    # No subscribers: still mark fresh events seen, since a later subscriber's
-    # welcome DM already lists the current feed.
     uids = get_booth_subscribers()
     if not uids:
         for event in fresh:
@@ -85,9 +79,6 @@ async def booth_loop():
     by_kind = _audiences(uids)
     kinds = await classify_events(fresh) if (by_kind["char"] or by_kind["world"]) else {}
 
-    # One community post announces several items at once: one DM per audience per
-    # group. Items are marked per (event, audience) after the send, so a retry
-    # re-sends only what that audience has not received.
     for group in groups:
         group_key = group[0].get("sourcePageId") or group[0]["eventId"]
         settled = True
@@ -130,7 +121,6 @@ async def booth_loop():
 
 
 def _audiences(uids: list[int]) -> dict[str, list[int]]:
-    """Split subscribers by kind; a uid missing from the kind table counts as "all"."""
     by_kind = get_booth_subscribers_by_kind()
     known = {u for lst in by_kind.values() for u in lst}
     by_kind["all"] = by_kind["all"] + [u for u in uids if u not in known]

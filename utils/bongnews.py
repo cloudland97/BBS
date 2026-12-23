@@ -1,5 +1,3 @@
-"""BongBong News subscriber management — backed by bongnews_subscribers table."""
-
 from utils.db_storage import make_subscriber_crud
 
 

@@ -1,5 +1,3 @@
-"""Reusable decorators for BBS Bot."""
-
 import asyncio
 import logging
 import functools
@@ -8,7 +6,6 @@ logger = logging.getLogger(__name__)
 
 
 def _alert_after_s(loop_name: str) -> float:
-    """600 s only for plain loops ticking under 10 min; 0 for alert-window/daily/high-criticality or unknown loops."""
     try:
         from utils.loop_registry import get_definition
 
@@ -21,7 +18,6 @@ def _alert_after_s(loop_name: str) -> float:
 
 
 def _alert(loop_name: str, outcome: str, after_s: float, detail: str = "") -> None:
-    """Best-effort failure_alert hook; alerting errors never reach the loop body."""
     try:
         from utils import failure_alert
 
@@ -41,8 +37,6 @@ def _alert(loop_name: str, outcome: str, after_s: float, detail: str = "") -> No
 
 
 def loop_error_handler(loop_name: str):
-    """Wrap a loop body (under @tasks.loop) with standardized error handling and throttled
-    loop-run recording; the body needs no try/except or record_loop_run."""
 
     loop_logger = logging.getLogger(f"loops.{loop_name}")
     after_s = _alert_after_s(loop_name)
@@ -50,8 +44,6 @@ def loop_error_handler(loop_name: str):
     def decorator(func):
         @functools.wraps(func)
         async def wrapper(*args, **kwargs):
-            # Heartbeat recording is bookkeeping, so it gets its own try — a
-            # locked or unwritable DB here must not abort the loop body over a cosmetic write.
             try:
                 from utils.database import record_loop_run
 

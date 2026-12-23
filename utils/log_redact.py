@@ -1,14 +1,10 @@
-"""Strip API keys out of log records before they are written anywhere.
-Some providers take the key in the URL (data.go.kr serviceKey, ECOS path); aiohttp errors print it."""
-
 import logging
 from urllib.parse import quote
 
-_MIN_SECRET_LEN = 8  # ignore short/blank config values so we never mask "1" or ""
+_MIN_SECRET_LEN = 8
 
 
 def _variants(value: str) -> list[str]:
-    """Forms a secret takes in a log line: aiohttp percent-encodes "+", "/" and "=" in URLs."""
     out = [value]
     encoded = quote(value, safe="")
     if encoded != value:
@@ -17,7 +13,6 @@ def _variants(value: str) -> list[str]:
 
 
 def _known_secrets() -> list[str]:
-    """Collect the secret-ish config values that are worth masking."""
     import config
 
     names = (
@@ -38,13 +33,10 @@ def _known_secrets() -> list[str]:
         value = getattr(config, name, "") or ""
         if isinstance(value, str) and len(value) >= _MIN_SECRET_LEN:
             out.extend(_variants(value))
-    # Longest first so a key that contains another as a prefix still masks fully.
     return sorted(set(out), key=len, reverse=True)
 
 
 class SecretRedactingFilter(logging.Filter):
-    """Replace known secret values in the rendered message with a marker."""
-
     def __init__(self) -> None:
         super().__init__()
         self._secrets = _known_secrets()
@@ -69,7 +61,6 @@ class SecretRedactingFilter(logging.Filter):
             return True
         if not any(secret in message for secret in self._secrets):
             return True
-        # Render once here; args are consumed so downstream formatting is a no-op.
         record.msg = _scrub(message, self._secrets)
         record.args = ()
         return True
@@ -91,7 +82,6 @@ _pending_secrets: list[str] = []
 
 
 def install(*handlers: logging.Handler) -> None:
-    """Attach the filter to the given handlers (call once, at startup)."""
     redactor = SecretRedactingFilter()
     for value in _pending_secrets:
         if value not in redactor._secrets:
@@ -103,7 +93,6 @@ def install(*handlers: logging.Handler) -> None:
 
 
 def redact(text: str) -> str:
-    """Mask known secrets in text that bypasses logging (e.g. a Telegram message)."""
     if not text:
         return text
     if _installed_filters:
@@ -118,9 +107,6 @@ def redact(text: str) -> str:
 
 
 def register_secret(value: str | None) -> None:
-    """Register an extra secret (e.g. one loaded outside config.py) to be masked like config secrets.
-
-    Reaches installed filters and later ones via _pending_secrets; None/short values are ignored."""
     if not value or not isinstance(value, str) or len(value) < _MIN_SECRET_LEN:
         return
     for form in _variants(value):
@@ -129,5 +115,4 @@ def register_secret(value: str | None) -> None:
         for redactor in _installed_filters:
             if form not in redactor._secrets:
                 redactor._secrets.append(form)
-                # Longest first so a value that contains another as a prefix still masks fully.
                 redactor._secrets.sort(key=len, reverse=True)

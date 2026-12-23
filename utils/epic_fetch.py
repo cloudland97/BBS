@@ -1,5 +1,3 @@
-"""Epic Games Store weekly free-game fetch, plus subscriber CRUD."""
-
 from datetime import datetime, timezone
 
 import aiohttp
@@ -54,7 +52,6 @@ def _slug(el: dict) -> str | None:
 
 
 def _free_windows(groups: object) -> list[tuple[datetime, datetime]]:
-    """(start, end) of every 100%-off offer in a promotionalOffers-style list."""
     out = []
     for group in groups or []:
         for offer in (group or {}).get("promotionalOffers") or []:
@@ -67,7 +64,6 @@ def _free_windows(groups: object) -> list[tuple[datetime, datetime]]:
 
 
 def parse_free_games(data: object, now: datetime) -> tuple[list[dict], list[dict]] | None:
-    """(free_now, upcoming) as {id, title, description, url, start, end}; None for an unexpected payload."""
     try:
         elements = data["data"]["Catalog"]["searchStore"]["elements"]
     except (KeyError, TypeError):
@@ -99,7 +95,6 @@ def parse_free_games(data: object, now: datetime) -> tuple[list[dict], list[dict
 
 
 async def fetch_epic_free_games(record: bool = True) -> tuple[list[dict], list[dict]] | None:
-    """(free_now, upcoming); None when the fetch fails (counted for the operator alert unless record=False)."""
     cached = _cache.get()
     if cached is not None:
         return cached

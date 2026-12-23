@@ -1,5 +1,3 @@
-"""Ephemeral quiet-hours editor opened from the /bbdm panel."""
-
 import asyncio
 import logging
 import re
@@ -18,7 +16,6 @@ _TIME_RE = re.compile(r"^(\d{1,2}):?(\d{2})$")
 
 
 def _parse_time(text: str) -> int | None:
-    """H:MM, HH:MM or HHMM -> minutes since 00:00, else None."""
     m = _TIME_RE.match(text.strip())
     if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
         return None

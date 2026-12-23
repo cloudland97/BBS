@@ -1,15 +1,11 @@
-"""Shared test fixtures — stubs out discord and other heavy deps before collection."""
-
 import sys
 import os
 import pathlib
 import types
 import datetime as _datetime
 
-# Ensure project root is on path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-# ── Discord stub (must happen before any utils import) ──────────────
 discord_stub = types.ModuleType("discord")
 discord_stub.Object = object
 discord_stub.Embed = type(
@@ -40,7 +36,6 @@ _ui.View = type(
         "__init_subclass__": classmethod(lambda cls, **kw: None),
         "__init__": _view_init,
         "stop": lambda self: None,
-        # Item bookkeeping only: enough for a test to read back what a view built.
         "add_item": lambda self, item: self.children.append(item),
         "clear_items": lambda self: self.children.clear(),
     },
@@ -95,21 +90,11 @@ _commands = types.ModuleType("discord.ext.commands")
 
 
 class _SyncedCommand:
-    """Minimal discord.app_commands.AppCommand stand-in.
-
-    Real discord.py's tree.sync() returns AppCommand objects, not the plain
-    registered callables — the only attribute bot.py's post-sync logging reads
-    off of them is .name (`[c.name for c in synced]`), so that is all this
-    carries.
-    """
-
     def __init__(self, name):
         self.name = name
 
 
 class _StubCommandTree:
-    """Minimal discord.app_commands.CommandTree stand-in for discord.ext.commands.Bot.tree."""
-
     def __init__(self):
         self._commands = {}
 
@@ -134,14 +119,6 @@ class _StubCommandTree:
 
 
 class _StubBot:
-    """Minimal discord.ext.commands.Bot stand-in.
-
-    Exists so `import bot` succeeds under the test stubs: bot.py subclasses
-    this, instantiates it at module scope, and registers @bot.event handlers
-    plus reads bot.tree at import time. `run` raises if ever actually called —
-    a test that reaches it made a mistake, not a real launch.
-    """
-
     def __init__(self, *args, **kwargs):
         self.tree = _StubCommandTree()
         self.user = None
@@ -179,19 +156,6 @@ _tasks = types.ModuleType("discord.ext.tasks")
 
 
 class _StubTaskLoop:
-    """Minimal discord.ext.tasks.Loop stand-in.
-
-    Calling the decorated name still calls straight through to the wrapped
-    coroutine function, so every existing `asyncio.run(some_loop())`-style
-    test keeps working unchanged. before_loop/is_running/start/coro exist
-    because bot.py's dynamic loop-registration startup step (utils.loop_registry)
-    drives every registered loop through those and would otherwise crash the
-    moment _startup() is actually run end to end (rather than AST-extracted).
-
-    .time mirrors the real Loop's normalization of the `time=` kwarg (a single
-    datetime.time becomes a one-item list) so tests can assert against it.
-    """
-
     def __init__(self, coro, *, time=None, **_kwargs):
         self.coro = coro
         self._running = False
@@ -229,12 +193,10 @@ sys.modules["discord.ext.commands"] = _commands
 sys.modules["discord.ext.tasks"] = _tasks
 sys.modules["discord.app_commands"] = discord_stub.app_commands
 
-# ── dotenv stub ─────────────────────────────────────────────────────
 dotenv_stub = types.ModuleType("dotenv")
 dotenv_stub.load_dotenv = lambda *a, **kw: None
 sys.modules["dotenv"] = dotenv_stub
 
-# ── aiohttp stub ────────────────────────────────────────────────────
 aiohttp_stub = types.ModuleType("aiohttp")
 aiohttp_stub.ClientSession = type(
     "ClientSession", (), {"__init__": lambda self, *a, **kw: None, "closed": False}
@@ -244,23 +206,16 @@ aiohttp_stub.ClientResponseError = type("ClientResponseError", (Exception,), {})
 aiohttp_stub.ClientConnectorError = type("ClientConnectorError", (OSError,), {})
 sys.modules.setdefault("aiohttp", aiohttp_stub)
 
-# ── Minimum env vars for config.py ──────────────────────────────────
 os.environ.setdefault("DISCORD_TOKEN", "test")
 os.environ.setdefault("SPURS_ICS_URL", "http://test")
 os.environ.setdefault("F1_ICS_URL", "http://test")
 os.environ.setdefault("FOOTBALL_DATA_TOKEN", "test")
 
-# ── SQLite temp DB fixture ────────────────────────────────────────────
 import pytest
 
 
 @pytest.fixture(autouse=True)
 def _refuse_the_live_database(monkeypatch):
-    """Fail loudly if a test opens data/bbs.db.
-
-    _use_temp_db redirects DB_PATH, but only for the test that requests it: a
-    higher-scoped fixture runs first and sees the real path.
-    """
     import sqlite3
 
     real_connect = sqlite3.connect
@@ -311,11 +266,6 @@ def _clear_result_caches():
 
 @pytest.fixture(autouse=True)
 def _isolate_failure_alert_state(tmp_path, monkeypatch):
-    """Keep the upstream-failure counters and the Telegram outbox out of the repo's data/ directory.
-
-    Any test that drives a loop reaches record_failure, which persists to
-    data/failure_alert_state.json - a real file the bot reads on startup.
-    """
     from utils import failure_alert, tg_notify
 
     monkeypatch.setattr(tg_notify, "_OUTBOX_PATH", str(tmp_path / "telegram_outbox.json"))
@@ -325,7 +275,6 @@ def _isolate_failure_alert_state(tmp_path, monkeypatch):
     monkeypatch.setattr(failure_alert, "_STATE_PATH", str(tmp_path / "failure_alert_state.json"))
     monkeypatch.setattr(failure_alert, "_loaded", False)
 
-    # tg.env exists on the operator's PC, so a crossed threshold would page for real.
     async def _no_telegram(_text):
         return True
 
@@ -346,11 +295,6 @@ def _isolate_failure_alert_state(tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _disarm_morning_catchup():
-    """Keep morning_loop's one-shot catch-up permit from leaking between tests.
-
-    Running _startup() arms it via loops.content.setup(), so without this a
-    later test with a frozen clock past the window inherits an armed permit.
-    """
     from loops import content as loop_content
 
     loop_content._morning_catchup_armed = False
@@ -360,12 +304,6 @@ def _disarm_morning_catchup():
 
 @pytest.fixture(scope="session")
 def _template_db_path(tmp_path_factory):
-    """Build the schema once per session; tests copy this file instead of re-running init_db().
-
-    init_db()'s executescript() was 41ms and ran once per test (1,261 times).
-    Building it once and copying the resulting file (~1.7ms) is the same
-    schema with a fraction of the runtime.
-    """
     from utils import database
 
     template_path = tmp_path_factory.mktemp("db_template") / "template.db"
@@ -382,14 +320,13 @@ def _template_db_path(tmp_path_factory):
 
 @pytest.fixture(autouse=True)
 def _use_temp_db(tmp_path, monkeypatch, _template_db_path):
-    """Redirect all DB operations to a per-test copy of the session template DB."""
     import shutil
 
     from utils.database import close_db
 
-    close_db()  # Clear any cached connection from previous test
+    close_db()
     db_path = tmp_path / "test.db"
     shutil.copyfile(_template_db_path, db_path)
     monkeypatch.setattr("utils.database.DB_PATH", db_path)
     yield
-    close_db()  # Clean up after test
+    close_db()

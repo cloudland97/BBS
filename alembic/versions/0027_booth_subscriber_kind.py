@@ -1,10 +1,3 @@
-"""Add booth_subscribers.kind (all / char / world item filter).
-
-Revision ID: 0027
-Revises: 0026
-Create Date: 2026-12-17
-"""
-
 from alembic import op
 
 revision = "0027"
@@ -14,7 +7,6 @@ depends_on = None
 
 
 def _has_kind() -> bool | None:
-    """None when the table is absent: init_db() creates it with the column on first boot."""
     bind = op.get_bind()
     cols = bind.exec_driver_sql("PRAGMA table_info(booth_subscribers)").fetchall()
     if not cols:

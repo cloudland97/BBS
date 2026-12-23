@@ -1,5 +1,3 @@
-"""Escape from Tarkov news and server-status cards (Discord render layer)."""
-
 import logging
 import re
 from datetime import datetime, timedelta, timezone
@@ -19,7 +17,6 @@ _TAG_RES = (
     (re.compile(r"\bevent\b", re.I), "tarkov_tag_event"),
 )
 
-# Clock times in status text; MSK is a fixed UTC+3 and the only zone named here besides UTC/GMT.
 _CLOCK_RE = re.compile(
     r"\b(\d{1,2}):(\d{2})(?:\s*(?:-|–|—|to)\s*(\d{1,2}):(\d{2}))?"
     r"\s*(MSK|UTC|GMT)(?:\s?([+-]\d{1,2})(?![\d:]))?(?![A-Za-z0-9]|[+-]\d)"
@@ -30,7 +27,6 @@ _warned_naive_time = False
 
 
 def classify_news(title: str, type_id: int | None) -> str | None:
-    """i18n tag key for a news post, or None when it is a survey (skipped)."""
     if _SURVEY_RE.search(title):
         return None
     if type_id == 2 or _PATCH_RE.search(title):
@@ -48,7 +44,6 @@ def _kst(ts: datetime) -> str:
 
 
 def format_tarkov_news(item: dict) -> Card | None:
-    """DM card for a news item; None for surveys."""
     tag_key = classify_news(item["title"], item.get("type_id"))
     if tag_key is None:
         return None
@@ -68,7 +63,6 @@ def format_tarkov_news(item: dict) -> Card | None:
 
 
 def format_tarkov_catchup(items: list[dict]) -> Card | None:
-    """First-subscribe card: newest non-survey post in full, up to five more title-only."""
     shown = [it for it in items if classify_news(it["title"], it.get("type_id"))]
     if not shown:
         return None
@@ -82,7 +76,6 @@ def format_tarkov_catchup(items: list[dict]) -> Card | None:
 
 
 def parse_status_time(value: object) -> datetime | None:
-    """Aware datetime from an ISO string or epoch milliseconds; a value without offset counts as UTC."""
     global _warned_naive_time
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return datetime.fromtimestamp(value / 1000, timezone.utc)
@@ -101,7 +94,6 @@ def parse_status_time(value: object) -> datetime | None:
 
 
 def add_kst_clock_times(text: str, anchor: datetime) -> str:
-    """Append the KST equivalent after each 'HH:MM[-HH:MM] MSK/UTC/GMT[+N]'; the date comes from `anchor`."""
     anchor_day = anchor.astimezone(KST).date()
 
     def repl(m: re.Match) -> str:
@@ -127,8 +119,6 @@ def add_kst_clock_times(text: str, anchor: datetime) -> str:
 
 
 def format_tarkov_status(msg: dict, mode: str = "start", solved_at: datetime | None = None) -> Card:
-    """Status card: mode 'start', 'solved' (follow-up) or 'both' (start + end line, `solved_at` set).
-    An unparseable start time is shown as the raw string."""
     start = parse_status_time(msg.get("time"))
     anchor = start or solved_at or datetime.now(timezone.utc)
     title = _t("tarkov_status_title")

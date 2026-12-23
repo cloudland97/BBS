@@ -1,12 +1,3 @@
-"""Regression pins for ARK delivery and EDGAR treasury parsing (audit round 3, 2026-11-08).
-
-- ARK: one failed per-ETF fetch builds no card; a failed 20:00 run retries hourly until
-  23:00 KST, then pages once; an unsent outage day inside the last 3 days is still sent
-- EDGAR: a table whose average disagrees with aggregate/qty is rejected; a filing whose
-  total breaks the prev_total + acquired chain is not sent; an 8-K/A restating an alerted
-  filing sends no second DM
-"""
-
 import asyncio
 import os
 import sys
@@ -18,9 +9,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from config import ARK_ETFS, KST
 from tests.fakes import LoopCtx
-
-
-# ── ARK ──────────────────────────────────────────────────────────────────────
 
 
 def test_one_failed_etf_fetch_builds_no_card(monkeypatch):
@@ -52,8 +40,6 @@ def test_one_failed_etf_fetch_builds_no_card(monkeypatch):
 
 
 class _Clock:
-    """Mutable KST clock standing in for loops.market.datetime; sleep() advances it."""
-
     def __init__(self, start):
         self.moment = start
         clock = self
@@ -125,7 +111,7 @@ def test_unsent_outage_day_is_sent_before_the_latest_day(ark_loop_env):
 
     market = ark_loop_env["market"]
     mp = ark_loop_env["monkeypatch"]
-    ark_loop_env["use_clock"](datetime(2026, 11, 11, 20, 0, tzinfo=KST))  # Wednesday
+    ark_loop_env["use_clock"](datetime(2026, 11, 11, 20, 0, tzinfo=KST))
 
     def _day(d):
         return {"ARKK": {d: [{"date": d, "ticker": "TSLA", "direction": "BUY", "shares": 5}]}}
@@ -154,9 +140,6 @@ def test_unsent_outage_day_is_sent_before_the_latest_day(ark_loop_env):
     assert [t.split()[1] for t in titles] == ["11.9", "11.10"]
     assert has_notification_key("ark", "2026-11-09")
     assert has_notification_key("ark", "2026-11-10")
-
-
-# ── EDGAR ────────────────────────────────────────────────────────────────────
 
 
 def test_table_average_that_disagrees_with_aggregate_is_rejected():

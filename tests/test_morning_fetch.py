@@ -1,5 +1,3 @@
-"""Tests for utils/morning_fetch.py stale bounds — audit F-17."""
-
 import asyncio
 
 import utils.morning_fetch as mfx
@@ -8,9 +6,6 @@ from tests.fakes import JsonSession
 
 def _Session(payload=None, raise_exc=None):
     return JsonSession(payload, raise_exc=raise_exc)
-
-
-# ── F-17: open-meteo stale results expire ───────────────────────────────────
 
 
 _OM_PAYLOAD = {

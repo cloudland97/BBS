@@ -1,13 +1,3 @@
-"""Drop the data kept after the Danawa and whale removals (operator decision 2026-11-02).
-
-Drops danawa_subscriptions and whale_subscribers, and deletes the whale and
-danawa_daily dedup keys from notification_state.
-
-Revision ID: 0019
-Revises: 0018
-Create Date: 2026-11-02
-"""
-
 from alembic import op
 
 revision = "0019"
@@ -35,7 +25,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # Empty tables only: the dropped rows are not restorable.
     op.execute("CREATE TABLE IF NOT EXISTS whale_subscribers (user_id INTEGER PRIMARY KEY)")
     op.execute("""
         CREATE TABLE IF NOT EXISTS danawa_subscriptions (

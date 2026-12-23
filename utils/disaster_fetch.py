@@ -1,5 +1,3 @@
-"""Casualty-level disaster feeds (GDACS, USGS PAGER, JMA quake, JMA tsunami), normalized to one event shape."""
-
 import logging
 import math
 import re
@@ -65,7 +63,6 @@ def _float(value: object) -> float | None:
 def same_quake(
     a: dict, b: dict, *, max_dt: timedelta = timedelta(hours=2), max_km: float = 300.0
 ) -> bool:
-    """True when two earthquake events (with lat/lon/ts) are within max_dt and max_km of each other."""
     if abs(a["ts"] - b["ts"]) > max_dt:
         return False
     lat1, lon1, lat2, lon2 = map(math.radians, (a["lat"], a["lon"], b["lat"], b["lon"]))
@@ -82,7 +79,6 @@ def _gdacs_time(value: object) -> datetime:
 
 
 def _each(label: str, items: list, parse_one) -> list[dict]:
-    """Parse items one by one, skipping malformed ones; raises only when every item failed."""
     out, errors = [], 0
     for item in items:
         try:
@@ -97,7 +93,7 @@ def _each(label: str, items: list, parse_one) -> list[dict]:
         raise ValueError(f"all {errors} {label} items malformed")
     from utils.failure_alert import record_failure, record_success
 
-    if errors:  # a skipped item may be a missed alert, so page on the first one
+    if errors:
         record_failure(f"{label} item", after_s=0, detail=f"{errors} malformed items skipped")
     else:
         record_success(f"{label} item")
@@ -105,7 +101,7 @@ def _each(label: str, items: list, parse_one) -> list[dict]:
 
 
 def _parse_gdacs(payloads: list) -> list[dict]:
-    if payloads[0] == {}:  # 204 No Content: no Orange/Red events in the window
+    if payloads[0] == {}:
         return []
     features = payloads[0].get("features") if isinstance(payloads[0], dict) else None
     if not isinstance(features, list):
@@ -171,7 +167,6 @@ def _usgs_event(feature: dict) -> dict | None:
 
 
 def _jma_rows(rows: list) -> list[dict]:
-    """Rows usable for grouping; malformed ones are logged and skipped."""
     good = [r for r in rows if isinstance(r, dict) and r.get("eid") and r.get("at")]
     if len(good) < len(rows):
         logger.warning("JMA list: skipped %d rows without eid/at", len(rows) - len(good))
@@ -209,7 +204,6 @@ def _parse_jma_quake(payloads: list) -> list[dict]:
 def _parse_jma_tsunami(payloads: list) -> list[dict]:
     if not isinstance(payloads[0], list):
         raise ValueError("JMA tsunami payload is not a list")
-    # One quake's warning is reissued/upgraded under the same eid; one event per eid.
     groups: dict[str, tuple[list[dict], list[str]]] = {}
     for row in _jma_rows(payloads[0]):
         if "取消" in str(row.get("ift") or ""):
@@ -245,7 +239,6 @@ def _fail_after_s(label: str) -> float:
 
 
 async def _fetch(label: str, urls: list[str], parse) -> list[dict] | None:
-    """Fetch and parse one source; None (counted for the operator alert) on any failure."""
     from utils.failure_alert import record_failure, record_success
 
     payloads = []
@@ -299,7 +292,6 @@ async def fetch_jma_tsunami() -> list[dict] | None:
     return await _fetch("JMA tsunami", [_JMA_TSUNAMI_URL], _parse_jma_tsunami)
 
 
-# (seed-marker id, fetcher); events carry the same id in "source".
 FETCHERS = (
     ("gdacs", fetch_gdacs),
     ("usgs", fetch_usgs),

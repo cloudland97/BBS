@@ -1,5 +1,3 @@
-"""DM fan-out marker: present while sending, gone after, and a leftover one pages once at boot."""
-
 import asyncio
 import json
 

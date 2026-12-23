@@ -1,10 +1,3 @@
-"""Add subscription_events table.
-
-Revision ID: 0004
-Revises: 0003
-Create Date: 2026-04-18
-"""
-
 from alembic import op
 
 revision = "0004"

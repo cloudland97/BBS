@@ -1,6 +1,3 @@
-"""Pulselive live match events (goals, cards, subs) behind live_score_loop.
-API: .../api/v1/matches/{matchId}/events; matchId and names come from utils/pulselive_lineup."""
-
 import logging
 from datetime import datetime
 
@@ -43,7 +40,6 @@ def _period_rank(period: str) -> int:
 
 
 def _minute_rank(minute: str) -> int:
-    """Leading digits of the feed's "time" string, e.g. "45+2" -> 45; unparseable -> 0."""
     digits = ""
     for ch in minute or "":
         if ch.isdigit():
@@ -65,7 +61,6 @@ def _event_key(kind: str, side: str, row: dict, player_id) -> str:
 
 
 def _event_slot(kind: str, side: str, row: dict) -> str:
-    """Timestamp-free identity, as the feed revises timestamps and player ids mid-match."""
     return f"{kind}:{side}:{row.get('period', '')}:{row.get('time', '')}"
 
 
@@ -97,7 +92,6 @@ def _normalize_card(row: dict, side: str, names: dict[str, str]) -> dict:
     minute = row.get("time", "")
     return {
         "key": _event_key("card", side, row, player_id),
-        # The card type keeps a yellow and a second yellow in one minute apart.
         "slot": f"{_event_slot('card', side, row)}:{row.get('type', '')}",
         "pid": str(player_id) if player_id else "",
         "kind": "card",
@@ -129,9 +123,6 @@ def _normalize_sub(row: dict, side: str, names: dict[str, str]) -> dict:
 
 
 async def fetch_pulselive_events(kickoff_kst: datetime) -> list[dict] | None:
-    """Normalized goal/card/sub events for kickoff_kst's live match, ordered by
-    (period, minute). None on any network/parse failure; [] when there are no events yet.
-    """
     try:
         session = get_session()
         match_id = await _resolve_match_id(session, kickoff_kst)

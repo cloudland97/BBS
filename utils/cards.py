@@ -1,5 +1,3 @@
-"""Shared card model: one Card renders as a Components V2 layout (replies) or a classic embed (DMs)."""
-
 import asyncio
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -20,7 +18,6 @@ ACCENT_BOOTH = 0xFC4D50
 ACCENT_PUBG = 0xF2A900
 ACCENT_PANEL = 0x5865F2
 
-# Discord limits: V2 text across a message, V2 component count, embed description.
 _V2_TEXT_LIMIT = 4000
 _V2_COMPONENT_LIMIT = 40
 _EMBED_DESC_LIMIT = 4096
@@ -40,18 +37,15 @@ class Card:
 
 
 def heading(line: str) -> str:
-    """Section heading from a bold i18n title line: '🏆 **X**' -> '### 🏆 X'."""
     return "### " + line.replace("**", "").strip()
 
 
 def as_section(block: str) -> str:
-    """Card section from a text block whose first line is its title."""
     head, _, body = block.partition("\n")
     return heading(head) + ("\n" + body if body else "")
 
 
 def _pieces(sections: list[str], limit: int) -> list[str]:
-    """Split any section longer than limit by lines, so no data is dropped."""
     from utils.delivery import split_message
 
     out: list[str] = []
@@ -61,7 +55,6 @@ def _pieces(sections: list[str], limit: int) -> list[str]:
 
 
 def _pack(sections: list[str], head_len: int, limit: int, max_per_page: int, sep_len: int):
-    """Greedy page fill: the head text sits on page one, every page stays under limit."""
     pages: list[list[str]] = [[]]
     used = head_len
     for piece in _pieces(sections, limit - head_len):
@@ -108,8 +101,6 @@ def card_container(
     rows: list[discord.ui.ActionRow] | None = None,
     accessories: dict[int, discord.ui.Item] | None = None,
 ) -> discord.ui.Container:
-    """One unsplit container, for a panel whose own LayoutView holds state; caller keeps it short.
-    accessories maps a section index to a button shown beside that section."""
     return _container(card, card.sections, _head(card), rows or [], accessories)
 
 
@@ -119,11 +110,9 @@ def card_layout(
     rows: list[discord.ui.ActionRow] | None = None,
     view_cls: type[discord.ui.LayoutView] = BotLayoutView,
 ) -> list[discord.ui.LayoutView]:
-    """Render as V2 layout views (more than one only when limits force a split); rows go on the last."""
     rows = rows or []
     head = _head(card)
     row_cost = sum(1 + len(r.children) for r in rows)
-    # Container + header text, then a separator + text per section.
     max_per_page = max(1, (_V2_COMPONENT_LIMIT - 2 - row_cost) // 2)
     pages = _pack(card.sections, len(head), _V2_TEXT_LIMIT, max_per_page, 0)
 
@@ -140,13 +129,11 @@ def card_layout(
 async def send_card(
     followup, card: Card, *, rows: list[discord.ui.ActionRow] | None = None
 ) -> list:
-    """Send a card as ephemeral V2 followup messages; returns the sent messages."""
     views = card_layout(card, rows=rows)
     sent = []
     for view in views:
         sent.append(await followup.send(view=view, ephemeral=True))
     if rows:
-        # Rows sit on the last page only; the other pages have nothing to expire.
         views[-1].message = sent[-1]
     bucket = auto_close.get()
     if bucket is not None:
@@ -154,14 +141,11 @@ async def send_card(
     return sent
 
 
-# Set by a caller that wants the cards sent under it collected for close_later.
 auto_close: ContextVar[list | None] = ContextVar("auto_close", default=None)
-# Under the 15 min life of an interaction token, which the delete needs.
 AUTO_CLOSE_S = 600
 
 
 async def close_later(messages: list, delay: float = AUTO_CLOSE_S) -> None:
-    """Delete ephemeral followups after *delay*, so a card opened from the feed stops burying it."""
     await asyncio.sleep(delay)
     for message in messages:
         try:
@@ -171,13 +155,11 @@ async def close_later(messages: list, delay: float = AUTO_CLOSE_S) -> None:
 
 
 def card_embed(card: Card) -> list[tuple[str | None, discord.Embed]]:
-    """Render as (content, embed) parts; content is the push preview line on the first part only."""
     head = f"-# {card.subtitle}\n" if card.subtitle else ""
     pages = _pack(card.sections, len(head), _EMBED_DESC_LIMIT, len(card.sections) or 1, 1)
     parts: list[tuple[str | None, discord.Embed]] = []
     for idx, page in enumerate(pages):
         desc = (head if idx == 0 else "") + "\n".join(page)
-        # Discord rejects the whole message past 256 title / 2000 content chars.
         embed = discord.Embed(
             title=card.title[:256] if idx == 0 else None, description=desc, color=card.accent
         )
@@ -186,7 +168,6 @@ def card_embed(card: Card) -> list[tuple[str | None, discord.Embed]]:
 
 
 def card_messages(card: Card) -> list[dict]:
-    """channel.send kwargs for a DM card: embed parts, then the link-preview messages (silent)."""
     msgs: list[dict] = [{"content": c, "embed": e} for c, e in card_embed(card)]
     batch: list[str] = []
     for url in card.links:

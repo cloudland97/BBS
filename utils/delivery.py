@@ -1,6 +1,3 @@
-"""Discord DM fan-out and message splitting.
-In-memory DM channel cache backed by SQLite; DB writes run via asyncio.to_thread()."""
-
 import asyncio
 import html
 import io
@@ -24,14 +21,13 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _DM_CONCURRENCY = 15
-_DM_MAX_ATTEMPTS = 3  # attempts per uid on HTTP 429 before giving up
-MUTE_EMOJI = "\U0001f515"  # bell with slash
+_DM_MAX_ATTEMPTS = 3
+MUTE_EMOJI = "\U0001f515"
 
 _dm_cache: dict[str, int] | None = None
 
 
 def _ensure_dm_cache() -> dict[str, int]:
-    """Load DM cache from SQLite on first call; return the shared dict thereafter."""
     global _dm_cache
     if _dm_cache is None:
         with get_db() as conn:
@@ -42,7 +38,6 @@ def _ensure_dm_cache() -> dict[str, int]:
 
 
 def _sync_upsert(uid: int, channel_id: int) -> None:
-    """Persist upsert to SQLite and update the in-memory cache."""
     with get_db() as conn:
         conn.execute(
             "INSERT INTO dm_channels (user_id, channel_id) VALUES (?, ?)"
@@ -54,14 +49,12 @@ def _sync_upsert(uid: int, channel_id: int) -> None:
 
 
 def _sync_delete(uid: int) -> None:
-    """Remove from SQLite and from the in-memory cache."""
     with get_db() as conn:
         conn.execute("DELETE FROM dm_channels WHERE user_id = ?", (uid,))
     if _dm_cache is not None:
         _dm_cache.pop(str(uid), None)
 
 
-# user_id -> (start_min, end_min, days); days = digits of datetime.weekday()
 _quiet_cache: dict[int, tuple[int, int, str]] | None = None
 
 
@@ -72,7 +65,6 @@ def _now_kst() -> datetime:
 
 
 def is_quiet(setting: tuple[int, int, str] | None, now_kst: datetime) -> bool:
-    """True when now falls in the window; a window crossing midnight belongs to its start day."""
     if setting is None:
         return False
     start, end, days = setting
@@ -119,29 +111,20 @@ def clear_quiet_hours(uid: int) -> None:
     cache.pop(uid, None)
 
 
-# After this many consecutive 403s (blocked bot / closed DMs), the sender
-# stops trying for that uid. The subscription is left alone — reversible, and
-# any DM that gets through clears the counter.
 _DM_FORBIDDEN_LIMIT = 5
 
-# Not permanent — a user can unblock/reopen DMs without touching the panel, so
-# retry once a week instead of giving up for good.
 _DM_RETRY_AFTER_SEC = 7 * 24 * 3600
 
-# uid -> (consecutive 403 count, time of the last 403 as aware UTC)
 _forbidden_cache: dict[int, tuple[int, datetime]] | None = None
-# After a failed load, nobody counts as blocked until this monotonic time; then the load is retried.
 _FORBIDDEN_RELOAD_S = 60.0
 _forbidden_retry_at = 0.0
 
 
 def _parse_sqlite_utc(value: str) -> datetime:
-    """Read a SQLite datetime('now') string as an aware UTC datetime."""
     return datetime.strptime(value, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
 
 
 def _ensure_forbidden_cache() -> dict[int, tuple[int, datetime]]:
-    """Load the Forbidden counters from SQLite on first call; a failed load is never cached."""
     global _forbidden_cache, _forbidden_retry_at
     if _forbidden_cache is None:
         if time.monotonic() < _forbidden_retry_at:
@@ -156,8 +139,6 @@ def _ensure_forbidden_cache() -> dict[int, tuple[int, datetime]]:
                 try:
                     stamp = _parse_sqlite_utc(row["updated_at"])
                 except (TypeError, ValueError):
-                    # An unreadable timestamp must never leave a uid blocked
-                    # forever, so treat it as due for a retry right now.
                     stamp = datetime.now(timezone.utc) - timedelta(seconds=_DM_RETRY_AFTER_SEC)
                 loaded[row["user_id"]] = (row["forbidden_count"], stamp)
         except Exception as e:
@@ -169,7 +150,6 @@ def _ensure_forbidden_cache() -> dict[int, tuple[int, datetime]]:
 
 
 def _is_dm_blocked(uid: int, now: datetime | None = None) -> bool:
-    """True when uid is over the limit and its weekly retry is not yet due."""
     entry = _ensure_forbidden_cache().get(uid)
     if entry is None:
         return False
@@ -181,7 +161,6 @@ def _is_dm_blocked(uid: int, now: datetime | None = None) -> bool:
 
 
 def _sync_record_forbidden(uid: int) -> int:
-    """Increment and persist the consecutive-Forbidden counter; return the new value."""
     cache = _ensure_forbidden_cache()
     entry = cache.get(uid)
     count = (entry[0] if entry else 0) + 1
@@ -210,7 +189,6 @@ def _sync_record_forbidden(uid: int) -> int:
 
 
 def _sync_clear_forbidden(uid: int) -> None:
-    """Forget the Forbidden streak after a DM gets through."""
     cache = _ensure_forbidden_cache()
     cache.pop(uid, None)
     with get_db() as conn:
@@ -218,12 +196,10 @@ def _sync_clear_forbidden(uid: int) -> None:
 
 
 def _may_have_streak(uid: int) -> bool:
-    """False only when a loaded cache has no streak; after a failed load a stored row may still exist."""
     return _ensure_forbidden_cache().get(uid) is not None or _forbidden_cache is None
 
 
 def reset_dm_block(uid: int) -> None:
-    """Drop any stored Forbidden streak for *uid* (re-subscribe skips the weekly retry delay)."""
     if not _may_have_streak(uid):
         return
     try:
@@ -233,18 +209,15 @@ def reset_dm_block(uid: int) -> None:
 
 
 async def _note_dm_success(uid: int) -> None:
-    """Clear a stored Forbidden streak, doing no DB work in the common case."""
     if not _may_have_streak(uid):
         return
     try:
         await asyncio.to_thread(_sync_clear_forbidden, uid)
     except Exception as e:
-        # The DM is out: raising here would count it as a failed send.
         logger.warning("dm streak clear failed for %s: %s %s", uid, type(e).__name__, e)
 
 
 async def _note_dm_forbidden(uid: int, label: str) -> None:
-    """Count a 403 and warn once when the uid crosses the give-up limit."""
     count = await asyncio.to_thread(_sync_record_forbidden, uid)
     if count == _DM_FORBIDDEN_LIMIT:
         logger.warning(
@@ -257,8 +230,6 @@ async def _note_dm_forbidden(uid: int, label: str) -> None:
 
 
 def split_message(msg: str, limit: int = 1900) -> list:
-    """Split msg into chunks of at most limit chars.
-    Closes and reopens code fences at split boundaries to avoid render breaks."""
     if len(msg) <= limit:
         return [msg]
     chunks = []
@@ -267,9 +238,6 @@ def split_message(msg: str, limit: int = 1900) -> list:
     in_code = False
     for line in msg.split("\n"):
         line_len = len(line) + 1
-        # Flush first, toggle after: the fence state that matters when closing a
-        # chunk is the state of the lines already in it.
-        # Inside a fence, keep 4 chars for the closing "\n```" so the chunk stays within limit.
         if current_len + line_len > limit - (4 if in_code else 0) and current:
             if in_code:
                 current.append("```")
@@ -282,9 +250,6 @@ def split_message(msg: str, limit: int = 1900) -> list:
         if line.startswith("```"):
             in_code = not in_code
         if line_len > limit:
-            # A single line longer than the limit is hard-split. When inside a
-            # code fence, wrap each segment so it stays rendered as code instead
-            # of leaking out as plain text.
             if in_code:
                 seg_size = max(1, limit - len("```\n\n```"))
                 for i in range(0, len(line), seg_size):
@@ -310,7 +275,6 @@ async def _create_dm_channel(bot: discord.Client, uid: int) -> discord.abc.Messa
 async def _resolve_dm_channel(
     bot: discord.Client, uid: int, dm_cache: dict[str, int]
 ) -> discord.abc.Messageable:
-    """DM channel for uid; a cached id becomes a partial channel (stale -> NotFound at send)."""
     cid = dm_cache.get(str(uid))
     if cid is not None:
         return bot.get_channel(cid) or bot.get_partial_messageable(
@@ -320,7 +284,6 @@ async def _resolve_dm_channel(
 
 
 async def _send_recovering(bot: discord.Client, uid: int, channel, push):
-    """Run push(channel); on NotFound (stale cached DM id) drop it, create the DM and retry once."""
     try:
         return await push(channel)
     except discord.NotFound:
@@ -328,11 +291,10 @@ async def _send_recovering(bot: discord.Client, uid: int, channel, push):
         return await push(await _create_dm_channel(bot, uid))
 
 
-# One marker per running fan-out; a marker left at boot means the process died mid-send.
 _FANOUT_DIR = Path(__file__).resolve().parent.parent / "logs" / "fanout_inflight"
 
 
-_MARKER_WRITE_INTERVAL_S = 2.0  # min seconds between in-flight marker rewrites
+_MARKER_WRITE_INTERVAL_S = 2.0
 
 
 def _write_fanout_marker(path: Path, state: dict) -> None:
@@ -340,14 +302,12 @@ def _write_fanout_marker(path: Path, state: dict) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(state), encoding="utf-8")
-        # save_json would sleep on a locked file, and this runs on the event loop mid-fan-out.
         os.replace(tmp, path)  # noqa: TID251
     except Exception as e:
         logger.warning("fanout marker write failed: %s %s", type(e).__name__, e)
 
 
 async def report_interrupted_fanouts() -> int:
-    """Page once per fan-out marker left by a previous process, delete it; return the count."""
     from config import KST
     from utils.tg_notify import _send
 
@@ -360,7 +320,6 @@ async def report_interrupted_fanouts() -> int:
         except Exception as e:
             logger.warning("fanout marker unreadable (%s): %s %s", path.name, type(e).__name__, e)
             state = {}
-        # No pid check: this runs before any fan-out of this process, and Windows reuses pids.
         try:
             started = (
                 datetime.fromisoformat(state["started_at"])
@@ -376,7 +335,7 @@ async def report_interrupted_fanouts() -> int:
         )
         logger.warning("%s", text)
         if not await _send(text):
-            continue  # keep the marker so the next boot reports it again
+            continue
         try:
             path.unlink()
         except OSError as e:
@@ -394,7 +353,6 @@ def _sync_record_alert_messages(rows: list[tuple[int, int, str]]) -> None:
 
 
 async def _add_mute_reaction(message: "discord.Message", uid: int, source: str) -> None:
-    """Best-effort: add the mute reaction. Never raises, never retries."""
     try:
         await message.add_reaction(MUTE_EMOJI)
     except Exception as e:
@@ -402,7 +360,6 @@ async def _add_mute_reaction(message: "discord.Message", uid: int, source: str) 
 
 
 def _count_gather_errors(results: list, label: str, failed_types: list[str]) -> None:
-    """Log and collect exceptions that escaped a per-uid sender into gather's results."""
     for r in results:
         if isinstance(r, BaseException):
             logger.warning("%s DM sender raised: %s", label, type(r).__name__)
@@ -433,7 +390,6 @@ async def send_dms(
 async def send_dms_file(
     bot: discord.Client, uids: list[int], filename: str, file_bytes: bytes, label: str
 ) -> int:
-    """send_dms for one file attachment; same retries, block list and return value."""
     if not uids:
         return 0
 
@@ -450,14 +406,12 @@ async def _fan_out(
     label: str,
     source: str | None,
 ) -> int:
-    """Send every part to each uid; a part is called per send because a send consumes a discord.File."""
     dm_cache = _ensure_dm_cache()
     _ensure_forbidden_cache()
     quiet = _ensure_quiet_cache()
     sem = asyncio.Semaphore(_DM_CONCURRENCY)
     delivered = 0
     failed_types: list[str] = []
-    # Mute reactions run after the fan-out so they never hold a send slot (goal DMs are time-sensitive).
     to_mark: list[tuple["discord.Message", int]] = []
     marker = _FANOUT_DIR / f"{os.getpid()}-{uuid.uuid4().hex[:12]}.json"
     marker_state = {
@@ -474,7 +428,7 @@ async def _fan_out(
             logger.debug("%s DM skipped (uid=%s): Forbidden limit reached", label, uid)
             return
         async with sem:
-            sent = 0  # parts already delivered this uid; resume here on retry
+            sent = 0
             last_message = None
             extra = {"silent": True} if is_quiet(quiet.get(uid), _now_kst()) else {}
             for attempt in range(_DM_MAX_ATTEMPTS):
@@ -534,10 +488,8 @@ async def _fan_out(
         interrupted = True
         raise
     finally:
-        # A shutdown mid-send (bot.close()) leaves the marker for the next boot to report.
         closed = getattr(bot, "is_closed", None)
         if interrupted or (callable(closed) and closed()):
-            # Rewrites are throttled, so persist the final count or the boot page under-reports.
             _write_fanout_marker(marker, marker_state)
         else:
             try:
@@ -572,7 +524,6 @@ async def _fan_out(
 
 
 async def send_long(target, msg: str, **kwargs) -> None:
-    """Send a potentially long message, splitting into chunks as needed."""
-    kwargs.pop("delete_after", None)  # Webhook.send() does not support delete_after
+    kwargs.pop("delete_after", None)
     for chunk in split_message(msg):
         await target.send(chunk, **kwargs)

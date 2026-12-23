@@ -17,8 +17,6 @@ _kis_token: str | None = None
 _kis_token_expires: datetime | None = None
 _kis_token_lock: asyncio.Lock | None = None
 _KIS_TOKEN_PATH = str(Path(__file__).parent.parent / "data" / "kis_token.json")
-# Treat the token as expired this many seconds early, so a request issued just
-# under the wire does not arrive at KIS after the token has died.
 _KIS_EXPIRY_MARGIN = 60
 
 
@@ -30,7 +28,6 @@ def _get_kis_lock() -> asyncio.Lock:
 
 
 async def _fetch_kis_token() -> str | None:
-    """Issue KIS OAuth2 access token (24-hour cache)."""
     global _kis_token, _kis_token_expires
     if not KIS_APP_KEY or not KIS_APP_SECRET:
         return None
@@ -62,8 +59,6 @@ async def _fetch_kis_token() -> str | None:
                 r.raise_for_status()
                 j = await r.json(content_type=None)
             _kis_token = j.get("access_token")
-            # A bearer token in a log line is a live credential — mask it the
-            # moment it exists, not at every call site that might stringify a request.
             register_secret(_kis_token)
             _expires_in = j.get("expires_in")
             _kis_token_expires = (
@@ -72,8 +67,6 @@ async def _fetch_kis_token() -> str | None:
                 else now + timedelta(hours=23)
             )
             try:
-                # Atomic write: a half-written token file read by the next start
-                # would look like a cache miss at best and raise at worst.
                 save_json(
                     _KIS_TOKEN_PATH,
                     {"token": _kis_token, "expires": _kis_token_expires.isoformat()},
@@ -90,7 +83,6 @@ _KIS_BAD_TOKEN_CODES = {"EGW00121", "EGW00123"}
 
 
 async def _invalidate_kis_token(rejected: str) -> None:
-    """Drop *rejected* (memory and file) so the next call issues a new one; a newer token is kept."""
     global _kis_token, _kis_token_expires
     async with _get_kis_lock():
         if _kis_token != rejected:
@@ -111,7 +103,6 @@ _NAVER_TREND_HEADERS = {
 
 
 def _week_start(trade_date: str) -> str:
-    """Return Monday YYYYMMDD for the given trade_date YYYYMMDD."""
     d = date(int(trade_date[:4]), int(trade_date[4:6]), int(trade_date[6:8]))
     monday = d - timedelta(days=d.weekday())
     return monday.strftime("%Y%m%d")
@@ -138,7 +129,6 @@ def _save_investor_daily(
 
 
 def _get_weekly_sum(market: str, trade_date: str) -> dict:
-    """Sum Mon–trade_date investor data from DB. Returns {} on failure or missing data."""
     from utils.database import get_db
 
     week_start = _week_start(trade_date)
@@ -163,7 +153,6 @@ def _get_weekly_sum(market: str, trade_date: str) -> dict:
 
 
 def _streaks_from_rows(rows: list, today: date, final_today: bool) -> dict:
-    """Same-sign foreign/inst runs over (trade_date, foreign, inst) rows, newest first."""
     from utils.market_calendar import is_krx_trading_day
 
     today_s = today.strftime("%Y%m%d")
@@ -190,7 +179,6 @@ def _streaks_from_rows(rows: list, today: date, final_today: bool) -> dict:
 
 
 def _get_flow_streaks(market: str, today: date, final_today: bool) -> dict:
-    """Foreign/institution consecutive net-buy/sell runs from investor_daily; {} on failure."""
     from utils.database import get_db
 
     try:
@@ -207,12 +195,8 @@ def _get_flow_streaks(market: str, today: date, final_today: bool) -> dict:
 
 
 async def fetch_investor_trends() -> dict:
-    """NAVER Finance JSON API — KOSPI/KOSDAQ net buying by investor type (100M KRW).
-    Returns: {"kospi": {"retail":int,"foreign":int,"inst":int}, "kosdaq": {...}}
-    Returns empty dict on failure."""
 
     def _parse(val) -> int | None:
-        # NAVER sends "-" for a value it has not published; that is missing, not 0.
         try:
             return int(str(val).replace(",", "").replace("+", ""))
         except ValueError:
@@ -223,9 +207,7 @@ async def fetch_investor_trends() -> dict:
     result: dict = {}
     try:
         session = get_session()
-        for market_key, naver_code in [
-            ("kospi", "KOSPI")
-        ]:  # KOSDAQ: add ("kosdaq", "KOSDAQ") when needed
+        for market_key, naver_code in [("kospi", "KOSPI")]:
             base_url = f"https://m.stock.naver.com/api/index/{naver_code}/trend"
             try:
                 async with session.get(base_url, headers=_NAVER_TREND_HEADERS) as r:
@@ -288,7 +270,6 @@ _kis_held: dict | None = None
 
 
 def _next_poll_start(now: datetime) -> datetime:
-    """The next weekday's poll start after *now*; holidays poll too, in case the calendar is wrong."""
     day = now.date()
     if now.time() >= _KRX_POLL_START:
         day += timedelta(days=1)
@@ -298,8 +279,6 @@ def _next_poll_start(now: datetime) -> datetime:
 
 
 async def fetch_kis_indices() -> dict[str, MarketQuote]:
-    """KOSPI/KOSDAQ quotes: live during the KRX session, the kept last close outside it.
-    {'^KS11': {price, change_pct}, ...}; empty dict on failure -> YF fallback used."""
     from utils.market_calendar import is_krx_trading_day
 
     global _kis_held
@@ -313,7 +292,7 @@ async def fetch_kis_indices() -> dict[str, MarketQuote]:
     if held is None or now >= held["until"]:
         quotes = await _fetch_live_indices()
         if len(quotes) < len(_KIS_TARGETS):
-            return quotes  # not kept: the next call retries
+            return quotes
         closed_today = weekday and now.time() >= _KRX_POLL_END
         held = _kis_held = {
             "quotes": quotes,
@@ -331,7 +310,6 @@ _KIS_TARGETS = (("0001", "^KS11"), ("1001", "^KQ11"))
 
 
 async def _fetch_live_indices() -> dict[str, MarketQuote]:
-    """KIS OpenAPI quotes for _KIS_TARGETS; a failed symbol is left out."""
     from utils.failure_alert import record_failure, record_success
 
     token = await _fetch_kis_token()

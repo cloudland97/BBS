@@ -1,5 +1,3 @@
-"""Tests for utils/market_kis.py token handling — audit F-28 and B-08."""
-
 import asyncio
 import json
 from datetime import datetime, timedelta
@@ -72,8 +70,6 @@ class TestTokenRedaction:
 
 
 class TestIndexChangePctParsing:
-    """A missing or unreadable move must not become a confirmed 0.00%."""
-
     def _indices(self, output: dict):
         async def _token():
             return "tok"

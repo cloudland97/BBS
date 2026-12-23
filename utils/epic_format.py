@@ -1,5 +1,3 @@
-"""Epic Games Store free-game card (Discord render layer)."""
-
 from config import KST
 from utils.cards import ACCENT_PANEL, Card
 from utils.i18n import t as _t
@@ -17,7 +15,6 @@ def _short(text: str) -> str:
 
 
 def format_epic_reminder(games: list[dict]) -> Card | None:
-    """Card listing free games ending soon; None when `games` is empty."""
     if not games:
         return None
     sections = []
@@ -36,7 +33,6 @@ def format_epic_reminder(games: list[dict]) -> Card | None:
 
 
 def format_epic_free(games: list[dict], upcoming: list[dict] | None = None) -> Card | None:
-    """One section per free game, plus a trailing 'next free' section; None when `games` is empty."""
     if not games:
         return None
     title = _t("epic_title")

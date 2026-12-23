@@ -1,9 +1,3 @@
-"""List Premier League roster players missing from the Korean name tables.
-
-Run after each registration deadline (docs/OPS.md "선수 한글 이름표"):
-    .venv/Scripts/python.exe -X utf8 scripts/pl_roster_new_names.py < /dev/null
-"""
-
 import json
 import sys
 import urllib.request

@@ -1,6 +1,3 @@
-"""PreToolUse hook (Edit|Write): block Korean in .py comments, docstrings and log calls (CP949).
-String literals pass (they are data); .omc/ is ignored. Exit 2 blocks; internal errors exit 0."""
-
 import io
 import re
 import sys
@@ -28,7 +25,6 @@ def _scan_tokens(text: str) -> list:
 
 
 def _scan_fallback(text: str) -> list:
-    """Fragment scan for an Edit snippet that tokenize cannot parse whole."""
     hits = []
     for m in TRIPLE_QUOTED.finditer(text):
         if HANGUL.search(m.group(2)):
@@ -41,7 +37,6 @@ def _scan_fallback(text: str) -> list:
 
 
 def find_hits(text: str) -> list:
-    """(lineno, snippet) for every Korean comment, docstring or log message."""
     try:
         hits = _scan_tokens(text)
     except (tokenize.TokenError, SyntaxError, IndentationError):
@@ -58,7 +53,6 @@ def _is_target(path: str) -> bool:
 
 
 def check(payload: dict) -> tuple:
-    """Pure decision: (exit_code, message or None). Internal errors fail open."""
     try:
         tool = payload.get("tool_name")
         tool_input = payload.get("tool_input", {})

@@ -4,7 +4,6 @@ from utils import morning_fetch as mf
 
 
 def test_aqi_inversion_matches_airkorea():
-    # 2026-12-17 18:00 Songdo: AQICN pm25 63 / pm10 30, AirKorea 18 / 33 ug/m3.
     assert mf._aqi_to_conc(63, mf._PM25_BP) == 17.8
     assert mf._aqi_to_conc(30, mf._PM10_BP) == 32.4
     assert mf._aqi_to_conc(None, mf._PM25_BP) is None

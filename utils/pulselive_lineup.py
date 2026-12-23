@@ -1,6 +1,3 @@
-"""Pulselive (Tottenham's own site feed): lineups, match envelope and results.
-API: /v2/matches (by kickoff window), /v2/matches/{id} (envelope), /v3/matches/{id}/lineups."""
-
 import logging
 from datetime import datetime, timedelta
 from urllib.parse import quote
@@ -20,15 +17,12 @@ _LONDON = ZoneInfo("Europe/London")
 _WINDOW = timedelta(minutes=10)
 _MAX_PAGES = 3
 
-# kickoff_iso -> matchId (or None). Hit TTL 4h, miss TTL 2min.
 _matchid_cache = TTLKeyCache(default_ttl=120)
 _MATCHID_TTL_HIT = 14400
 _MATCHID_TTL_MISS = 120
 
-# matchId -> lineup result dict (or None). TTL 5min.
 _lineup_cache = TTLKeyCache(default_ttl=300)
 
-# matchId -> playerId/name map. Squads do not change mid-match, so 4h.
 _names_cache = TTLKeyCache(default_ttl=14400)
 
 # "Score not known": every reader tests `score < 0` rather than for None.
@@ -48,7 +42,6 @@ async def _get_json(session: aiohttp.ClientSession, url: str) -> dict | None:
 
 
 async def _find_match_id(session: aiohttp.ClientSession, kickoff_kst: datetime) -> int | None:
-    """Spurs matchId for the ±10min kickoff window, following pagination._next up to 3 pages."""
     kickoff_london = kickoff_kst.astimezone(_LONDON)
     frm = quote((kickoff_london - _WINDOW).strftime("%Y-%m-%d %H:%M:%S"))
     to = quote((kickoff_london + _WINDOW).strftime("%Y-%m-%d %H:%M:%S"))
@@ -107,7 +100,6 @@ def _flatten_ids(rows: list) -> list:
 
 
 def _sort_by_ids(entries: list[dict], id_order: list) -> list[dict]:
-    """Sort by position in id_order; entries whose id is absent sort last, in payload order."""
     index = {pid: i for i, pid in enumerate(id_order)}
     return sorted(entries, key=lambda p: index.get(p.get("id"), len(id_order)))
 
@@ -159,7 +151,6 @@ def _build_result(match_id: int, envelope: dict, lineups: dict) -> dict | None:
 
 
 async def _resolve_match_id(session: aiohttp.ClientSession, kickoff_kst: datetime) -> int | None:
-    """MatchId lookup shared by every Pulselive caller, same 4h-hit/2min-miss cache."""
     cache_key = kickoff_kst.isoformat()
     match_id = _matchid_cache.get(cache_key, default=_MISSING)
     if match_id is _MISSING:
@@ -172,9 +163,6 @@ async def _resolve_match_id(session: aiohttp.ClientSession, kickoff_kst: datetim
 
 
 async def fetch_pulselive_envelope(kickoff_kst: datetime) -> dict | None:
-    """Raw /v2 match envelope (score, team names, period) for kickoff_kst's match.
-    None on matchId lookup or fetch failure.
-    """
     try:
         session = get_session()
         match_id = await _resolve_match_id(session, kickoff_kst)
@@ -187,9 +175,6 @@ async def fetch_pulselive_envelope(kickoff_kst: datetime) -> dict | None:
 
 
 async def fetch_pulselive_lineup(kickoff_kst: datetime) -> dict | None:
-    """Pulselive (official club feed) fallback lineup for kickoff_kst. Same dict shape as
-    fetch_matchcentre_formation. Returns None unless the XI has exactly 11 starters per side.
-    """
     result = None
 
     try:
@@ -226,9 +211,6 @@ async def fetch_pulselive_lineup(kickoff_kst: datetime) -> dict | None:
 
 
 async def fetch_pulselive_player_names(kickoff_kst: datetime) -> dict[str, str]:
-    """playerId -> display name for both squads. Empty dict when unavailable.
-    Ungated on purpose: the 11-per-side rule guards lineup announcements, and a
-    short team sheet still has to resolve the names of whoever scores."""
     try:
         session = get_session()
         match_id = await _resolve_match_id(session, kickoff_kst)
@@ -257,16 +239,11 @@ async def fetch_pulselive_player_names(kickoff_kst: datetime) -> dict[str, str]:
 
 
 def envelope_score(team: dict) -> int:
-    """Score off a /v2 team node. The key is absent before kickoff and can be
-    null on a void fixture; both mean "no score", which readers test as < 0."""
     score = team.get("score")
     return _SCORE_UNKNOWN if score is None else score
 
 
 async def fetch_pulselive_result(kickoff_kst: datetime) -> dict | None:
-    """Match result and scorers for kickoff_kst, shaped for
-    format_matchcentre_result_message. None when either feed is unavailable.
-    """
     from utils.pulselive_events import fetch_pulselive_events
 
     envelope = await fetch_pulselive_envelope(kickoff_kst)
@@ -309,7 +286,6 @@ async def fetch_pulselive_result(kickoff_kst: datetime) -> dict | None:
         (home_scorers if goal_is_home else away_scorers).append(entry)
 
     if unnamed:
-        # A partial scorer list next to the real score reads as a wrong list.
         home_scorers, away_scorers = [], []
 
     match_id = str(envelope.get("matchId") or "")
@@ -317,12 +293,10 @@ async def fetch_pulselive_result(kickoff_kst: datetime) -> dict | None:
     if period == "FullTime" and result_type and min(scores) >= 0 and sum(scores) > 0:
         from utils.failure_alert import record_failure, record_success
 
-        # A finished match with goals but no parsed goal rows means the events schema moved.
         if any(e.get("kind") == "goal" for e in events):
             record_success("Pulselive events schema")
         else:
             record_failure(
-                # One poll of slack: the events feed can trail the envelope by one poll.
                 "Pulselive events schema",
                 after_s=5 * 60,
                 detail=f"matchId={match_id} 0 goal rows",

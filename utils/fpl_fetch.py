@@ -1,5 +1,3 @@
-"""Fantasy Premier League player availability (injuries, doubts, suspensions)."""
-
 import aiohttp
 
 from utils.cache import SingleFlight, TTLCache
@@ -20,7 +18,6 @@ _flight = SingleFlight()
 
 
 def parse_fpl_bootstrap(data: object) -> dict | None:
-    """{"teams": {id: name}, "players": [...]} from bootstrap-static; None for an unexpected payload."""
     if not isinstance(data, dict):
         return None
     teams_raw, elements = data.get("teams"), data.get("elements")
@@ -72,7 +69,6 @@ async def _fetch() -> dict | None:
 
 
 async def fetch_fpl_availability() -> dict | None:
-    """Parsed FPL bootstrap (cached 30 min, concurrent callers share one request); None on failure."""
     cached = _cache.get()
     if cached is not None:
         return cached

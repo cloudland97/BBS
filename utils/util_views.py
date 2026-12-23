@@ -1,5 +1,3 @@
-"""Discord views and modals for utility commands."""
-
 import logging
 
 import discord
@@ -19,8 +17,6 @@ class BBSButton(
     discord.ui.DynamicItem[discord.ui.Button],
     template=r"bbs:(?P<kind>tab|cmd):(?P<key>[a-z0-9_]+)",
 ):
-    """/bbs panel button whose custom_id carries its action, so the panel survives restarts."""
-
     def __init__(self, button: discord.ui.Button, kind: str, key: str):
         super().__init__(button)
         self.kind = kind
@@ -31,15 +27,12 @@ class BBSButton(
         return cls(item, match["kind"], match["key"])
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        # Dynamic items never reach BotLayoutView.interaction_check (the view is rebuilt from the message).
         from commands_util import _CMD_NO_DEFER
 
-        # Only fetching clicks count per user: the daily tab runs bbday; bbup/bbpg just open a panel.
         if self.kind == "tab":
             counts = self.key == "daily"
         else:
             counts = self.key not in _CMD_NO_DEFER
-        # Feature clicks are named like the pre-2026-11-02 slash commands, so usage stays comparable.
         label = self.key if self.kind == "cmd" else f"ui:bbs:{self.key}"
         return await _interaction_gate(interaction, label, counts)
 
@@ -106,8 +99,6 @@ def _bbs_button(kind: str, key: str, label: str, style, emoji: str | None = None
 
 
 class BBSView(BotLayoutView):
-    """Tabbed /bbs panel as one V2 card; a tab click edits the card in place."""
-
     def __init__(self, category: str = "daily"):
         super().__init__(timeout=None)
         self._category = category
@@ -148,8 +139,6 @@ class BBSView(BotLayoutView):
 
 
 class PubgNicknameModal(BasePubgModal):
-    """Modal to collect Steam nickname for PUBG stats lookup."""
-
     async def on_submit(self, interaction: discord.Interaction):
         nick = self.nickname.value.strip()
         if not PUBG_NICK_RE.match(nick):
@@ -168,7 +157,6 @@ class PubgNicknameModal(BasePubgModal):
             error_type, card = await fetch_and_format_pubg(nick, PUBG_API_KEY)
             if await handle_pubg_error(interaction, error_type):
                 return
-            # Webhook.send (followup) has no delete_after; schedule delete via delay.
             for sent in await send_card(interaction.followup, card):
                 await sent.delete(delay=_TTL)
         except Exception as e:

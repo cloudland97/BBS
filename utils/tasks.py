@@ -8,7 +8,6 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-# Strong references to in-flight tasks; entries are discarded on completion.
 _background_tasks: set[asyncio.Task] = set()
 
 
@@ -22,9 +21,6 @@ def _log_result(task: asyncio.Task, label: str) -> None:
 
 
 def fire_and_forget(coro: Coroutine[Any, Any, Any], label: str) -> asyncio.Task | None:
-    """Schedule *coro* on the running loop and log whatever it raises. Returns the task, or None
-    with no running loop (import time, non-async caller); the coroutine is then closed so Python
-    does not warn about it never being awaited."""
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:

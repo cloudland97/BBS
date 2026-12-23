@@ -1,6 +1,3 @@
-"""Escalate persistent upstream-source failures to Telegram (they log below ERROR, so never page).
-One alert per streak lasting after_s (wall-clock), recovery after recover_after_s; state in data/."""
-
 import html
 import logging
 import os
@@ -14,7 +11,6 @@ logger = logging.getLogger(__name__)
 _streaks: dict[str, dict] = {}
 _alerted: set[str] = set()
 _successes: dict[str, float] = {}
-# Alerted sources whose alert never reached Telegram: their recovery stays silent.
 _undelivered: set[str] = set()
 _UNDELIVERED_RETRY_S = 600.0
 _undelivered_retry_at: dict[str, float] = {}
@@ -23,7 +19,6 @@ _now = time.time
 
 
 def window_reached(elapsed: float, after_s: float) -> bool:
-    """True once *elapsed* covers *after_s*, with slack for loop ticks that land a little early."""
     return elapsed + min(after_s / 4, 300.0) >= after_s
 
 
@@ -36,7 +31,6 @@ _monotonic = time.monotonic
 # from a stopped poller cannot combine with one new failure days later.
 _STREAK_STALE_FLOOR_S = 6 * 3600.0
 
-# Module-level so tests can point it at a temporary directory.
 _STATE_PATH = os.path.join(
     os.path.dirname(os.path.dirname(__file__)), "data", "failure_alert_state.json"
 )
@@ -44,7 +38,6 @@ _loaded = False
 
 
 def _load_state() -> None:
-    """Restore counters from disk once per process."""
     global _loaded
     if _loaded:
         return
@@ -101,7 +94,6 @@ def _load_state() -> None:
 
 
 def _save_state() -> None:
-    """Write counters to disk; a failure here must never break the caller."""
     try:
         from utils.storage import save_json
 
@@ -138,11 +130,9 @@ async def _deliver(source: str, text: str, *, alerted: bool, quiet: bool = False
             _save_state()
         return
     if quiet:
-        # Retry of a given-up alert: it stays undelivered until it lands or the source recovers.
         logger.debug("upstream '%s' alert retry not delivered", source)
         return
     if not alerted:
-        # A lost recovery notice is cheap; re-arming it would retry on every healthy fetch.
         logger.warning("upstream '%s' recovery notice not delivered", source)
         return
     tries = _send_failures.get(source, 0) + 1
@@ -159,7 +149,6 @@ async def _deliver(source: str, text: str, *, alerted: bool, quiet: bool = False
 
 
 def record_failure(source: str, *, after_s: float, detail: str = "") -> None:
-    """Count a consecutive failure for *source*; alert once the streak has lasted *after_s*."""
     _load_state()
     now = _monotonic()
     last = _last_failure_at.get(source)
@@ -177,7 +166,6 @@ def record_failure(source: str, *, after_s: float, detail: str = "") -> None:
     if streak is None:
         streak = _streaks[source] = {"count": 0, "first_at": wall}
         if carried is not None and source in _alerted:
-            # A once-a-day source resets daily; keep the alert clock so the reminder still comes.
             streak["alerted_at"] = carried.get("alerted_at", carried["first_at"])
             streak["since"] = carried.get("since", carried["first_at"])
     streak["count"] += 1
@@ -193,8 +181,6 @@ def record_failure(source: str, *, after_s: float, detail: str = "") -> None:
     if crossed:
         _alerted.add(source)
         streak["alerted_at"] = wall
-    # One write per call: the streak count changed, which is the value a restart
-    # has to see. Nothing below this line mutates state (only _deliver, on a failed send).
     _save_state()
     if crossed:
         logger.warning("upstream '%s' failing (%d consecutive) - telegram alert queued", source, n)
@@ -251,14 +237,10 @@ def _alert_text(key: str, source: str, n: int, detail: str, **span: int) -> str:
 
 
 def record_success(source: str, *, recover_after_s: float = 0.0) -> None:
-    """Reset the streak; send a recovery notice if this source had alerted (after recover_after_s)."""
     _load_state()
     _last_failure_at.pop(source, None)
-    # Only write when something actually changed: this runs after every healthy
-    # fetch, and rewriting an unchanged file on each one is pure disk churn.
     changed = _streaks.pop(source, None) is not None
     if source in _undelivered:
-        # The operator never saw the alert, so a recovery notice would be noise.
         for state in (_successes, _send_failures, _undelivered_retry_at):
             state.pop(source, None)
         _alerted.discard(source)

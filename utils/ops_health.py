@@ -1,5 +1,3 @@
-"""Boot-time checks: restart storm and missed alert windows. Pure functions on top, async wrappers with I/O at the bottom."""
-
 import logging
 import re
 from collections.abc import Sequence
@@ -18,16 +16,11 @@ _RESTART_LINE_RE = re.compile(
     re.MULTILINE,
 )
 
-# Starts within the window before an operator hears about it. The current boot
-# counts as one start, so four means three restarts in an hour: a loop.
 RESTART_STORM_THRESHOLD = 4
 RESTART_STORM_WINDOW_MIN = 60
 
-# Starts within this many minutes after logs/deploy.flag's mtime are deploy restarts, not a storm.
 DEPLOY_GRACE_MIN = 10
 
-# How far back a startup scan looks for restart lines. The file is append-only
-# and has held 1,600+ lines, so only the tail is worth reading.
 _LOG_TAIL_BYTES = 64 * 1024
 
 
@@ -38,9 +31,6 @@ def count_recent_restarts(
     deploy_at: datetime | None = None,
     deploy_times: Sequence[datetime] = (),
 ) -> int:
-    """Count "bot start" lines in *window_minutes* before *now*, minus deploy grace after each deploy.
-    A window with no start lines (pre-run.bat log) counts "bot exited after" lines instead."""
-    # run.bat stamps local wall-clock time with no offset, so *now* must also be a local-clock value (KST here).
     cutoff = now - timedelta(minutes=window_minutes)
     naive_now = now.replace(tzinfo=None)
     naive_cutoff = cutoff.replace(tzinfo=None)
@@ -49,7 +39,6 @@ def count_recent_restarts(
     saw_start = False
     for match in _RESTART_LINE_RE.finditer(text):
         try:
-            # Collapse the padding so one format string covers both widths.
             stamp = datetime.strptime(" ".join(match.group("stamp").split()), "%Y-%m-%d %H:%M:%S")
         except ValueError:
             continue
@@ -64,15 +53,12 @@ def count_recent_restarts(
 
 
 def _deploy_flag_time(log_path) -> datetime | None:
-    """KST mtime of logs/deploy.flag next to *log_path*, or None when absent."""
     try:
         return datetime.fromtimestamp((Path(log_path).parent / "deploy.flag").stat().st_mtime, KST)
     except OSError:
         return None
 
 
-# Display prefix for a daily-loop alert_window; an unknown category falls back
-# to its own name so a new registry entry never breaks the boot check.
 _DAILY_LABEL_PREFIX = {
     "morning_daily": "morning",
     "pubg_daily": "pubg",
@@ -86,9 +72,6 @@ def scheduled_windows(
     krx_trading: bool,
     nasdaq_windows: list[tuple[str, str]],
 ) -> list[tuple[str, str, str, str]]:
-    """Today's alert windows as (label, category, state_key, "HH:MM") from LOOP_REGISTRY.
-
-    Only windows scheduled today (a Korean holiday drops KOSPI); NASDAQ uses its own ET dates."""
     from utils.loop_registry import LOOP_REGISTRY
 
     today = now.strftime("%Y-%m-%d")
@@ -110,7 +93,6 @@ def scheduled_windows(
                 hm = aw.hm
                 label = f"{_DAILY_LABEL_PREFIX.get(aw.category, aw.category)} {hm}"
             windows.append((label, aw.category, aw.key_template.format(today=today, hm=hm), hm))
-    # Chronological, so the operator notice reads in the order the day unfolds.
     windows.sort(key=lambda w: w[3])
     return windows
 
@@ -122,7 +104,6 @@ def missed_windows(
     *,
     window_minutes: int = 2,
 ) -> list[str]:
-    """Labels of windows that closed before *now* unsent, using the loops' [H:M, H:M+window] span."""
     missed = []
     for label, category, state_key, hhmm in windows:
         hour, minute = (int(part) for part in hhmm.split(":"))
@@ -137,7 +118,6 @@ def missed_windows(
 
 
 def _read_log_tail(path, limit: int = _LOG_TAIL_BYTES) -> str:
-    """Return the last *limit* bytes of a text file, or "" if unreadable."""
     try:
         with open(path, "rb") as handle:
             handle.seek(0, 2)
@@ -163,21 +143,17 @@ def _is_sent(category: str, state_key: str) -> bool:
 
 
 def nasdaq_windows_for(now_kst: datetime) -> list[tuple[str, str]]:
-    """Today's NASDAQ (label, "HH:MM") windows in KST.
-    09:30 and 16:00 ET land on different KST dates, so each uses its own session date."""
     from config import ET
     from utils.market_calendar import _us_half_days, is_nasdaq_trading_day
 
     today = now_kst.date()
     windows: list[tuple[str, str]] = []
 
-    # Open: 09:30 on today's ET date, which lands this evening in KST.
     open_et = datetime(today.year, today.month, today.day, 9, 30, tzinfo=ET)
     open_kst = open_et.astimezone(KST)
     if is_nasdaq_trading_day(open_et) and open_kst.date() == today:
         windows.append(("NASDAQ open", open_kst.strftime("%H:%M")))
 
-    # Close: yesterday's ET session, which landed this morning in KST.
     prev = today - timedelta(days=1)
     close_hour = 13 if prev in _us_half_days(prev.year) else 16
     close_et = datetime(prev.year, prev.month, prev.day, close_hour, 0, tzinfo=ET)
@@ -189,12 +165,10 @@ def nasdaq_windows_for(now_kst: datetime) -> list[tuple[str, str]]:
 
 
 async def check_restart_storm(log_path, now: datetime | None = None) -> int:
-    """Alert the operator once an hour while restarts keep piling up; returns the count seen."""
     from utils.db_storage import mark_notification_sent, notification_keys_with_prefix
 
     now = now or datetime.now(KST)
     flag_at = _deploy_flag_time(log_path)
-    # deploy.flag holds only the LAST deploy; persist each so earlier deploy bursts stay excluded.
     if flag_at is not None and now - flag_at <= timedelta(minutes=RESTART_STORM_WINDOW_MIN):
         mark_notification_sent("ops", f"deploy_at:{flag_at.replace(tzinfo=None).isoformat()}")
     deploy_times = []
@@ -229,7 +203,6 @@ async def check_restart_storm(log_path, now: datetime | None = None) -> int:
 
 
 def _catchup_until_by_window() -> dict[tuple[str, str], str]:
-    """Map (category, hm) -> catchup_until for every registered alert window that declares one."""
     from utils.loop_registry import LOOP_REGISTRY
 
     return {
@@ -241,15 +214,11 @@ def _catchup_until_by_window() -> dict[tuple[str, str], str]:
 
 
 def _still_within_catchup_horizon(now: datetime, until_hm: str) -> bool:
-    """True while *now* has not yet passed *until_hm* ("HH:MM") the same day."""
     hour, minute = (int(part) for part in until_hm.split(":"))
     return now <= now.replace(hour=hour, minute=minute, second=0, microsecond=0)
 
 
 async def check_missed_windows(now: datetime | None = None) -> list[str]:
-    """Report which of today's alert windows closed unserved before this boot.
-
-    Windows inside their catch-up horizon are held back; each reported window claims its own key."""
     from datetime import datetime as _dt
 
     from utils.db_storage import mark_notification_sent

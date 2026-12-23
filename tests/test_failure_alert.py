@@ -1,5 +1,3 @@
-"""Tests for the consecutive-failure Telegram escalation helper."""
-
 import asyncio
 import os
 import sys
@@ -14,10 +12,8 @@ from utils import failure_alert as fa
 
 @pytest.fixture(autouse=True)
 def _isolate_state(tmp_path, monkeypatch):
-    """Keep the on-disk counters out of the repo's data/ directory."""
     monkeypatch.setattr(fa, "_STATE_PATH", str(tmp_path / "failure_alert_state.json"))
     monkeypatch.setattr(fa, "_loaded", False)
-    # Each clock read advances 10 s so back-to-back calls are not collapsed as one burst.
     ticks = iter(range(0, 10**6, 10))
     monkeypatch.setattr(fa, "_monotonic", lambda: float(next(ticks)))
     wall = iter(range(0, 10**6, 10))
@@ -51,14 +47,13 @@ class TestFailureAlert:
             fa.record_failure("src", after_s=20)
             fa.record_failure("src", after_s=20)
             await asyncio.sleep(0)
-            assert sent == []  # below threshold: silent
+            assert sent == []
 
             fa.record_failure("src", after_s=20)
             await asyncio.sleep(0)
             assert len(sent) == 1
             assert "src" in sent[0] and "3" in sent[0]
 
-            # further failures stay silent - one alert per outage
             fa.record_failure("src", after_s=20)
             fa.record_failure("src", after_s=20)
             await asyncio.sleep(0)
@@ -73,7 +68,6 @@ class TestFailureAlert:
 
         async def _run():
             sent = self._capture(monkeypatch)
-            # Hourly failures, like a poller: alert at T, nothing until T+24h, then one reminder.
             counts = {}
             for hour in range(26):
                 clock["t"] = hour * 3600.0
@@ -89,7 +83,6 @@ class TestFailureAlert:
         asyncio.run(_run())
 
     def test_daily_source_still_gets_reminded(self, monkeypatch):
-        # A once-a-day failure outlives the 6h stale-streak reset; the reminder must survive it.
         clock = {"t": 0.0}
         monkeypatch.setattr(fa, "_now", lambda: clock["t"])
         fa._undelivered.discard("daily")
@@ -105,7 +98,6 @@ class TestFailureAlert:
         asyncio.run(_run())
 
     def _give_up(self, monkeypatch, outcome):
-        """Fail 'src' until its alert is given up while Telegram is down; returns sent texts."""
         sent = []
 
         async def fake_notify(text):
@@ -150,7 +142,6 @@ class TestFailureAlert:
             for _ in range(3):
                 await asyncio.sleep(0)
             assert "src" not in fa._undelivered
-            # Delivered now, so the operator gets the recovery notice too.
             fa.record_success("src")
             for _ in range(3):
                 await asyncio.sleep(0)
@@ -163,10 +154,6 @@ class TestFailureAlert:
 
 
 class TestBoothFeedStall:
-    """The booth feed answers 200 with an empty list on a quiet day, so the
-    fetch-failure alert cannot see a dead collector: booth alerts went silent
-    from 2026-09-16 while every request still succeeded."""
-
     def _capture(self, monkeypatch):
         sent = []
 
@@ -194,7 +181,6 @@ class TestBoothFeedStall:
             assert len(sent) == 1
             assert "Booth signal feed (no events)" in sent[0]
 
-            # still empty on the next tick: one alert per outage, not per poll
             booth_fetch._check_feed_stall([])
             await asyncio.sleep(0)
             assert len(sent) == 1
@@ -203,12 +189,7 @@ class TestBoothFeedStall:
 
 
 class TestStatePersistence:
-    """LIVE-4: while the bot restarted every few minutes the in-memory streak
-    never reached the threshold, so a source that failed 79 times running
-    produced no alert at all."""
-
     def _reload(self):
-        """Simulate a restart: drop the in-memory counters, keep the file."""
         fa._streaks.clear()
         fa._alerted.clear()
         fa._loaded = False

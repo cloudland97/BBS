@@ -1,5 +1,3 @@
-"""Tests for utils/log_redact.py — audit B-05 (URL-encoded secrets slipped past)."""
-
 import logging
 
 import utils.log_redact as lr
@@ -24,8 +22,6 @@ class TestFilterMasksEncodedForm:
         assert "<redacted>" in record.msg
 
     def test_url_encoded_secret_is_masked_too(self):
-        """aiohttp stringifies request URLs percent-encoded, so the raw
-        substring match walked straight past the key."""
         f = _fresh_filter(lr._variants("s3cret+key/value="))
         record = _record("fetch failed: https://x/?key=s3cret%2Bkey%2Fvalue%3D")
         f.filter(record)
@@ -34,9 +30,6 @@ class TestFilterMasksEncodedForm:
 
 
 class TestTracebackIsRedacted:
-    """The filter rewrote only msg/args, so logger.exception wrote the secret
-    inside the traceback (exc_text) and tg_notify formatted exc_info itself."""
-
     SECRET = "fake-secret-0123456789"
 
     def test_no_secret_in_any_handler_output(self, monkeypatch):
@@ -91,7 +84,6 @@ class TestRegisterSecret:
         lr._installed_filters[:] = self._saved_filters
 
     def test_a_secret_registered_before_install_is_masked(self):
-        """bot.py's order: tg_notify registers the Telegram token, then install() runs."""
         lr.register_secret("token+with/chars=")
         handler = logging.NullHandler()
         lr.install(handler)

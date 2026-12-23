@@ -1,5 +1,3 @@
-"""Booth free-asset alert formatter (Discord render layer)."""
-
 from datetime import datetime
 
 from config import KST
@@ -10,7 +8,6 @@ _CATCHUP_MAX_LINES = 10
 
 
 def _format_kst_date(detected_at: str) -> str:
-    """RFC 3339 timestamp as a KST date; no offset is read as KST (detectedAt is always +09:00)."""
     if not detected_at:
         return ""
     try:
@@ -23,9 +20,6 @@ def _format_kst_date(detected_at: str) -> str:
 
 
 def format_booth_alert(events: list[dict]) -> Card | None:
-    """DM card for one source-post group of Booth events (oldest-first, see group_events_by_source).
-
-    Product URLs go in the content line: Discord unfurls links in content, never inside an embed."""
     if not events:
         return None
 
@@ -55,7 +49,6 @@ def format_booth_alert(events: list[dict]) -> Card | None:
 
 
 def format_booth_catchup(groups: list[list[dict]]) -> Card | None:
-    """First-subscribe catch-up card: newest group in full, earlier groups title-only (oldest-first)."""
     if not groups:
         return None
 

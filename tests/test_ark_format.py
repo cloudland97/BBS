@@ -1,9 +1,4 @@
-"""Tests for utils/ark_fetch.py — the cathiesark.com outage fallback (combined Top-40 rebuild)."""
-
-
 class TestCombinedFromHoldings:
-    """Fallback ranking when the cathiesark combined table is unreachable."""
-
     def test_sums_across_funds_and_ranks_by_market_value(self):
         from utils.ark_fetch import _combined_from_holdings
 

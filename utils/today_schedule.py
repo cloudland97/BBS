@@ -1,5 +1,3 @@
-"""Per-user list of today's subscribed events (Spurs, KOR, F1) for the morning tick."""
-
 import asyncio
 import hashlib
 import logging
@@ -21,9 +19,7 @@ from utils.ics import (
 logger = logging.getLogger(__name__)
 
 _WINDOW = timedelta(hours=24)
-# The morning briefing must not wait on a calendar: all three feeds share this budget.
 _FETCH_BUDGET_S = 5.0
-# notify_loop refreshes these feeds every 5 min, so a last-good copy is current.
 _MAX_STALE_S = 24 * 3600
 
 _FEED_URLS = {"spurs": SPURS_ICS_URL, "kor": KOR_NT_ICS_URL, "f1": F1_ICS_URL}
@@ -42,7 +38,6 @@ def _line(feed: str, ev: dict, now: datetime) -> str:
             time=time_s, gp=f1_gp_name(summary), session=f1_session_short(summary)
         )
     key = "today_sched_spurs" if feed == "spurs" else "today_sched_kor"
-    # The feed's own marks (⚽️, flags) would repeat the line's emoji.
     return _t(key).format(time=time_s, title=plain_match_title(summary))
 
 
@@ -52,7 +47,6 @@ def build_schedule(
     now: datetime,
     skip_gps: set[str] | frozenset[str] = frozenset(),
 ) -> dict[int, list[str]]:
-    """uid -> schedule lines sorted by start, for events starting in [now, now + 24 h)."""
     per_user: dict[int, list[tuple[datetime, str]]] = defaultdict(list)
     for feed, feed_events in events.items():
         for ev in feed_events:
@@ -70,17 +64,14 @@ def build_schedule(
 
 
 def section_text(lines: list[str] | None) -> str:
-    """Morning card section for *lines*; empty string when there is nothing to list."""
     return "\n".join([heading(_t("today_sched_title")), *lines]) if lines else ""
 
 
 def section_hash(section: str) -> str:
-    """Short stable id for a section, used to keep zero-delivery counters per distinct text."""
     return hashlib.sha1(section.encode("utf-8")).hexdigest()[:10]
 
 
 def standalone_card(lines: list[str]) -> Card:
-    """DM card for a subscriber who gets no morning briefing."""
     return Card(
         ACCENT_MORNING,
         _t("today_sched_title"),
@@ -90,7 +81,6 @@ def standalone_card(lines: list[str]) -> Card:
 
 
 async def _fetch_events(feeds: list[str]) -> dict[str, list[dict]]:
-    """Parsed events per feed; a feed that fails or misses the shared budget contributes none."""
     if not feeds:
         return {}
     tasks = {
@@ -120,7 +110,6 @@ async def _fetch_events(feeds: list[str]) -> dict[str, list[dict]]:
 
 
 async def load_schedule(now: datetime) -> dict[int, list[str]]:
-    """Fetch the subscribed feeds and build every subscriber's schedule; never raises."""
     try:
         subs = {
             "spurs": get_subscribers_for_source("spurs"),

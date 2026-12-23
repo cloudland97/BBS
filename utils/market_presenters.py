@@ -28,21 +28,18 @@ def _unwrap_optional_result(result, fallback, warn_msg: str):
 
 
 def _mstr_supply_pct(treasury: dict) -> float | None:
-    """Read percentage_of_total_supply for Strategy BTC holdings."""
     mstr_btc = (treasury.get("strategy") or {}).get("btc") or {}
     return mstr_btc.get("percentage_of_total_supply")
 
 
-# Latest Strategy 8-K with a BTC flow; short TTL so a new Monday filing shows within ~15 min.
 _mstr_filing_cache = TTLCache(ttl=600)
 _mstr_filing_flight = SingleFlight()
 # Whole-lookup cap: per-request SEC timeouts can chain over many 8-Ks, and market_loop
 # must not hold a scheduled DM behind them.
-_MSTR_FILING_TIMEOUT_SEC = 25  # above one SEC document timeout (_DOC_TIMEOUT 20 s)
+_MSTR_FILING_TIMEOUT_SEC = 25
 
 
 async def _latest_mstr_filing() -> dict | None:
-    """Newest parsed Strategy 8-K that bought or sold BTC, with its filing date, or None."""
     cached = _mstr_filing_cache.get()
     if cached is not None:
         return cached
@@ -62,17 +59,14 @@ async def _latest_mstr_filing_uncached() -> dict | None:
 
 
 async def fetch_latest_mstr_filing() -> dict | None:
-    """Latest BTC 8-K for the market card and the daily feed, bounded by the timeout above."""
     return await asyncio.wait_for(_latest_mstr_filing(), timeout=_MSTR_FILING_TIMEOUT_SEC)
 
 
 _bg_tasks: set[asyncio.Task] = set()
-# Panel clicks accept a stored market snapshot this old; feed_loop refreshes it every 10 min.
 _CLICK_MAX_STALE_S = 15 * 60
 
 
 async def _bounded_last_good(coro, budget: float, stale):
-    """Await coro up to budget seconds; on timeout return stale() while the fetch finishes in background."""
     task = asyncio.ensure_future(coro)
     _bg_tasks.add(task)
     task.add_done_callback(_bg_tasks.discard)
@@ -85,9 +79,6 @@ async def _bounded_last_good(coro, budget: float, stale):
 
 
 async def fetch_market_extras(budget: float | None = None) -> dict:
-    """Treasury data behind the market card's MSTR line (+ "mstr_filing" when available); never raises.
-    budget: per-source seconds for panel callers; late sources fall back to last-good values.
-    """
     tsy_coro, filing_coro = fetch_treasury_data(), fetch_latest_mstr_filing()
     if budget is not None:
         tsy_coro = _bounded_last_good(
@@ -103,9 +94,6 @@ async def fetch_market_extras(budget: float | None = None) -> dict:
 
 
 async def fetch_bbbit_content() -> tuple[Card, bool]:
-    """Build the MSTR card for the /bbs MSTR button; the bool says whether a filing (and so a pager) exists.
-    With an SEC 8-K the card shows NEW + HOLD + SUPPLY rows, otherwise HOLD + SUPPLY only.
-    """
     tsy_res, recent_res = await asyncio.gather(
         fetch_treasury_data(),
         fetch_recent_filings(n=4),
@@ -128,7 +116,6 @@ async def fetch_bbbit_content() -> tuple[Card, bool]:
 
 
 async def fetch_bbmk_content() -> Card:
-    """Fetch market data and build the bbmk card."""
     data, treasury = await asyncio.gather(
         fetch_market_data(max_stale_s=_CLICK_MAX_STALE_S),
         fetch_market_extras(budget=3.0),
@@ -140,9 +127,6 @@ async def fetch_bbmk_content() -> Card:
 
 
 async def fetch_bbark_content(traded_only: bool = False) -> Card:
-    """Fetch ARK trades and build the ARK card.
-    traded_only=True (subscription DM) limits the top table to tickers traded on the latest date.
-    """
     if not await check_arkfunds_health():
         return ark_unavailable_card(_t("ark_source_down"))
     data = await fetch_ark_trades()

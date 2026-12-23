@@ -1,5 +1,3 @@
-"""f1_result_loop sends one revision DM when post-race penalties change the sent classification."""
-
 import asyncio
 from datetime import date, datetime, timedelta, timezone
 

@@ -1,5 +1,3 @@
-"""Blue Archive event loop: polls the Nexon forum for new event threads."""
-
 import logging
 
 from discord.ext import tasks
@@ -40,8 +38,6 @@ async def bluearchive_loop():
     if not threads:
         return
 
-    # First run: mark the backlog sent without DMs. bluearchive is exempt from the age
-    # prune, so this check stays reliable across restarts.
     seen = _load_category("bluearchive")
     if not seen:
         for thread in threads:
@@ -49,7 +45,6 @@ async def bluearchive_loop():
         logger.info("bluearchive loop seeded %d existing threads (no alerts)", len(threads))
         return
 
-    # A burst means the forum's ids churned (format change, reset), not 10+ real events: reseed, no DMs.
     fresh = [t for t in threads if str(t["threadId"]) not in seen]
     if len(fresh) > _BURST_MAX:
         for thread in fresh:

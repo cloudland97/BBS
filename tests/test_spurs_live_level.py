@@ -1,5 +1,3 @@
-"""Spurs in-play level: a 'key' subscriber gets no yellow card or substitution DM."""
-
 import asyncio
 from datetime import datetime
 

@@ -1,5 +1,3 @@
-"""Telegram notification utilities — temp ban alerts and error log forwarding."""
-
 import asyncio
 import html
 import time
@@ -25,7 +23,6 @@ _TG_CHAT_ID: int | None = None
 def _load_tg_env() -> None:
     global _TG_TOKEN, _TG_CHAT_ID
     if not _TG_ENV.exists():
-        # Warn only for an explicit TG_ENV_PATH: the default sibling admin-bridge repo is optional.
         level = logging.WARNING if os.getenv("TG_ENV_PATH") else logging.DEBUG
         logger.log(level, "tg_notify: tg.env not found at %s (telegram alerts off)", _TG_ENV)
         return
@@ -39,18 +36,15 @@ def _load_tg_env() -> None:
 _load_tg_env()
 
 if _TG_TOKEN:
-    # tg.env is outside config.py, so log_redact's config scan misses this token: register it.
     from utils.log_redact import register_secret
 
     register_secret(_TG_TOKEN)
 
 
-# Alerts Telegram could not take, oldest first: {"at": epoch, "text": redacted HTML, "log": bool}.
-# Kept on disk too, so a restart during the outage does not lose them.
 _OUTBOX_PATH = str(Path(__file__).parent.parent / "data" / "telegram_outbox.json")
 _OUTBOX_MAX = 50
 _OUTBOX_RETRY_S = 60
-_OUTBOX_BATCH_CHARS = 3500  # Telegram's limit is 4096 per message
+_OUTBOX_BATCH_CHARS = 3500
 _outbox: list[dict] = []
 _outbox_dropped = 0
 _outbox_loaded = False
@@ -59,14 +53,11 @@ _outbox_task: asyncio.Task | None = None
 
 
 async def _send(text: str, preview: bool = True, log: bool = False) -> bool:
-    """Send to Telegram, never raises; True when delivered or queued for when the network is back.
-    log marks a forwarded log line: the file still has it, so a full outbox drops those first."""
     if not _TG_TOKEN or not _TG_CHAT_ID:
         return False
     at = time.time()
     _load_outbox()
     if _outbox:
-        # Behind the older ones, so a recovery notice never overtakes its alert.
         _enqueue(text, at, log)
         await _flush_outbox()
         return True
@@ -78,7 +69,6 @@ async def _send(text: str, preview: bool = True, log: bool = False) -> bool:
 
 
 def resume_outbox() -> None:
-    """Deliver alerts a previous process left queued; call once at startup."""
     if not _TG_TOKEN or not _TG_CHAT_ID:
         return
     _load_outbox()
@@ -116,9 +106,7 @@ def _save_outbox() -> None:
 def _enqueue(text: str, at: float, log: bool) -> None:
     global _outbox_dropped
     _outbox.append({"at": at, "text": redact(text), "log": log})
-    # Concurrent sends can fail out of order.
     _outbox.sort(key=lambda item: item["at"])
-    # Not while a batch is in flight: it may be delivering the very item dropped here.
     while len(_outbox) > _OUTBOX_MAX and not _outbox_flushing:
         _outbox.pop(next((i for i, item in enumerate(_outbox) if item["log"]), 0))
         _outbox_dropped += 1
@@ -139,7 +127,6 @@ async def _drain_outbox() -> None:
 
 
 async def _flush_outbox() -> None:
-    """Post queued alerts in order, several per message; stop when Telegram cannot take one now."""
     global _outbox_flushing, _outbox_dropped
     from utils.i18n import t as _t
 
@@ -158,7 +145,6 @@ async def _flush_outbox() -> None:
                 logger.info("tg_notify: %d queued alerts delivered", len(batch))
                 _outbox_dropped -= dropped
             elif len(batch) > 1:
-                # Refused for the content of one of them: go one by one to find it.
                 alone = True
                 continue
             else:
@@ -168,7 +154,6 @@ async def _flush_outbox() -> None:
                     batch[0]["text"] = note
                     _save_outbox()
                     continue
-            # By identity: a concurrent sender may have queued more meanwhile.
             done = {id(item) for item in batch}
             _outbox[:] = [item for item in _outbox if id(item) not in done]
             _save_outbox()
@@ -177,7 +162,6 @@ async def _flush_outbox() -> None:
 
 
 def _next_batch(dropped: int, alone: bool) -> tuple[list[dict], str]:
-    """The oldest alerts that fit one message (only the first if alone), and that message."""
     from config import KST
     from utils.i18n import t as _t
 
@@ -199,7 +183,6 @@ def _next_batch(dropped: int, alone: bool) -> tuple[list[dict], str]:
 
 
 async def _post(text: str, preview: bool) -> bool | None:
-    """POST one message; True delivered, False refused for its content, None when a later try may work."""
     # Escaped marker: a raw "<redacted>" tag makes Telegram reject the HTML message.
     text = redact(text).replace("<redacted>", "&lt;redacted&gt;")
     try:
@@ -235,7 +218,6 @@ async def _post(text: str, preview: bool) -> bool | None:
 
 
 async def notify_lockdown(reason: str, duration_min: int) -> None:
-    """Alert when the bot enters automatic lockdown mode."""
     from config import KST
 
     now_kst = datetime.now(KST)
@@ -250,13 +232,11 @@ async def notify_lockdown(reason: str, duration_min: int) -> None:
 
 
 async def notify_missing_ko_names(items: list[tuple[str, str]]) -> bool:
-    """Ask the operator to add Korean names for Korea NT players shown in English; True if sent."""
     lines = "\n".join(f"<code>{html.escape(pid)}</code> {html.escape(name)}" for pid, name in items)
     return await _send(f"🇰🇷 <b>Korean name missing (utils/kor_nt_names_espn.json)</b>\n{lines}")
 
 
 async def notify_missing_ark_names(tickers: list[str]) -> bool:
-    """Ask the operator to add Korean names for ARK tickers shown as tickers; True if sent."""
     from utils.i18n import t as _t
 
     lines = "\n".join(f"<code>{html.escape(t)}</code>" for t in tickers)
@@ -264,7 +244,6 @@ async def notify_missing_ark_names(tickers: list[str]) -> bool:
 
 
 async def notify_f1_ics_stale(first_session: str) -> bool:
-    """Ask the operator to point F1_ICS_URL at the new season; True if sent."""
     return await _send(
         "🏎 <b>F1 ICS has no upcoming sessions</b>\n"
         f"OpenF1 lists one at <code>{html.escape(first_session)}</code>.\n"
@@ -272,8 +251,6 @@ async def notify_f1_ics_stale(first_session: str) -> bool:
     )
 
 
-# Forwards share the operator chat with ban/lockdown alerts and Telegram throttles a chat at
-# ~20 msg/min, so a DM raid must not crowd those out: 5/min overall, 2/min per user.
 _DM_FWD_WINDOW_SEC = 60
 _DM_FWD_MAX_TOTAL = 5
 _DM_FWD_MAX_PER_USER = 2
@@ -282,7 +259,6 @@ _dm_fwd_dropped = 0
 
 
 async def notify_user_dm(user_id: int, user_name: str, content: str) -> None:
-    """Forward a user's DM to the operator, capped overall and per user; drops are counted."""
     global _dm_fwd_dropped
     from config import KST
 
@@ -310,7 +286,6 @@ async def notify_user_dm(user_id: int, user_name: str, content: str) -> None:
 
 
 async def notify_temp_ban(user_id: int, duration_sec: int = 300, strike: int = 1) -> None:
-    """Send an immediate alert when a temp ban is applied."""
     from config import KST
 
     now_kst = datetime.now(KST)
@@ -325,21 +300,18 @@ async def notify_temp_ban(user_id: int, duration_sec: int = 300, strike: int = 1
     await _send(text)
 
 
-_COOLDOWN_SEC = 300  # 5 minutes per (logger_name, exc_class) key
+_COOLDOWN_SEC = 300
 
 _error_last_sent: dict[str, datetime] = {}
 _error_suppressed: dict[str, int] = defaultdict(int)
 
 
-# Discord reconnect ERRORs come in bursts during host network outages and would fill the outbox;
-# only a reconnect run that keeps going this long is forwarded, once per run.
 _RECONNECT_FORWARD_AFTER_S = 30 * 60
 _RECONNECT_RUN_GAP_S = 10 * 60
 _reconnect_run: dict[str, float] = {}
 
 
 def _reconnect_persistent() -> bool:
-    """Track the current reconnect run; True once when it has lasted _RECONNECT_FORWARD_AFTER_S."""
     now = time.monotonic()
     if now - _reconnect_run.get("last", -1e18) > _RECONNECT_RUN_GAP_S:
         _reconnect_run.clear()
@@ -355,14 +327,11 @@ def _reconnect_persistent() -> bool:
 
 
 class TelegramLogHandler(logging.Handler):
-    """Forwards ERROR records to Telegram; repeats of a (logger_name, exception_class) within 5 min
-    are suppressed and counted into the next sent message."""
-
     def emit(self, record: logging.LogRecord) -> None:
         try:
             asyncio.get_running_loop()
         except RuntimeError:
-            return  # No event loop yet (startup / import time)
+            return
         try:
             if (
                 record.name.startswith("discord.")
@@ -381,7 +350,6 @@ class TelegramLogHandler(logging.Handler):
         key = f"{record.name}:{exc_class}"
         now = datetime.now(timezone.utc)
 
-        # Purge stale entries (older than 1 hour) to prevent unbounded growth
         stale = [k for k, v in _error_last_sent.items() if (now - v).total_seconds() > 3600]
         for k in stale:
             _error_last_sent.pop(k, None)
@@ -397,7 +365,6 @@ class TelegramLogHandler(logging.Handler):
 
         tb_text = ""
         if record.exc_info:
-            # exc_text is the copy log_redact already scrubbed.
             tb = record.exc_text or redact("".join(traceback.format_exception(*record.exc_info)))
             tail = [l for l in tb.splitlines() if l.strip()]
             tb_text = "\n<pre>" + html.escape("\n".join(tail[-3:])) + "</pre>"

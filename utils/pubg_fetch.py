@@ -1,5 +1,3 @@
-"""PUBG API fetch and subscription CRUD."""
-
 import asyncio
 import json
 import logging
@@ -15,7 +13,6 @@ logger = logging.getLogger(__name__)
 
 PUBG_API_BASE = "https://api.pubg.com/shards/steam"
 
-# Sentinel returned by fetch_pubg_player on API/network failure (distinct from None = not found).
 PUBG_API_ERROR: object = object()
 from utils.cache import TTLCache
 from utils.rate_limit import WindowRateLimiter
@@ -30,22 +27,19 @@ _season_miss_at = float("-inf")
 _pubg_api_sem = asyncio.Semaphore(5)
 # Free key: 10 requests/min; /matches and telemetry are exempt (documentation.pubg.com, verified 2026-12-17).
 _pubg_rate = WindowRateLimiter(rate=9, per=60.0)
-_blocked_until = 0.0  # time.monotonic() deadline set by a 429
-rate_limited_count = 0  # 429s seen since start; callers diff it to spot a throttled run
+_blocked_until = 0.0
+rate_limited_count = 0
 
 
 def _is_api_outage(status: int) -> bool:
-    """True for statuses that mean the API is unavailable rather than answering."""
     return status in (401, 403) or status >= 500
 
 
 def _outage_after_s(status: int) -> float:
-    """Auth failures page at once: a short daily pass may never span the 10 s window."""
     return 0 if status in (401, 403) else 10
 
 
 async def _pubg_acquire() -> None:
-    """Wait out a 429 block, then take a slot in the shared rate window."""
     while (wait := _blocked_until - time.monotonic()) > 0:
         await asyncio.sleep(wait)
     await _pubg_rate.acquire()
@@ -54,7 +48,6 @@ async def _pubg_acquire() -> None:
 
 
 def _note_429(resp) -> None:
-    """Block new PUBG calls until X-RateLimit-Reset (clamped 1..60s; 60s if missing)."""
     global _blocked_until, rate_limited_count
     rate_limited_count += 1
     try:
@@ -68,12 +61,11 @@ def _note_429(resp) -> None:
     if _first_429_at is None:
         _first_429_at = now
     elif now - _first_429_at >= _PERSISTENT_429_S:
-        # Users only ever see "retry in N s"; a key throttled this long needs the operator.
         record_failure("PUBG API rate limit", after_s=0, detail="HTTP 429 for 10+ min")
 
 
 _PERSISTENT_429_S = 600
-_first_429_at: float | None = None  # start of the current 429 streak; any success clears it
+_first_429_at: float | None = None
 
 
 def _pubg_ok() -> None:
@@ -84,7 +76,6 @@ def _pubg_ok() -> None:
 
 
 def pubg_wait_seconds(n: int = 0) -> int:
-    """Whole seconds until the PUBG key is usable, or until `n` more calls fit in the window."""
     wait = _blocked_until - time.monotonic()
     if n:
         wait = max(wait, _pubg_rate.delay(n))
@@ -140,7 +131,6 @@ async def fetch_pubg_player(nickname: str, api_key: str):
 
 
 async def _fetch_current_season(api_key: str) -> str | None:
-    """Return current season ID, cached 24h."""
     cached = _season_cache.get()
     if cached is not None:
         return cached
@@ -148,7 +138,6 @@ async def _fetch_current_season(api_key: str) -> str | None:
         cached = _season_cache.get()
         if cached is not None:
             return cached
-        # A miss is not cached by _season_cache; hold it an hour so each subscriber does not refetch.
         if time.monotonic() - _season_miss_at < _SEASON_MISS_HOLD_S:
             return _season_cache.get_stale(max_age=_SEASON_STALE_MAX_AGE_S)
         return await _fetch_current_season_inner(api_key)
@@ -165,8 +154,6 @@ async def _fetch_current_season_inner(api_key: str) -> str | None:
                 return _season_cache.get_stale(max_age=_SEASON_STALE_MAX_AGE_S)
             if resp.status != 200:
                 logger.warning("PUBG seasons fetch failed: %s", resp.status)
-                # Only outages and throttling count against the failure streak —
-                # a 404 is the API answering correctly, not a failure.
                 if _is_api_outage(resp.status):
                     record_failure(
                         "PUBG API",
@@ -194,7 +181,6 @@ async def _fetch_current_season_inner(api_key: str) -> str | None:
 
 
 async def fetch_pubg_season_stats(account_id: str, api_key: str) -> dict | None:
-    """Return {"normal": dict, "ranked": dict, "season_id": str} or None."""
     season_id = await _fetch_current_season(api_key)
     if not season_id:
         return None
@@ -288,7 +274,6 @@ def get_pubg_subscription(uid: int) -> dict | None:
 
 
 def add_pubg_subscription(uid: int, account_id: str, nickname: str) -> bool:
-    """Add a subscription with an empty snapshot; False at PUBG_MAX_SUBS or if the pair exists."""
     with get_db() as conn:
         count = conn.execute(
             "SELECT COUNT(*) FROM pubg_subscribers WHERE user_id = ?", (uid,)
@@ -310,7 +295,6 @@ def remove_pubg_subscription(uid: int) -> None:
 
 
 def update_pubg_snapshot(uid: int, account_id: str, snapshot: dict) -> None:
-    """Store the newest reported match (last_match_at / last_match_date)."""
     snapshot_json = json.dumps(snapshot, ensure_ascii=False)
     with get_db() as conn:
         conn.execute(
@@ -326,7 +310,6 @@ def is_pubg_subscriber(uid: int) -> bool:
 
 
 def get_pubg_subscriptions(uid: int) -> list:
-    """Return all PUBG subscriptions for a user (up to PUBG_MAX_SUBS)."""
     with get_db() as conn:
         rows = conn.execute(
             "SELECT account_id, nickname FROM pubg_subscribers WHERE user_id = ?", (uid,)
@@ -335,7 +318,6 @@ def get_pubg_subscriptions(uid: int) -> list:
 
 
 def remove_pubg_subscription_by_nickname(uid: int, nickname: str) -> None:
-    """Remove a specific PUBG subscription by nickname."""
     with get_db() as conn:
         conn.execute(
             "DELETE FROM pubg_subscribers WHERE user_id = ? AND nickname = ?", (uid, nickname)
@@ -343,7 +325,6 @@ def remove_pubg_subscription_by_nickname(uid: int, nickname: str) -> None:
 
 
 async def fetch_pubg_recent_match_ids(account_id: str, api_key: str, limit: int = 10) -> list:
-    """Return up to `limit` recent match IDs for the given account."""
     url = f"{PUBG_API_BASE}/players/{account_id}"
     try:
         session = _get_session()
@@ -354,8 +335,6 @@ async def fetch_pubg_recent_match_ids(account_id: str, api_key: str, limit: int 
                 return []
             if resp.status != 200:
                 logger.warning("PUBG player-by-id failed: %s", resp.status)
-                # 404 here just means the account has no match history yet -- not a
-                # genuine upstream failure. Only alert on auth/rate-limit/server errors.
                 if _is_api_outage(resp.status):
                     record_failure(
                         "PUBG API",
@@ -376,7 +355,6 @@ async def fetch_pubg_recent_match_ids(account_id: str, api_key: str, limit: int 
 
 
 async def fetch_pubg_match_participant(match_id: str, account_id: str, api_key: str) -> dict | None:
-    """Fetch a single match and return this player's participant stats, or None."""
     url = f"{PUBG_API_BASE}/matches/{match_id}"
     try:
         session = _get_session()
@@ -388,8 +366,6 @@ async def fetch_pubg_match_participant(match_id: str, account_id: str, api_key: 
                 logger.warning(
                     "fetch_pubg_match_participant %s failed: HTTP %s", match_id[:8], resp.status
                 )
-                # Old/anonymized matches routinely 404 -- not a genuine upstream
-                # failure. Only alert on auth/rate-limit/server errors.
                 if _is_api_outage(resp.status):
                     record_failure(
                         "PUBG API",
@@ -409,7 +385,6 @@ async def fetch_pubg_match_participant(match_id: str, account_id: str, api_key: 
                         k for k in ("kills", "damageDealt", "winPlace") if stats.get(k) is None
                     ]
                     if missing:
-                        # A shape change must not report as a 0-kill last-place match.
                         logger.warning(
                             "PUBG match %s participant missing %s; skipped", match_id[:8], missing
                         )
@@ -440,7 +415,6 @@ async def fetch_pubg_match_participant(match_id: str, account_id: str, api_key: 
 
 
 async def fetch_pubg_recent_matches(account_id: str, api_key: str, limit: int = 10) -> list:
-    """Fetch and return participant stats for the most recent `limit` matches."""
     match_ids = await fetch_pubg_recent_match_ids(account_id, api_key, limit)
     if not match_ids:
         return []
@@ -451,9 +425,6 @@ async def fetch_pubg_recent_matches(account_id: str, api_key: str, limit: int = 
 
 
 async def fetch_pubg_recent_matches_last_day(account_id: str, api_key: str) -> tuple:
-    """Up to 14 recent matches on the latest KST date and the day before (midnight sessions).
-    Returns (matches, last_day, prev_day); days are "MM/DD" or None if no dated matches.
-    """
     from config import KST
 
     match_ids = await fetch_pubg_recent_match_ids(account_id, api_key, limit=14)

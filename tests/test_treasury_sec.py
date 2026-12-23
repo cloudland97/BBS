@@ -1,5 +1,3 @@
-"""Unit tests for utils/treasury_sec.py parser behavior."""
-
 import sys
 import os
 
@@ -80,7 +78,6 @@ class TestParseStrategyBtc:
         }
 
     def test_parses_purchased_header_and_stops_before_repurchase_table(self):
-        # 8-K 2026-10-19 (0001193125-26-424688): "BTC Purchased" replaced "BTC Acquired".
         text = (
             "BTC Update On October 19, 2026, Strategy announced updates with respect to its bitcoin "
             "holdings: During Period October 12, 2026 to October 18, 2026 As of October 18, 2026 "
@@ -99,7 +96,6 @@ class TestParseStrategyBtc:
         }
 
     def test_parses_split_columns_and_sold_header(self):
-        # 8-K 2026-10-05 (flow and holdings split around "As of") and 2026-08-10 ("BTC Sold").
         split = (
             "BTC Update During Period September 28, 2026 to September 30, 2026 BTC Acquired (1) "
             "Aggregate Purchase Price (in millions) (2) Average Purchase Price (2) - - - As of "
@@ -130,8 +126,6 @@ class TestParseStrategyBtc:
             "is_sale": True,
         }
 
-
-# ── Audit F-13: EDGAR polling filing-date cutoff ─────────────────────────────
 
 import asyncio  # noqa: E402
 from datetime import date, timedelta  # noqa: E402
@@ -168,8 +162,6 @@ _PARSED = {"acquired": 100, "avg_price": 1.0, "total_held": 2, "total_avg_price"
 
 
 class _EdgarHarness:
-    """Drives _iter_company_filings with every network call stubbed out."""
-
     def __init__(self, entries, text="BTC Update body", parsed=_PARSED):
         self.entries = entries
         self.text = text
@@ -209,9 +201,6 @@ class TestFilingDateCutoff:
 
 
 class TestIndexFetchFailureRetries:
-    """A failed filing-index fetch was read as an empty index, so the 8-K was marked
-    unparsed for good and its EX-99 BTC update never alerted."""
-
     def test_failed_index_leaves_filing_unmarked_and_next_poll_alerts_once(self):
         entries = [_entry("0001-25-000002", days_ago=1)]
         index_ok = iter([False, True])
@@ -239,9 +228,6 @@ class TestIndexFetchFailureRetries:
 
 
 class TestTreasuryClaimKeys:
-    """The fetch used to mark an 8-K sent before the DM went out, so one failed send
-    dropped the filing for good. The loop now claims the keys at send time."""
-
     _PARSED = {
         "10": {"acquired": 10, "avg_price": 1.0, "total_held": 200_000},
         "11": {"acquired": 100, "avg_price": 1.0, "total_held": 200_100},
@@ -305,7 +291,7 @@ class TestTreasuryClaimKeys:
 
         first = _poll([a])
         assert [x["accession"] for x in first] == ["0001-25-000010"]
-        for key in first[0]["_claim_keys"]:  # claimed, then the process died before sending
+        for key in first[0]["_claim_keys"]:
             mark_notification_sent("treasury", key)
 
         second = _poll([b, a])

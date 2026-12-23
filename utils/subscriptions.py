@@ -1,8 +1,3 @@
-"""Declarative registry of every DM subscription a user can hold.
-
-Add a new subscription kind here: the /bbdm panel, Unsubscribe All and the mute reaction read it.
-"""
-
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -46,13 +41,13 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class Subscription:
-    key: str  # panel key; the toggle button's custom_id is f"sub_{key}"
-    source: str  # subscription_events source and welcome category
+    key: str
+    source: str
     is_on: Callable[[int], bool]
-    turn_off: Callable[[int], None]  # what one panel click does when the category is on
-    remove_all: Callable[[int], None]  # unconditional remover used by Unsubscribe All
-    turn_on: Callable[[int], None] | None = None  # None: the view runs its own flow
-    button: tuple[str, str, int] | None = None  # (emoji, label i18n key, panel row)
+    turn_off: Callable[[int], None]
+    remove_all: Callable[[int], None]
+    turn_on: Callable[[int], None] | None = None
+    button: tuple[str, str, int] | None = None
     welcome: Callable[[Any], Awaitable[None]] | None = None
 
 
@@ -72,7 +67,6 @@ def _simple(key, add_fn, remove_fn, is_on_fn, button, welcome) -> Subscription:
 
 
 def _pair(key, this, other, source, row_fns, button, welcome) -> Subscription:
-    """Half of a row two panel keys share through its mode column ("all" means both are on)."""
     get_mode, add_fn, remove_fn = row_fns
 
     def is_on(uid: int) -> bool:
@@ -196,23 +190,17 @@ _BY_KEY = {sub.key: sub for sub in REGISTRY}
 
 
 def get(key: str) -> Subscription:
-    """Registry entry for a panel key; KeyError if unknown."""
     return _BY_KEY[key]
 
 
 def is_on(uid: int, key: str) -> bool:
-    """Blocking single-category probe for a panel key; False for button-less or unknown keys."""
     sub = _BY_KEY.get(key)
     return bool(sub.is_on(uid)) if sub is not None and sub.button is not None else False
 
 
 def turn_off_subscription(uid: int, key: str) -> bool:
-    """Switch one subscription off exactly as the /bbdm panel does; True if it was on.
-    key is a panel key, or a source name ("market") which removes every key of that source.
-    """
     sub = _BY_KEY.get(key)
     group = [sub] if sub is not None else [s for s in REGISTRY if s.source == key]
-    # An unknown key raises StopIteration here; dm_mute reports it as a failed mute.
     head = next(iter(group))
     if not any(s.is_on(uid) for s in group):
         return False
@@ -230,9 +218,7 @@ def turn_off_subscription(uid: int, key: str) -> bool:
 
 
 def unsubscribe_all(uid: int) -> list[str]:
-    """Remove every subscription row of uid; returns the sources that were on, once each."""
     active = list(dict.fromkeys(sub.source for sub in REGISTRY if sub.is_on(uid)))
-    # Removers are unconditional so a row the is_on probe misreads is still dropped.
     for remove in dict.fromkeys(sub.remove_all for sub in REGISTRY):
         remove(uid)
     return active

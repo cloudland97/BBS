@@ -1,5 +1,3 @@
-"""Absentee (injured / doubtful / suspended) lines for the Spurs lineup DM, from FPL data."""
-
 import re
 from datetime import date, datetime
 
@@ -12,7 +10,6 @@ _MAX_PER_TEAM = 8
 _ABSENT_STATUSES = ("i", "d", "s")
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 _BACK_RE = re.compile(r"(?:Expected back|[Ss]uspended until) (\d{1,2}) ([A-Z][a-z]{2})")
-# Checked in order; first hit wins.
 _REASONS = (
     (re.compile(r"\bhamstring"), "inj_hamstring"),
     (re.compile(r"\bachilles"), "inj_achilles"),
@@ -66,8 +63,6 @@ def _in_lineup(p: dict, lineup_tokens: list[set[str]]) -> bool:
 
 
 def team_absentees(fpl: dict, lineup_names: list[str]) -> list[dict]:
-    """Unavailable players of the FPL team that best matches one side's lineup names.
-    [] when no team overlaps by at least 5 names and clearly beats the runner-up."""
     lineup = {k for k in (_surname(n) for n in lineup_names) if k}
     lineup_tokens = [set(_name_key(n).split()) for n in lineup_names]
     by_team: dict[int, list[dict]] = {}
@@ -92,7 +87,6 @@ def team_absentees(fpl: dict, lineup_names: list[str]) -> list[dict]:
 
 
 def fpl_season_start(today: date) -> date:
-    """1 August of the season that contains today."""
     return date(today.year if today.month >= 8 else today.year - 1, 8, 1)
 
 
@@ -127,7 +121,6 @@ def _since_date(news_added: str | None) -> date | None:
 
 
 def format_absentee(p: dict, season_start: date) -> str:
-    """'{Korean name} ({reason} · {chance} · {since} · {expected back})'."""
     parts = [_reason(p)]
     if p["status"] == "d" and isinstance(p["chance"], int) and p["chance"] < 100:
         parts.append(_t("absent_doubtful").format(pct=p["chance"]))
@@ -145,7 +138,6 @@ def format_absentee(p: dict, season_start: date) -> str:
 
 
 def absentees_section(fpl: dict | None, data: dict) -> str | None:
-    """Absentee block for the lineup card, Spurs side first; None when nothing to show."""
     if fpl is None:
         return None
     season_start = fpl_season_start(datetime.now(KST).date())

@@ -1,10 +1,3 @@
-"""Decision functions of the Claude Code hooks in scripts/hooks/.
-
-Each hook exposes check(payload) -> (exit_code, message); 2 blocks, 0 passes.
-The hooks are stdlib-only and loaded by path here because scripts/hooks is not
-a package.
-"""
-
 import importlib.util
 import sys
 from pathlib import Path

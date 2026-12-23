@@ -1,12 +1,3 @@
-"""Bring four tables, dm_failures, and two indexes under Alembic — they existed
-only in utils/database.py SCHEMA, so an Alembic-only database was missing them.
-Every statement is IF NOT EXISTS: a no-op against the live database.
-
-Revision ID: 0013
-Revises: 0012
-Create Date: 2026-09-06
-"""
-
 from alembic import op
 
 revision = "0013"
@@ -60,6 +51,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # Intentionally not dropped: these hold live subscriptions and snapshots,
-    # and they predate this migration in every deployed database.
     pass

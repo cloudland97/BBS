@@ -1,5 +1,3 @@
-"""PUBG format, snapshot, and combined fetch+format helpers."""
-
 import asyncio
 
 from utils import pubg_fetch
@@ -17,7 +15,6 @@ from utils.pubg_fetch import (
 
 
 def _pick_mode(stats: dict, base: str) -> dict:
-    """Pick the mode variant (base-fpp vs base) with more rounds played."""
     fpp_key = f"{base}-fpp"
     fpp = stats.get(fpp_key, {})
     tpp = stats.get(base, {})
@@ -31,7 +28,6 @@ def _pick_mode(stats: dict, base: str) -> dict:
 
 
 def _calc_kd(stats: dict) -> float:
-    """K/D = kills / max(1, losses). Falls back to roundsPlayed - wins."""
     kills = stats.get("kills", 0)
     losses = stats.get("losses")
     if losses is None or losses == 0:
@@ -42,7 +38,6 @@ def _calc_kd(stats: dict) -> float:
 
 
 def _fmt_ranked_mode(mode_stats: dict, label: str) -> str | None:
-    """Format a single ranked mode section. Returns None if no rounds."""
     rounds = mode_stats.get("roundsPlayed", 0)
     if rounds == 0:
         return None
@@ -68,7 +63,6 @@ def _fmt_ranked_mode(mode_stats: dict, label: str) -> str | None:
 
 
 def _fmt_normal_mode(mode_stats: dict, label: str) -> str | None:
-    """Format a single normal mode section. Returns None if no rounds."""
     rounds = mode_stats.get("roundsPlayed", 0)
     if rounds == 0:
         return None
@@ -90,7 +84,6 @@ def _fmt_normal_mode(mode_stats: dict, label: str) -> str | None:
 def format_pubg_stats(
     normal: dict, ranked: dict, nickname: str, recent_section: str | None = None
 ) -> Card:
-    """PUBG stats card: recent matches, then season totals; the summary names the recent window."""
     title = f"\U0001f3ae {nickname}"
     parts = [as_section(recent_section)] if recent_section else []
 
@@ -120,8 +113,6 @@ async def fetch_and_format_pubg(
     *,
     player: dict | None = None,
 ) -> tuple[str | None, Card | None]:
-    """Fetch player stats -> (error_type, card); 10-minute per-nickname cache; `player` skips lookup.
-    error_type: None, "not_found", "api_error", "rate_limited" or "stats_error"."""
     key = nickname.casefold()
     cached = _result_cache.get(key)
     if cached is not None:
@@ -132,13 +123,11 @@ async def fetch_and_format_pubg(
     async def _work():
         throttled_before = pubg_fetch.rate_limited_count
         result = await _fetch_and_format_uncached(nickname, api_key, player=player)
-        # A 429 mid-run can drop the ranked or stats half silently; never cache that card.
         if result[0] is None and pubg_fetch.rate_limited_count == throttled_before:
             _result_cache.set(key, result)
         return result
 
     try:
-        # The run keeps going after a timeout and fills the cache for the retry.
         return await asyncio.wait_for(_result_flight.run(key, _work), _PANEL_WAIT_S)
     except TimeoutError:
         return "rate_limited", None
@@ -188,7 +177,6 @@ def _fmt_match_group(
     season_kd: float | None,
     season_dmg: float | None,
 ) -> str | None:
-    """Format aggregate stats for a group of matches with optional season comparison."""
     n = len(matches)
     if n == 0:
         return None
@@ -206,7 +194,6 @@ def _fmt_match_group(
     if season_kd is not None and season_dmg is not None:
 
         def _arrow(cur: str, base: str) -> str:
-            # Compare as displayed, so a tie never shows a direction.
             return "" if cur == base else "\u2191" if float(cur) > float(base) else "\u2193"
 
         kd_arrow = _arrow(f"{kd:.2f}", f"{season_kd:.2f}")
@@ -236,7 +223,6 @@ def format_pubg_recent_summary(
     season_ranked: dict,
     date_range: str | None = None,
 ) -> str:
-    """Format recent-match aggregate split by ranked vs normal, with season comparison arrows."""
     games_label = _t("pubg_games")
     if not matches:
         date_info = f" ({date_range})" if date_range else ""

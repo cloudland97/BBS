@@ -1,5 +1,3 @@
-"""PUBG daily stats loop -- runs at 10:00 KST."""
-
 import asyncio
 import logging
 from datetime import datetime, timedelta
@@ -32,7 +30,6 @@ def _parse_created_at(created_at: str) -> "datetime | None":
 
 
 def _reported_cutoff(snapshot: dict, now: datetime) -> "datetime | None":
-    """Newest reported match time or None; a legacy "last_match_date" (MM/DD) means that day's end."""
     cutoff = _parse_created_at(snapshot.get("last_match_at") or "")
     if cutoff is not None:
         return cutoff
@@ -50,7 +47,6 @@ def _reported_cutoff(snapshot: dict, now: datetime) -> "datetime | None":
 
 
 def setup(ctx: "LoopContext") -> None:
-    """Store shared context needed by the loop."""
     global _ctx
     _ctx = ctx
 
@@ -62,7 +58,6 @@ def setup(ctx: "LoopContext") -> None:
 @tasks.loop(seconds=60)
 @loop_error_handler("pubg_daily_loop")
 async def pubg_daily_loop():
-    """At 10:00 KST, DM season stats plus matches newer than the last reported one."""
     if _ctx is None:
         return
     now = datetime.now(KST)
@@ -91,13 +86,10 @@ async def pubg_daily_loop():
             nickname = info.get("nickname", "?")
             uid = int(uid_str)
 
-            # Matches first: an idle subscriber then costs one rate-limited call instead of three.
             recent_matches, last_day_str, _prev_day_str = await fetch_pubg_recent_matches_last_day(
                 account_id, PUBG_API_KEY
             )
 
-            # Skip if the most recent match is older than yesterday (no activity today/yesterday),
-            # then keep only matches strictly newer than the newest one already reported.
             snapshot = info.get("season_snapshot", {})
             cutoff = _reported_cutoff(snapshot, now)
             dated = [(_parse_created_at(m.get("createdAt", "")), m) for m in recent_matches]

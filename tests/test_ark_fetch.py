@@ -1,12 +1,7 @@
-"""Tests for utils/ark_fetch.py — audit F-22."""
-
 import asyncio
 from datetime import datetime
 
 import utils.ark_fetch as af
-
-
-# ── F-22: the Yahoo history window is anchored to ET, not to the host ───────
 
 
 class TestHistoricalCloseWindow:
@@ -38,9 +33,6 @@ class TestHistoricalCloseWindow:
         expected = int(datetime(2026, 9, 4, tzinfo=ET).timestamp())
         assert f"period1={expected}" in captured["url"]
         af._tp_cache.clear()
-
-
-# ── cathiesark.com trades: external page contract + merge into arkfunds rows ─
 
 
 def _rsc_page(rows_json: str) -> str:

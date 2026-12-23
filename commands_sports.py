@@ -46,12 +46,11 @@ from utils.ics import _LAST_GOOD_MAX_AGE_S as _CLICK_F1_STANDINGS_MAX_STALE_S
 logger = logging.getLogger(__name__)
 
 _FD_SNAPSHOT_TTL_S = 600
-_fd_snapshot: dict = {}  # kickoff iso -> (monotonic built_at, bundle)
+_fd_snapshot: dict = {}
 _fd_snapshot_flight = SingleFlight()
 
 
 async def _build_fd_bundle(kickoff: "datetime | None") -> dict:
-    # Empty parts keep the previous snapshot's value so an upstream blip never blanks the panel.
     key = kickoff.isoformat() if kickoff else ""
     prev = _fd_snapshot.get(key, (0.0, {}))[1]
     bundle = {"recent": await fetch_spurs_recent_matches(5)}
@@ -70,7 +69,6 @@ async def _build_fd_bundle(kickoff: "datetime | None") -> dict:
 
 
 async def _fd_bundle(kickoff: "datetime | None") -> dict:
-    """Panel football-data parts: the stored snapshot at once, refreshed in the background after 10 min."""
     key = kickoff.isoformat() if kickoff else ""
     snap = _fd_snapshot.get(key)
     if snap is None:
@@ -82,13 +80,11 @@ async def _fd_bundle(kickoff: "datetime | None") -> dict:
     return snap[1]
 
 
-# Panel clicks accept a calendar copy this old; the sports loops keep it warm.
 _CLICK_ICS_MAX_STALE_S = 6 * 3600
 _CLICK_PL_STATS_MAX_STALE_S = 24 * 3600
 
 
 async def _fetch_bbtt_content() -> tuple[Card, "int | None", bool]:
-    """Fetch and build the bbtt card. Returns (card, spurs_pos, has_next_match)."""
     spurs_bytes = await fetch_ics_bytes_cached(SPURS_ICS_URL, max_stale_s=_CLICK_ICS_MAX_STALE_S)
     sections: list[str] = []
     spurs_events = parse_events(spurs_bytes)
@@ -153,7 +149,6 @@ async def _fetch_bbtt_content() -> tuple[Card, "int | None", bool]:
 
 
 async def _fetch_bbf1_content() -> tuple[Card | None, str | None]:
-    """Fetch F1 schedule + standings. Returns (card, None) or (None, no_schedule_msg)."""
     from utils.http_session import get_session as _get_session
 
     f1_bytes, (drivers, constructors, round_no, season) = await asyncio.gather(
@@ -182,7 +177,6 @@ async def _fetch_bbf1_content() -> tuple[Card | None, str | None]:
 
 
 def _bbtt_more_rows(user_id: int, spurs_pos: int | None) -> list[discord.ui.ActionRow]:
-    """League table / player stats buttons for the bbtt card."""
 
     async def full_standings(interaction: discord.Interaction):
         if not await owner_check(interaction, user_id):

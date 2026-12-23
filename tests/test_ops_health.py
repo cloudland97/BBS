@@ -1,11 +1,3 @@
-"""Startup self-checks: restart storms and alert windows missed while offline.
-
-Both answers were knowable from data the bot already had - run.bat's restart log
-and the day keys in notification_state - but nothing read either back, so the
-2026-09-01 crash loop ran for five days and every alert it swallowed went
-unreported.
-"""
-
 import asyncio
 import os
 import sys

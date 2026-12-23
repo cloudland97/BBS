@@ -1,5 +1,3 @@
-"""Content background loops: morning_loop, feed_loop."""
-
 import asyncio
 import logging
 import time
@@ -49,17 +47,13 @@ logger = logging.getLogger(__name__)
 
 _ctx: "LoopContext | None" = None
 
-# One catch-up attempt per process per loop: spent by the first tick that
-# reaches the catch-up decision, so a broken upstream cannot be retried every 30s.
 _morning_catchup_armed = False
 
-# {"day", "groups": {group key: uids it failed for}, "next_at": monotonic}; in memory, so a restart drops it.
 _morning_retry: dict = {}
 _MORNING_RETRY_S = 600
 
 
 def setup(ctx: "LoopContext") -> None:
-    """Store shared context needed by loops in this module."""
     global _ctx, _morning_catchup_armed
     _ctx = ctx
     _morning_catchup_armed = True
@@ -81,7 +75,6 @@ async def morning_loop():
     today = now.strftime("%Y-%m-%d")
 
     if _morning_retry:
-        # Expire only past the horizon: within_catchup_horizon is also False inside the 08:30 window.
         if _morning_retry["day"] != today or now.strftime("%H:%M") > MORNING_CATCHUP_UNTIL_HM:
             logger.error(
                 "morning briefing retries ended undelivered day=%s groups=%d",
@@ -118,7 +111,6 @@ async def morning_loop():
     try:
         await _send_today_schedule(today, schedule, {int(uid) for uid in all_subs})
     except Exception as e:
-        # Must not skip the morning retry bookkeeping below.
         logger.error("today schedule send failed: %s %s", type(e).__name__, e)
 
     if failed_groups:
@@ -141,7 +133,6 @@ async def morning_loop():
 
 
 def _morning_city_groups(all_subs: dict) -> dict[tuple, list[int]]:
-    """Group subscribers by KR + world city combination: each distinct set gets its own card."""
     city_groups: dict[tuple, list[int]] = defaultdict(list)
     for uid_str, info in all_subs.items():
         city_names = info["cities"]
@@ -151,12 +142,10 @@ def _morning_city_groups(all_subs: dict) -> dict[tuple, list[int]]:
 
 
 async def _retry_morning_groups() -> None:
-    """Re-send today's failed groups to their original uids only, minus anyone who left the group."""
     _morning_retry["next_at"] = time.monotonic() + _MORNING_RETRY_S
     day = _morning_retry["day"]
     if _morning_retry.get("released"):
         if not mark_notification_sent("morning_daily", day):
-            # The window or a catch-up pass took the key and sent to everyone.
             _morning_retry.clear()
             return
         _morning_retry["released"] = False
@@ -166,7 +155,6 @@ async def _retry_morning_groups() -> None:
     groups = _morning_city_groups(get_all_morning_subscribers())
     schedule = await today_schedule.load_schedule(datetime.now(KST))
     for group_key, failed_uids in list(pending.items()):
-        # A uid that joined the group after the pass may already have today's briefing.
         current = set(groups.get(group_key, ()))
         uids = [u for u in failed_uids if u in current]
         still = await _send_morning_group(group_key, uids, schedule) if uids else []
@@ -178,23 +166,17 @@ async def _retry_morning_groups() -> None:
     if not pending:
         _morning_retry.clear()
     elif _morning_retry.get("total") and len(pending) == attempted and not partial:
-        # Nobody has had today's briefing yet: hand the key back again (restart-safe).
         alert_window_release("morning_daily", day)
         _morning_retry["released"] = True
     else:
-        # Someone got it, so a full pass could double-send: the key stays claimed.
         _morning_retry["total"] = False
 
 
 async def _send_morning_group(
     group_key: tuple, uids: list[int], schedule: dict[int, list[str]]
 ) -> list[int]:
-    """Send one group's briefing, split by schedule section; returns the uids it failed for."""
     city_key, intl_key = group_key
-    # Per group: a sibling group's success must not announce this one as recovered.
     group_label = f"{','.join(city_key) or 'default'}|{','.join(intl_key) or '-'}"
-    # Per-group try, so one city group with a broken upstream cannot cancel
-    # the loop body and cost every remaining group that day's briefing.
     try:
         cities = list(city_key) if city_key else None
         briefing = await fetch_morning_briefing(cities, list(intl_key))
@@ -207,13 +189,11 @@ async def _send_morning_group(
         )
         return list(uids)
     _special, intl_results, city_rows, _holidays = briefing
-    # A failed source leaves its row with aq/wx None, so test values, not rows.
     if not any(r.get("aq") or r.get("wx") for r in (*intl_results, *city_rows)):
         logger.warning(
             "morning briefing: no source returned data cities=%s; group failed",
             list(city_key),
         )
-        # The retry window is short, so the operator must hear about a skipped group.
         failure_alert.record_failure(f"Morning briefing data ({group_label})", after_s=0)
         return list(uids)
     failure_alert.record_success(f"Morning briefing data ({group_label})")
@@ -231,7 +211,6 @@ async def _send_morning_group(
 async def _send_morning_part(
     group_label: str, uids: list[int], briefing: tuple, section: str
 ) -> bool:
-    """Send one briefing variant; False when it must be retried (gave_up counts as done)."""
     special, intl_results, city_rows, foreign_holidays = briefing
 
     def _build():
@@ -242,7 +221,6 @@ async def _send_morning_part(
             card.sections.append(section)
         return card
 
-    # counter_key isolates each group's and schedule variant's zero-delivery streak (H-01).
     counter_key = (
         f"{group_label}:{today_schedule.section_hash(section)}" if section else group_label
     )
@@ -257,7 +235,6 @@ async def _send_morning_part(
             label="morning",
             source="morning",
             claim=False,
-            # Partial-failure retries are _MORNING_RETRY_S apart; this allows at least three attempts.
             give_up_after_s=2 * _MORNING_RETRY_S,
         )
     except Exception as e:
@@ -272,15 +249,12 @@ async def _send_morning_part(
             group_label,
             result.delivered,
         )
-    # gave_up is deliberately excluded (M-01): it already
-    # keeps the key claimed, so it must not also fail the pass.
     return result.status != "released"
 
 
 async def _send_today_schedule(
     today: str, schedule: dict[int, list[str]], morning_uids: set[int]
 ) -> None:
-    """Standalone schedule DM for subscribers without a morning briefing, one send per distinct text."""
     parts: dict[tuple[str, ...], list[int]] = defaultdict(list)
     for uid, lines in schedule.items():
         if lines and uid not in morning_uids:
@@ -309,8 +283,6 @@ async def _send_today_schedule(
         logger.error("today schedule DM not delivered to %d subscriber(s)", len(missed))
 
 
-# channel_id → date already logged as missing, so one broken channel cannot
-# write 144 warning lines a day.
 _missing_feed_channels: dict[int, str] = {}
 _ark_panel_warmed = False
 
@@ -322,7 +294,6 @@ async def feed_loop():
     if _ctx is None:
         return
     if not _ark_panel_warmed:
-        # Once after boot, so the first panel clicks already have stored data.
         _ark_panel_warmed = True
         fire_and_forget(warm_ark_panel_data(), "ark_panel_boot_warm")
         fire_and_forget(warm_click_stores(), "click_stores_boot_warm")
@@ -337,7 +308,6 @@ async def feed_loop():
         (gid, entry["channel_id"]) for gid, entry in settings.items() if entry.get("channel_id")
     ]
     if not guilds_with_feed:
-        # No feed to post, but the market store still has to stay warm for panel clicks.
         try:
             await fetch_market_data(fresh=True)
         except Exception as e:
@@ -359,9 +329,6 @@ async def feed_loop():
                     failure_alert.record_failure(
                         source, after_s=50 * 60, detail=f"channel {feed_channel_id} not found"
                     )
-                    # Deleted channel needs an operator reset; a cold cache
-                    # recovers on the next tick because the day key is untouched.
-                    # Once a day per channel: the loop runs every 10 minutes.
                     if _missing_feed_channels.get(feed_channel_id) != today:
                         _missing_feed_channels[feed_channel_id] = today
                         logger.warning(
@@ -375,8 +342,6 @@ async def feed_loop():
                 day_key = f"{today}:{guild_id_str}"
                 if msg_id:
                     try:
-                        # Partial message: one edit call; a deleted message still raises NotFound.
-                        # V2 message: view only, Discord rejects content/embed alongside it.
                         await channel.get_partial_message(msg_id).edit(view=view)
                         failure_alert.record_success(source)
                         logger.debug(
@@ -387,9 +352,6 @@ async def feed_loop():
                         msg_id = None
 
                 if not msg_id:
-                    # Initial post: only after alert_dt and not yet sent today.
-                    # Key is per guild so one guild posting does not consume the
-                    # day key for the rest.
                     if not past_alert:
                         return
                     if not mark_notification_sent("feed_daily", day_key):
@@ -398,7 +360,6 @@ async def feed_loop():
                     try:
                         msg = await channel.send(view=view, silent=True)
                     except (discord.Forbidden, discord.NotFound, aiohttp.ClientConnectorError):
-                        # Rejected or never connected: release the claim so the next tick retries.
                         clear_notification_sent("feed_daily", day_key)
                         raise
                     except Exception as e:

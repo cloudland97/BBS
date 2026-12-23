@@ -1,6 +1,3 @@
-"""Storage layer: state functions delegate to SQLite via utils.db_storage. load_json/save_json stay
-concrete for JSON state files (matchcentre_fetch, market_kis, failure_alert) and test patching."""
-
 import json
 import logging
 import os
@@ -10,7 +7,6 @@ logger = logging.getLogger(__name__)
 
 
 def load_json(path: str, default=None):
-    """Read a JSON file; default when it is missing, default plus a WARNING when it is unreadable."""
     if default is None:
         default = {}
     try:
@@ -25,7 +21,6 @@ def load_json(path: str, default=None):
 
 
 def save_json(path: str, data):
-    """Atomically write data to a JSON file (tmp file + os.replace)."""
     dir_name = os.path.dirname(os.path.abspath(path))
     with tempfile.NamedTemporaryFile(
         mode="w", suffix=".tmp", dir=dir_name, delete=False, encoding="utf-8"

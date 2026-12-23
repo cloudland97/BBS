@@ -26,14 +26,13 @@ logger = logging.getLogger(__name__)
 # start rate per minute — the semaphore alone can still blow the 10/min budget.
 # Lazy-init: created inside the event loop on first use.
 _fd_semaphore: asyncio.Semaphore | None = None
-_FD_SEMAPHORE_LIMIT = 8  # keep 2 slots as buffer under the 10/min cap
+_FD_SEMAPHORE_LIMIT = 8
 # One under the 10/min cap so a window misaligned with the server's still fits.
 _FD_RATE_PER_MIN = 9
 _fd_rate_limiter = WindowRateLimiter(rate=_FD_RATE_PER_MIN, per=60.0)
 
 
 def _get_fd_semaphore() -> asyncio.Semaphore:
-    """Return the module-level semaphore, creating it on first call."""
     global _fd_semaphore
     if _fd_semaphore is None:
         _fd_semaphore = asyncio.Semaphore(_FD_SEMAPHORE_LIMIT)
@@ -58,7 +57,6 @@ _scorers_flight = SingleFlight()
 async def fetch_football_data(
     url: str, retries: int = 2, session: aiohttp.ClientSession | None = None
 ) -> dict:
-    """Call football-data.org API; concurrent identical calls share one request (each gets its own copy)."""
     if session is not None:
         return await _fetch_football_data_uncached(url, retries, session)
     result = await _fd_flight.run(
@@ -70,13 +68,11 @@ async def fetch_football_data(
 async def _fetch_football_data_uncached(
     url: str, retries: int, session: aiohttp.ClientSession | None
 ) -> dict:
-    """Each attempt takes the semaphore and a 9/min limiter slot; a 429 waits 60s before the next one."""
     timeout = T_NORMAL
     headers = {"X-Auth-Token": FOOTBALL_DATA_TOKEN}
     last_error: Exception = RuntimeError("Request failed")
     sem = _get_fd_semaphore()
 
-    # Never close this session: it is the shared pool (or the caller's), closed at shutdown.
     s = session or get_session()
     for attempt in range(retries + 1):
         async with sem:
@@ -118,9 +114,6 @@ async def _fetch_football_data_uncached(
                     logger.warning("API retry %d/%d (%s): %s", attempt + 1, retries, url, e)
                     await asyncio.sleep(wait)
 
-    # Every retry is spent. Short window because this is only called around match
-    # windows, so two exhausted attempts already means a real outage during the
-    # exact window the Tottenham alerts depend on.
     record_failure(
         "football-data.org",
         after_s=5 * 60,
@@ -132,7 +125,6 @@ async def _fetch_football_data_uncached(
 
 
 async def find_fd_match(kickoff_kst: datetime) -> dict | None:
-    """Return the Tottenham match from football-data.org closest to the given kickoff time."""
     kickoff_utc = kickoff_kst.astimezone(timezone.utc)
     from_date = (kickoff_utc - timedelta(days=1)).strftime("%Y-%m-%d")
     to_date = (kickoff_utc + timedelta(days=1)).strftime("%Y-%m-%d")
@@ -169,12 +161,10 @@ async def find_fd_match_cached(kickoff_kst: datetime) -> dict | None:
 
 
 async def fetch_fd_match(match_id: int) -> dict:
-    """Fetch match detail (status, score, scorers). No cache — live matches need fresh data."""
     return await fetch_football_data(f"{FOOTBALL_DATA_BASE}/matches/{match_id}")
 
 
 async def fetch_fd_h2h(match_id: int) -> dict:
-    """Fetch head-to-head record between two teams. 1-hour cache."""
     key = str(match_id)
     cached = _h2h_cache.get(key)
     if cached is not None:
@@ -189,7 +179,6 @@ async def fetch_fd_h2h(match_id: int) -> dict:
 
 
 async def fetch_spurs_recent_matches(n: int = 5) -> list[dict]:
-    """Return list of recently finished Tottenham matches (newest first). 10-minute cache."""
     cached = _recent_matches_cache.get()
     if cached is not None:
         return cached[:n]
@@ -209,7 +198,6 @@ async def fetch_spurs_recent_matches(n: int = 5) -> list[dict]:
 
 
 async def _fetch_competition_table(competition_code: str, fresh: bool = False) -> list:
-    """Return TOTAL-type standings table. 10-minute cache; fresh=True skips the cache read."""
     cached = None if fresh else _standings_cache.get(competition_code)
     if cached is not None:
         return cached
@@ -234,7 +222,6 @@ async def _fetch_competition_table(competition_code: str, fresh: bool = False) -
 
 
 async def fetch_opponent_standing(match: dict) -> dict | None:
-    """Return opponent's standings row. Returns None for cup competitions or on lookup failure."""
     competition_code = match.get("competition", {}).get("code", "")
     if competition_code not in LEAGUE_COMPETITION_CODES:
         return None
@@ -252,14 +239,10 @@ async def fetch_opponent_standing(match: dict) -> dict | None:
 
 
 async def fetch_pl_full_standings() -> list:
-    """Full PL standings table (all teams)."""
     return await _fetch_competition_table("PL")
 
 
 async def fetch_pl_scorers(limit: int = 50, *, max_stale_s: float | None = None) -> list:
-    """PL top scorers including assists. 1h cache.
-    max_stale_s: past the TTL, serve the stored list up to that old and refresh in the background.
-    """
     cached = _scorers_cache.get()
     if cached is not None:
         return cached
@@ -305,7 +288,6 @@ async def fetch_pl_assists(*, max_stale_s: float | None = None) -> list | None:
 
 
 async def _fetch_pl_assists_uncached() -> list | None:
-    # Same team labels as the goals list: ESPN "Arsenal" -> football-data "Arsenal FC" shortName.
     short = {}
     for row in await fetch_pl_full_standings():
         team = row.get("team", {})
@@ -328,10 +310,8 @@ async def _fetch_pl_assists_uncached() -> list | None:
                 }
             )
     except Exception as e:
-        # A shape change must not take the goals list down with it.
         logger.warning("assists fetch failed: %s %s", type(e).__name__, e)
         return None
-    # Unmapped names (standings down) or no rows: show them, but retry next time.
     if rows and short:
         _assists_cache.set(rows)
     return rows or None
@@ -347,9 +327,6 @@ def _american_to_decimal(ml) -> float:
 
 
 async def fetch_espn_pickcenter(kickoff: datetime) -> dict | None:
-    """Spurs PL match odds from ESPN pickcenter: {"provider", "odds": (h, d, a), "spurs_home", "opponent"}.
-    Finds the event on that UTC day's scoreboard; None when absent, empty or implausible.
-    """
     day = kickoff.astimezone(timezone.utc).strftime("%Y%m%d")
     cached = _espn_odds_cache.get(day)
     if cached is not None:
@@ -393,7 +370,6 @@ async def fetch_espn_pickcenter(kickoff: datetime) -> dict | None:
 
 
 async def _count_finished_league_matches(competition_code: str) -> int | None:
-    """Tottenham's FINISHED matches in the competition's current season; None on failure."""
     try:
         data = await fetch_football_data(
             f"{FOOTBALL_DATA_BASE}/teams/{FOOTBALL_DATA_TEAM_ID}/matches"
@@ -438,6 +414,6 @@ async def fetch_standings_mini(
                 finished,
             )
             return [], None
-    start = max(0, spurs_pos - 1 - n)  # position is 1-based
+    start = max(0, spurs_pos - 1 - n)
     end = min(len(table), spurs_pos + n)
     return table[start:end], spurs_pos

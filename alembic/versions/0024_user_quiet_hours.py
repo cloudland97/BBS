@@ -1,10 +1,3 @@
-"""Add user_quiet_hours (per-user silent-DM window).
-
-Revision ID: 0024
-Revises: 0023
-Create Date: 2026-11-10
-"""
-
 from alembic import op
 
 revision = "0024"

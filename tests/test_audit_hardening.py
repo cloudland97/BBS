@@ -1,5 +1,3 @@
-"""The pubg PK rebuild must be one transaction; scratch scripts must not open the live DB."""
-
 import sqlite3
 
 import pytest
@@ -44,9 +42,6 @@ class TestPubgPkRebuild:
         assert [(r["user_id"], r["nickname"]) for r in rows] == [(1, "nick-1")]
 
     def test_a_failed_rebuild_leaves_the_table_intact(self):
-        """The old executescript committed between steps, so a failure after
-        DROP TABLE destroyed every PUBG subscription. sqlite3.Connection does not
-        allow patching execute, so the failure is injected with a proxy."""
         from utils.database import _fix_pubg_subscribers_pk, get_connection
 
         conn = get_connection()
@@ -73,11 +68,6 @@ class TestPubgPkRebuild:
 
         rows = conn.execute("SELECT user_id FROM pubg_subscribers").fetchall()
         assert [r["user_id"] for r in rows] == [1]
-
-
-# ---------------------------------------------------------------------------
-# Live-database guard: scratch scripts must not reach data/bbs.db
-# ---------------------------------------------------------------------------
 
 
 class TestLiveDbGuard:

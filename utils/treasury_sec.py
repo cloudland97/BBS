@@ -1,5 +1,3 @@
-"""SEC EDGAR treasury — re-export layer (treasury_edgar_fetch + treasury_edgar_format)."""
-
 from utils.treasury_edgar_fetch import (
     add_treasury_subscriber,
     remove_treasury_subscriber,

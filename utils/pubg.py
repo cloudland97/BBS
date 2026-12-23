@@ -1,5 +1,3 @@
-"""PUBG — re-export layer (pubg_fetch + pubg_format)."""
-
 from utils.pubg_fetch import (
     PUBG_API_ERROR,
     PUBG_MAX_SUBS,
@@ -27,7 +25,6 @@ from utils.pubg_format import (
 
 
 async def handle_pubg_error(interaction, error_type: str) -> bool:
-    """Handle PUBG fetch errors. Returns True if an error was handled (caller should return)."""
     from utils.i18n import t as _t
 
     if error_type == "api_error":

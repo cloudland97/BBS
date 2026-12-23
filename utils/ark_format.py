@@ -9,31 +9,26 @@ from utils.market_format import _dw
 
 
 def _trade_emoji(direction: str) -> str:
-    # direction is "BUY" or "SELL": ark_fetch._normalized_trades drops every other value.
     return "🔴" if direction == "BUY" else "🔵"
 
 
 def _fmt_k(n: int) -> str:
-    """Share count with a K/M suffix - see formatters.abbrev_count."""
     return abbrev_count(n)
 
 
 def _fmt_avg(avg: float) -> str:
-    """Format avg buy price — no decimal if >= $10; "?" when the source has none."""
     if not avg:
         return "?"
     return f"${int(avg)}" if avg >= 10 else f"${avg:.2f}"
 
 
 def _fmt_px(price: float) -> str:
-    """Trade price: whole dollars from $10, cents below."""
     return f"${int(price)}" if price >= 10 else f"${price:.2f}"
 
 
 def _merged_day_trades(
     date: str, by_etf: dict, trade_prices: dict | None = None
 ) -> list[tuple[str, str, int, float | None]]:
-    """One day's trades merged across ETFs as (ticker, direction, shares, price), buys first by size."""
     trade_prices = trade_prices or {}
 
     merged: dict[tuple[str, str], dict] = {}
@@ -62,7 +57,6 @@ def _merged_day_trades(
 
 
 def _trade_cells(direction: str, shares: int, price: float | None) -> tuple[str, str, str]:
-    """(emoji, price, signed share count) display cells for one merged trade."""
     sign = "+" if direction == "BUY" else "-"
     return _trade_emoji(direction), _fmt_px(price) if price else "?", f"{sign}{_fmt_k(shares)}"
 
@@ -72,7 +66,6 @@ def _format_day_trades(
     by_etf: dict,
     trade_prices: dict | None = None,
 ) -> str | None:
-    """Format one trading day block aggregated by ticker and direction."""
     trades = _merged_day_trades(date, by_etf, trade_prices)
     if not trades:
         return None
@@ -82,12 +75,11 @@ def _format_day_trades(
         emoji, price_str, trade_str = _trade_cells(direction, traded, price)
         day_lines.append(f"{emoji} {ticker:<5}  {price_str:>5}  {trade_str:>7}")
 
-    date_short = date[5:] if len(date) >= 10 else date  # MM-DD only
+    date_short = date[5:] if len(date) >= 10 else date
     return f"**{date_short} {_t('ark_trades')}**\n```\n" + "\n".join(day_lines) + "\n```"
 
 
 def format_ark_extended_message(data: dict, page: int = 0) -> tuple[str, bool]:
-    """Paginated ARK trade history for the extended (D-2+) more-view; returns (text, has_more)."""
     _PAGE_SIZE = 1
 
     dates = data.get("dates", [])
@@ -115,7 +107,6 @@ def format_ark_extended_message(data: dict, page: int = 0) -> tuple[str, bool]:
 def format_ark_ticker_message(
     trades: list[dict], ticker: str, page: int = 0, page_size: int = 10
 ) -> tuple[str, bool]:
-    """Format paginated trade history for a specific ticker. Returns (message, has_more)."""
     start = page * page_size
     page_trades = trades[start : start + page_size]
     has_more = len(trades) > start + page_size
@@ -130,7 +121,7 @@ def format_ark_ticker_message(
     col_hdr = "   Date   ETF  Price   ±Qty"
     rows = [col_hdr]
     for t in page_trades:
-        date = t.get("date", "?")[5:]  # MM-DD
+        date = t.get("date", "?")[5:]
         etf = t.get("fund") or t.get("_etf") or "?"
         direction = t.get("direction")
         if direction not in ("BUY", "SELL"):
@@ -152,7 +143,6 @@ def _blank_ticker() -> dict:
 
 
 def _aggregate_tickers(holdings: dict, by_etf: dict, dates: list) -> dict[str, dict]:
-    """One row per ticker from per-ETF holdings and trades; traded-but-unheld tickers still get a row."""
     ticker_info: dict[str, dict] = {}
     for etf_holdings in holdings.values():
         for ticker, h in etf_holdings.items():
@@ -173,7 +163,6 @@ def _aggregate_tickers(holdings: dict, by_etf: dict, dates: list) -> dict[str, d
 
 
 def _top_rows(combined: dict, ticker_info: dict, limit: int = 40) -> list[tuple[str, dict]]:
-    """Top N tickers in rank order; one missing from ticker_info (failed fund fetch) gets an empty row."""
     ranked = sorted(combined.items(), key=lambda item: item[1]["rank"])[:limit]
     return [(ticker, ticker_info.get(ticker, _blank_ticker())) for ticker, _ in ranked]
 
@@ -182,12 +171,10 @@ _CARD_TOP_ROWS = 10
 
 
 def ark_unavailable_card(body: str) -> Card:
-    """Undated ARK card carrying one notice line (no data / source down)."""
     return Card(ACCENT_ARK, _t("ark_title").replace("**", ""), sections=[body])
 
 
 def _day_trades_section(date: str, by_etf: dict, trade_prices: dict) -> str | None:
-    """Card section for one trading day: one row per merged trade."""
     trades = _merged_day_trades(date, by_etf, trade_prices)
     if not trades:
         return None
@@ -202,7 +189,6 @@ _WEEKLY_TOP_N = 5
 
 
 def _weekly_net(by_etf: dict, dates: list, trade_prices: dict) -> dict[str, dict]:
-    """Per-ticker net shares, estimated USD (None when no price), ETF list, and priced-BUY cost basis."""
     net: dict[str, dict] = {}
     for etf in ARK_ETFS:
         for date in dates:
@@ -239,7 +225,6 @@ def _weekly_net(by_etf: dict, dates: list, trade_prices: dict) -> dict[str, dict
 
 
 def _since_buy(row: dict, latest: tuple[float, str] | None) -> str:
-    """Return the ' · since-buy %' suffix when a close after a priced buy exists, else ''."""
     if not latest or row["buy_usd"] <= 0 or not row["buy_shares"]:
         return ""
     close, close_date = latest
@@ -274,19 +259,16 @@ def _weekly_rank(item: tuple[str, dict]) -> tuple[int, float]:
 
 
 def weekly_top(net: dict[str, dict]) -> tuple[list[tuple[str, dict]], list[tuple[str, dict]]]:
-    """Top net buys and sells of a _weekly_net result, ranked by estimated USD."""
     buys = sorted((i for i in net.items() if i[1]["shares"] > 0), key=_weekly_rank)
     sells = sorted((i for i in net.items() if i[1]["shares"] < 0), key=_weekly_rank)
     return buys[:_WEEKLY_TOP_N], sells[:_WEEKLY_TOP_N]
 
 
 def weekly_top_buy_tickers(by_etf: dict, dates: list, trade_prices: dict) -> list[str]:
-    """Tickers of the weekly card's buy rows, in card order."""
     return [t for t, _ in weekly_top(_weekly_net(by_etf, dates, trade_prices))[0]]
 
 
 def weekly_card_tickers(by_etf: dict, dates: list, trade_prices: dict) -> list[str]:
-    """Tickers of every buy and sell row on the weekly card."""
     buys, sells = weekly_top(_weekly_net(by_etf, dates, trade_prices))
     return [t for t, _ in buys + sells]
 
@@ -294,7 +276,6 @@ def weekly_card_tickers(by_etf: dict, dates: list, trade_prices: dict) -> list[s
 def ark_weekly_card(
     by_etf: dict, dates: list, trade_prices: dict, latest: dict | None = None
 ) -> Card:
-    """Weekly ARK card: top net buys and sells, ranked by estimated USD; buys show % since buy."""
     buys, sells = weekly_top(_weekly_net(by_etf, dates, trade_prices))
     sections = [
         s
@@ -316,16 +297,11 @@ def ark_weekly_card(
 
 
 def ark_card(data: dict, traded_only: bool = False) -> Card:
-    """ARK card: trades per day first, then the top holdings table (first 10 rows).
-
-    traded_only lists only tickers traded on the latest date."""
     dates = data.get("dates", [])
     by_etf = data.get("by_etf", {})
     holdings = data.get("holdings", {})
     avg_costs = data.get("avg_costs", {})
-    combined = data.get(
-        "combined_holdings", {}
-    )  # {ticker: {rank, market_value, weight, weight_display}}
+    combined = data.get("combined_holdings", {})
     trade_prices = data.get("trade_prices", {})
 
     if data.get("failed"):
@@ -359,7 +335,6 @@ def ark_card(data: dict, traded_only: bool = False) -> Card:
                 price_str = f"{dir_emoji}{price_val}"
 
         rank_str = f"{rank:>2}" if rank is not None else "  "
-        # Single-space columns keep the table within 30 columns on a phone.
         avg_cell = " " * max(0, 5 - _dw(avg_str)) + avg_str
         row = f"{rank_str} {ticker:<5} {avg_cell} {held_str:>6} {price_str}"
         return row, price_str != "-"

@@ -1,10 +1,3 @@
-"""Add epic_subscribers (Epic Games Store free-game DM subscribers).
-
-Revision ID: 0022
-Revises: 0021
-Create Date: 2026-11-10
-"""
-
 from alembic import op
 
 revision = "0022"

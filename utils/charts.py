@@ -1,5 +1,3 @@
-"""Chart rendering helper for market price charts."""
-
 from __future__ import annotations
 
 from config import DISCORD_BLURPLE
@@ -26,7 +24,6 @@ def _render_line_chart(
     label_high: str = "High",
     label_cur: str = "Current",
 ) -> io.BytesIO | None:
-    """Discord-themed line chart as a PNG BytesIO, None if ys is empty; ticks are (x, label)."""
     if not ys:
         return None
 
@@ -56,7 +53,6 @@ def _render_line_chart(
         ax.set_facecolor(BG)
 
         min_val, max_val = min(ys), max(ys)
-        # Range-based headroom keeps the one-line value labels inside the axes.
         pad = 0.22 * ((max_val - min_val) or abs(max_val) * 0.01 or 1.0)
         y_lo, y_hi = min_val - pad, max_val + pad
         ax.plot(xs, ys, color=LINE, linewidth=2, zorder=3)
@@ -74,7 +70,6 @@ def _render_line_chart(
 
         def _annotate(idx: int, val: float, color: str, label: str, va: str = "bottom") -> None:
             offset = 8 if va == "bottom" else -8
-            # Near an edge, grow the label inward so it never crosses the spine or tick labels.
             pos = idx / last_i
             ha = "left" if pos < 0.15 else "right" if pos > 0.85 else "center"
             ax.annotate(
@@ -97,7 +92,6 @@ def _render_line_chart(
         ax.set_title(title, color=FG, fontsize=13, pad=8)
         ax.set_xticks([x for x, _ in ticks])
         ax.set_xticklabels([label for _, label in ticks], color=FG, fontsize=10)
-        # No 2.5 steps, so the step's magnitude alone fixes the decimals below.
         ax.yaxis.set_major_locator(mticker.MaxNLocator(6, steps=[1, 2, 5, 10]))
         ax.tick_params(colors=FG, labelsize=10)
         for spine in ax.spines.values():

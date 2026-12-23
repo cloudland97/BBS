@@ -1,6 +1,5 @@
 from utils.espn_match_stats import parse_espn_match_stats
 
-# Trimmed ESPN eng.1 summary, event 401879205 (probed 2026-12-17).
 _SUMMARY = {
     "boxscore": {
         "teams": [

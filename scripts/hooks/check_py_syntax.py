@@ -1,6 +1,3 @@
-"""PostToolUse hook (Edit|Write): compile an edited .py with the project .venv interpreter.
-An unparsable file crash-loops the bot under run.bat: exit 2; no interpreter found exits 0."""
-
 import os
 import subprocess
 import sys
@@ -13,7 +10,6 @@ PARSE = "import sys; p = sys.argv[1]; compile(open(p, encoding='utf-8').read(), 
 
 
 def _nearest_venv(path: str) -> list:
-    """Interpreter of the closest ancestor folder that has a .venv, or []."""
     for folder in Path(path).resolve().parents:
         venv = folder / ".venv"
         for exe in (venv / "Scripts" / "python.exe", venv / "bin" / "python"):
@@ -33,7 +29,6 @@ def _interpreters(path: str) -> list:
 
 
 def parse_file(path: str) -> tuple:
-    """(ok, error_text). ok=True also when no interpreter could be run."""
     for cmd in _interpreters(path):
         try:
             run = subprocess.run(
@@ -49,7 +44,6 @@ def parse_file(path: str) -> tuple:
 
 
 def check(payload: dict) -> tuple:
-    """Pure decision: (exit_code, message or None). Internal errors fail open."""
     try:
         if payload.get("tool_name") not in ("Edit", "Write"):
             return 0, None

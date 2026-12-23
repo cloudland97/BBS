@@ -1,5 +1,3 @@
-"""Booth subscriber kind: category contract and per-audience send dedupe."""
-
 import asyncio
 
 from tests.fakes import LoopCtx
@@ -39,7 +37,6 @@ def _kind_for(monkeypatch, data, item="9408592"):
 
 
 def test_category_json_maps_to_kind(monkeypatch):
-    # booth.pm/en/items/{id}.json, verified 2026-12-17: category.name under "3D Models".
     def cat(name):
         return {"category": {"id": 1, "name": name, "parent": {"name": "3D Models"}}}
 
@@ -49,7 +46,6 @@ def test_category_json_maps_to_kind(monkeypatch):
     assert _kind_for(monkeypatch, cat("3D Props")) == "world"
     assert _kind_for(monkeypatch, cat("3D Tools & Systems")) is None
 
-    # None is also the answer for an unmapped category, so check it was logged as a failure.
     from utils import failure_alert
 
     assert "Booth item category" not in failure_alert._streaks

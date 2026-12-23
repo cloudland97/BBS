@@ -1,5 +1,3 @@
-"""StockCircle / CathiesArk scraping for ARK average buy prices and portfolio weights."""
-
 import json
 import logging
 import re
@@ -21,7 +19,6 @@ _SC_DEFAULT_MAX_ITEMS = 40
 _SC_IMPERSONATE = "chrome"
 _SC_PAGE_JSON_URL = f"{_SC_URL}?page={{page}}&format=json"
 _SC_MAX_PAGES = 6
-# stockcircle ranks by its own weighting, so walk deeper than the 40 rows we display
 _SC_AVG_TARGET = 96
 _CA_COMBINED_URL = "https://cathiesark.com/ark-funds-combined/complete-holdings"
 
@@ -36,13 +33,10 @@ _WEIGHT_PERCENT_KEYS = (
     "portfolio_percent",
     "weight",
 )
-# Fields that carry a 0-1 fraction instead. None are known today; a new source
-# field belongs here rather than in a value-sniffing heuristic.
 _WEIGHT_FRACTION_KEYS: tuple[str, ...] = ()
 
 
 def _read_weight(node: dict) -> tuple[object | None, float]:
-    """Return (raw weight value, multiplier that converts it to percent)."""
     for key in _WEIGHT_PERCENT_KEYS:
         value = node.get(key)
         if value is not None:
@@ -157,7 +151,6 @@ def _empty_page() -> dict:
 async def _fetch_stockcircle_page_json(
     session: "_CurlSession", page: int, rank_offset: int
 ) -> dict:
-    """Fetch one paginated stockcircle holdings chunk (16 tickers per page)."""
     url = _SC_PAGE_JSON_URL.format(page=page)
     try:
         r = await session.get(url, timeout=30)
@@ -223,7 +216,6 @@ async def _fetch_stockcircle_page_json(
 async def _fetch_stockcircle_extra_pages(
     session: "_CurlSession", first_page_count: int, max_items: int
 ) -> dict:
-    """Walk pages 2..N until `max_items` tickers are covered or the site runs out."""
     avg: dict[str, float] = {}
     rank: dict[str, tuple] = {}
     total = first_page_count
@@ -248,7 +240,6 @@ _AMOUNT_SUFFIX = {"K": 1e3, "M": 1e6, "B": 1e9, "T": 1e12}
 
 
 def _parse_abbrev_amount(raw: str) -> float:
-    """cathiesark money string ("1.2B") as a float; 0.0 if unparseable."""
     cleaned = (raw or "").replace(",", "").replace("$", "").strip()
     if not cleaned:
         return 0.0
@@ -321,7 +312,6 @@ _ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 def _parse_cathiesark_trades(html: str) -> list[dict] | None:
-    """Parse the Next.js RSC stream into arkfunds-shaped trade rows; None when unparseable."""
     chunks = [json.loads('"' + c + '"') for c in _NEXT_F_CHUNK.findall(html)]
     stream = "".join(chunks)
     marker = '"trades":['
@@ -358,7 +348,6 @@ def _parse_cathiesark_trades(html: str) -> list[dict] | None:
 
 
 async def _fetch_cathiesark_trades(session: aiohttp.ClientSession) -> list[dict] | None:
-    """Recent combined ARK trades from cathiesark.com in arkfunds.io row shape; None on failure."""
     from utils.failure_alert import record_failure, record_success
 
     def _fail(detail: str) -> None:
@@ -396,7 +385,6 @@ def _record_ca_failure(detail: str) -> None:
 
 
 async def _scrape_stockcircle() -> dict:
-    """stockcircle.com portfolio: {"avg": {ticker: avg_cost}, "rank": {ticker: (rank, pct)}}."""
     cached = _sc_cache.get()
     if cached is not None:
         return cached
@@ -493,7 +481,6 @@ async def _scrape_stockcircle() -> dict:
 
 
 def _parse_stockcircle_html(html: str, max_items: int) -> dict:
-    """Extract up to `max_items` holdings from stockcircle HTML."""
     idx = html.find("Biggest Holdings")
     if idx != -1:
         html = html[idx:]
@@ -545,7 +532,6 @@ def _parse_stockcircle_html(html: str, max_items: int) -> dict:
 
 
 async def _scrape_stockcircle_top(max_items: int = _SC_DEFAULT_MAX_ITEMS) -> dict:
-    """Return stockcircle holdings up to `max_items`."""
     cached = _sc_cache.get()
     if cached is not None:
         cached_rank = cached.get("rank", {}) or {}

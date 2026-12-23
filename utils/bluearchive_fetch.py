@@ -1,5 +1,3 @@
-"""Nexon forum fetch and Blue Archive event subscriber CRUD."""
-
 import html
 import logging
 
@@ -11,7 +9,6 @@ from utils.http_session import get_json_with_retry
 
 logger = logging.getLogger(__name__)
 
-# Nexon official Blue Archive KR community forum event board (public, no auth).
 _FORUM_API = (
     "https://forum.nexon.com/api/v1/board/1039/threads"
     # paginationType=PAGING returns HTTP 500 since ~2026-08-21; MORE is what the
@@ -39,10 +36,8 @@ _HEADERS = {
     "Sec-Fetch-Dest": "empty",
 }
 
-# In-memory thread-list cache (resets on restart).
 _threads_cache = TTLCache(ttl=300)
 
-# Retry policy for the intermittent HTTP 500 responses (backoff seconds: 2, 4).
 _MAX_RETRIES = 3
 _RETRY_BACKOFF = 2.0
 
@@ -56,7 +51,6 @@ _RETRY_BACKOFF = 2.0
 
 
 def _normalize_thread(raw: dict) -> dict | None:
-    """Normalized event dict from a raw forum thread; None without threadId."""
     thread_id = raw.get("threadId")
     if thread_id is None:
         return None
@@ -69,15 +63,10 @@ def _normalize_thread(raw: dict) -> dict | None:
 
 
 async def fetch_bluearchive_threads() -> list[dict]:
-    """Latest Blue Archive event threads as {threadId, title, create_date, url}, newest first.
-    Best-effort: on any error, logs a warning and returns [].
-    """
     cached = _threads_cache.get()
     if cached is not None:
         return cached
 
-    # The forum API intermittently returns HTTP 500 even with correct headers; the
-    # backoff is off the hot path (30 min poll, background welcome DM).
     data = await get_json_with_retry(
         _FORUM_API,
         headers=_HEADERS,
@@ -113,7 +102,6 @@ async def fetch_bluearchive_threads() -> list[dict]:
         if normalized is not None:
             threads.append(normalized)
     if raw_threads and not threads:
-        # Rows arrived but none carry threadId: the thread schema changed.
         record_failure(
             "Nexon forum (bluearchive)",
             after_s=60 * 60,
@@ -122,7 +110,6 @@ async def fetch_bluearchive_threads() -> list[dict]:
     else:
         record_success("Nexon forum (bluearchive)")
 
-    # The forum's default order mixes in pinned/notice posts.
     threads.sort(key=lambda t: t["create_date"], reverse=True)
 
     _threads_cache.set(threads)

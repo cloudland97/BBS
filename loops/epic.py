@@ -1,5 +1,3 @@
-"""epic_free_loop: DM Epic Games Store free-game subscribers when the weekly free games switch."""
-
 import logging
 from datetime import datetime, timedelta, timezone
 
@@ -43,7 +41,6 @@ def _game_key(game: dict) -> str:
 
 
 async def _remind_ending(games: list[dict]) -> bool:
-    """One DM for weekly free games ending within 24 h, each claimed once; True when it needs a retry."""
     if _ctx is None:
         return False
     now = datetime.now(timezone.utc)
@@ -96,7 +93,6 @@ async def epic_free_loop():
 
 
 async def _check_free_games() -> bool:
-    """One poll; True when the next tick must poll again instead of waiting for the next hour."""
     fetched = await fetch_epic_free_games()
     if fetched is None:
         return True

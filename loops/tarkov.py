@@ -1,5 +1,3 @@
-"""Escape from Tarkov loops: official news (30 min) and server-status messages (5 min)."""
-
 import logging
 from datetime import datetime, timedelta, timezone
 
@@ -140,7 +138,6 @@ async def tarkov_status_loop():
         logger.info("tarkov status loop seeded %d existing messages (no alerts)", len(seeded))
         return
 
-    # Each todo is (msg, mode, solved_at); 'both' = first seen already solved.
     todo: list[tuple[dict, str, datetime | None]] = []
     for msg in messages:
         key = f"status:{msg['_id']}"

@@ -1,5 +1,3 @@
-"""Utility slash commands (bbup, bbs) and the /bbs panel command handlers."""
-
 import asyncio
 import logging
 
@@ -30,7 +28,6 @@ _TTL = 600
 async def safe_defer(
     interaction: discord.Interaction, cmd_name: str, ephemeral: bool = True, thinking: bool = False
 ) -> bool:
-    """Defer an interaction response, returning False and logging on failure."""
     try:
         await interaction.response.defer(ephemeral=ephemeral, thinking=thinking)
         return True
@@ -47,7 +44,6 @@ async def _cmd_bbup(interaction: discord.Interaction, uid: int) -> None:
     try:
         view = await asyncio.wait_for(asyncio.shield(task), 2.0)
     except TimeoutError:
-        # Slow DB: ack inside Discord's 3 s window, then post the panel when it is ready.
         await interaction.response.defer(ephemeral=True, thinking=True)
         await interaction.followup.send(view=await task, ephemeral=True)
         return
@@ -55,7 +51,6 @@ async def _cmd_bbup(interaction: discord.Interaction, uid: int) -> None:
 
 
 async def _cmd_bbpg(interaction: discord.Interaction, uid: int) -> None:
-    # Prefill the subscribed nickname: most lookups are of one's own account.
     sub = get_pubg_subscription(uid)
     await interaction.response.send_modal(PubgNicknameModal(sub["nickname"] if sub else None))
 
@@ -106,7 +101,6 @@ async def _cmd_bbark(interaction: discord.Interaction, uid: int) -> None:
 
 
 async def _cmd_bbday(interaction: discord.Interaction, uid: int) -> None:
-    # On demand at any hour, so the title names the weather, not the morning briefing.
     card = await fetch_bbday_content(uid, "card_weather_title", special_timeout=5)
     await send_card(interaction.followup, card)
 
@@ -130,7 +124,6 @@ async def _run_bbs_command(
     *,
     predeferred: bool = False,
 ) -> None:
-    """Run one /bbs panel command under the shared defer/error policy."""
     handler = _CMD_HANDLERS.get(key)
     if handler is None:
         await reply_expired(interaction)
@@ -159,12 +152,10 @@ async def _run_bbs_command(
             logger.debug("bbs button error-followup send failed: %s", e)
 
 
-# Discord's 3 s ack window minus headroom for a handler's own reply in flight.
 _UNHANDLED_WAIT = 2.5
 
 
 async def _unhandled_component_fallback(interaction: discord.Interaction) -> None:
-    # A view lost on restart or timeout leaves the click with no handler at all.
     if interaction.type != discord.InteractionType.component:
         return
     await asyncio.sleep(_UNHANDLED_WAIT)
@@ -174,10 +165,8 @@ async def _unhandled_component_fallback(interaction: discord.Interaction) -> Non
 
 
 def setup_util(bot, ensure_server_channel_or_dm, reply_error) -> None:
-    """Register utility slash commands (bbup, bbs) and the expired-panel fallback."""
     bot.add_listener(_unhandled_component_fallback, "on_interaction")
 
-    # Slash name is "bbdm"; the panel and its button keys stay "bbup" internally.
     @bot.tree.command(name="bbdm", description=_t("cmd_bbup_desc"))
     async def bbdm(interaction: discord.Interaction):
         if not await safe_defer(interaction, "bbdm"):

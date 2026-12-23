@@ -1,11 +1,3 @@
-"""Regression pins for loop bodies, driven directly with upstream calls stubbed out.
-
-- rate_alert_loop: value-only keys are not history, so the first observation is silent (2026-09-06)
-- morning_loop: an early tick keeps the boot catch-up permit (2026-09-10)
-- morning_loop: all sources down sends nothing and retries on the next tick (2026-11-08, 2026-12-18)
-- booth_loop: the burst gate counts source posts, not items (2026-11-08)
-"""
-
 import asyncio
 import os
 import sys
@@ -21,12 +13,10 @@ from tests.fakes import LoopCtx
 
 
 def _Ctx():
-    """Minimal stand-in for loops.context.LoopContext."""
     return LoopCtx(with_presence=True)
 
 
 def _frozen_datetime(moment):
-    """A datetime replacement whose now() always returns *moment*."""
 
     class _Frozen(datetime):
         @classmethod
@@ -34,11 +24,6 @@ def _frozen_datetime(moment):
             return moment
 
     return _Frozen
-
-
-# ---------------------------------------------------------------------------
-# morning_loop — one-shot boot catch-up past a missed window
-# ---------------------------------------------------------------------------
 
 
 class TestMorningLoopCatchup:
@@ -70,7 +55,6 @@ class TestMorningLoopCatchup:
         asyncio.run(self.content.morning_loop())
 
     def test_a_tick_before_the_horizon_keeps_the_permit_for_a_later_one(self):
-        """An early tick must not spend the one attempt a failed window needs."""
         self._arm(True)
         self._set_now(datetime(2026, 9, 10, 8, 0, 0, tzinfo=KST))
         self._run()
@@ -83,8 +67,6 @@ class TestMorningLoopCatchup:
 
 
 class TestMorningLoopNoData:
-    """Failed sources leave rows with aq/wx None; that must not send an all-dash card."""
-
     @pytest.fixture(autouse=True)
     def _stub(self, monkeypatch):
         import loops.content as content
@@ -116,16 +98,12 @@ class TestMorningLoopNoData:
         asyncio.run(self.content.morning_loop())
         assert self.ctx.sent == []
 
-        # Same window, one source back: the retry must survive the in-window tick
-        # (2026-12-18: the expiry check dropped it there) and send now.
         self.briefing = (None, intl, [{"name": "Seoul", "aq": None, "wx": {"tmp": 10}}], [])
         asyncio.run(self.content.morning_loop())
         assert len(self.ctx.sent) == 1
 
 
 class TestMorningLoopGroupRetry:
-    """A partly delivered pass retries only the failed group, never the delivered one."""
-
     def test_failed_group_is_retried_alone_after_next_at(self, monkeypatch):
         import loops.content as content
 
@@ -156,7 +134,6 @@ class TestMorningLoopGroupRetry:
         asyncio.run(content.morning_loop())
         assert [uids for uids, _m, _l in ctx.sent] == [[1]]
 
-        # Before next_at nothing happens, even inside the catch-up horizon.
         monkeypatch.setattr(
             content, "datetime", _frozen_datetime(datetime(2026, 12, 17, 8, 45, 0, tzinfo=KST))
         )
@@ -171,8 +148,6 @@ class TestMorningLoopGroupRetry:
 
 
 class _RateAlertFixture:
-    """Shared setup for rate_alert_loop tests (composition, not a Test base class)."""
-
     @pytest.fixture(autouse=True)
     def _stub(self, monkeypatch):
         import loops.market as market
@@ -204,11 +179,6 @@ class _RateAlertFixture:
 
 
 class TestRateAlertLegacyOnlyDatabase(_RateAlertFixture):
-    """Live regression 2026-09-06: a restart announced a months-old BOK move to
-    three subscribers. The database held only legacy value-only keys
-    (rate_bok_2.5 / 2.75 / 3.0), which the prefix check counted as history, so
-    the loop believed it was reporting a change it had watched happen."""
-
     def _legacy_keys(self):
         from utils.db_storage import mark_notification_sent
 
@@ -223,8 +193,6 @@ class TestRateAlertLegacyOnlyDatabase(_RateAlertFixture):
 
 
 class TestBoothBurst:
-    """One dcinside post carries 13-19 items (logs 2026-11-03 items=19); the burst gate counts posts."""
-
     @pytest.fixture(autouse=True)
     def _stub(self, monkeypatch):
         import loops.booth as booth
@@ -263,8 +231,6 @@ class TestBoothBurst:
 
 
 class TestKospiCloseCatchup:
-    """2026-11-24: Discord was down at 15:35, three zero-delivery sends burned the window."""
-
     @pytest.fixture(autouse=True)
     def _stub(self, monkeypatch):
         import loops.market as market
@@ -330,7 +296,6 @@ class TestKospiCloseCatchup:
         assert len(self.ctx.sent) == 1
 
     def test_zero_delivery_give_up_leaves_the_close_to_catchup(self):
-        """The socket can drop after the check: three 0-user sends must not keep the key."""
         sent_ok = []
 
         async def _zero(uids, msg, label, source=None):

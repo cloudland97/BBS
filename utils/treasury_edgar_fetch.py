@@ -1,5 +1,3 @@
-"""SEC EDGAR fetch/parse and treasury subscriber CRUD."""
-
 import copy
 import logging
 import os
@@ -33,7 +31,6 @@ _UA = (
 # that is plenty for a 30-minute poll.
 _SEC_LIMIT = AsyncRateLimiter(rate=5, per=1.0)
 
-# Filing document bodies can run large, so they get more time than T_NORMAL.
 _DOC_TIMEOUT = aiohttp.ClientTimeout(total=20)
 
 # Filings older than this are not candidates for a "new purchase" alert. It must
@@ -48,11 +45,9 @@ _EDGAR_LABELS = {"submissions": "submissions", "index": "index", "doc": "documen
 
 
 def _edgar_source(what: str) -> str:
-    # Per-endpoint label so one endpoint's success cannot reset another's failure streak.
     return f"SEC EDGAR ({_EDGAR_LABELS.get(what, what)})"
 
 
-# fetch_recent_filings diffs it: a skipped 8-K must not cache an older one as newest.
 _sec_failure_count = 0
 _last_check_ok = False
 
@@ -62,7 +57,6 @@ def _rec_edgar_failure(what: str, detail: str) -> None:
 
     global _sec_failure_count
     _sec_failure_count += 1
-    # 60 min = three 30-minute polls.
     record_failure(_edgar_source(what), after_s=60 * 60, detail=detail[:120])
 
 
@@ -108,7 +102,6 @@ async def _sec_get(
     text: bool = False,
     schema_ok=None,
 ):
-    """Paced SEC GET -> JSON (or utf-8 text); None after recording a failure; schema_ok must pass."""
     try:
         await _SEC_LIMIT.acquire()
         async with session.get(url, headers={"User-Agent": _UA}, timeout=timeout) as r:
@@ -161,7 +154,6 @@ async def _fetch_submissions(session: aiohttp.ClientSession, cik: str, cache: TT
 async def _fetch_filing_index(
     session: aiohttp.ClientSession, cik_num: str, acc_nodash: str
 ) -> list[dict] | None:
-    """Fetch filing index JSON to enumerate all document filenames; None when the fetch failed."""
     # "{acc}-index.json" returns 404 for every filing checked 2026-11-02; "index.json" works.
     url = f"{_ARCHIVE}/{cik_num}/{acc_nodash}/index.json"
     data = await _sec_get(session, url, timeout=T_FAST, what="index")
@@ -187,7 +179,6 @@ async def _fetch_text(
 
 
 def _strategy_doc_has_btc_update(text: str) -> bool:
-    """Return True when the filing body appears to contain a BTC holdings update section."""
     if not text:
         return False
     return bool(
@@ -200,7 +191,6 @@ def _strategy_doc_has_btc_update(text: str) -> bool:
 
 
 def _filing_is_recent(date_str: str, cutoff: date) -> bool:
-    """True when an EDGAR filingDate (YYYY-MM-DD) is on or after cutoff; an unparseable date fails open (treated as recent)."""
     try:
         return date.fromisoformat(str(date_str)[:10]) >= cutoff
     except ValueError:
@@ -208,7 +198,6 @@ def _filing_is_recent(date_str: str, cutoff: date) -> bool:
 
 
 def _strategy_find_ex99_file(index_items: list[dict]) -> str | None:
-    """Pick the first EX-99.1-style HTML exhibit for Strategy filings."""
     for item in index_items:
         name = (item.get("name") or "").lower()
         if "ex99" in name and name.endswith((".htm", ".html")):
@@ -231,7 +220,6 @@ def _table_num(tok: str) -> float | None:
 
 
 def _avg_ok(qty: float | None, agg: float | None, avg: float | None) -> bool:
-    """avg is a plausible BTC price within max(2%, agg's 0.05-unit rounding / qty) of agg / qty."""
     if avg is None:
         return True
     avg = abs(avg)
@@ -247,14 +235,13 @@ def _avg_ok(qty: float | None, agg: float | None, avg: float | None) -> bool:
 
 
 def _parse_strategy_table(section: str) -> dict | None:
-    """Parse the weekly BTC table: per period, flow (qty, total, avg) then holdings (qty, total, avg)."""
     # Header wording varies by week (8-Ks 2026-03..10, checked 2026-11-02): "BTC Acquired", "BTC
     # Purchased", "BTC Sold", "BTC Purchased / (Sold)"; flow and holdings in one row or split by "As of".
     clean = re.sub(r"\(\d\)|\*", " ", section)
     periods = []
     for chunk in re.split(r"During\s+Period", clean, flags=re.IGNORECASE)[1:]:
         if not re.search(r"\bBTC\b", chunk):
-            continue  # share-repurchase and other non-bitcoin tables reuse "During Period"
+            continue
         vals: list[str] = []
         for hdr in _AVG_PRICE_HDR.finditer(chunk):
             run = _VALUE_RUN.match(chunk, hdr.end())
@@ -297,7 +284,6 @@ def _parse_strategy_table(section: str) -> dict | None:
 
 
 def _parse_strategy_btc(text: str) -> dict | None:
-    """Extract BTC purchase info from Strategy 8-K filing text (best-effort)."""
     result: dict = {}
     btc_section_match = re.search(
         r"BTC\s+Updates?(.*?)(?:Q\d+\s+\d{4}\s+Financial\s+Update|Item\s+7\.01|Repurchase\s+Program|SIGNATURE|\*\s+\*\s+\*)",
@@ -358,7 +344,6 @@ async def _iter_company_filings(
     dedup: bool = False,
     max_age_days: int | None = None,
 ) -> list[dict]:
-    """Fetch and parse relevant 8-K filings for one company."""
     # dedup marks a filing only after a successful parse, so a transient fetch error never suppresses
     # an alert; max_age_days stops a pruned dedup key from resurrecting an old 8-K.
     total_prefix = f"{company_key}_total_"
@@ -405,14 +390,12 @@ async def _iter_company_filings(
     rows = list(zip(forms, accs, dates, items_col, primary_docs))
     chain_broken = False
     if dedup:
-        rows.reverse()  # oldest first, so the holdings chain check sees filings in order
-        # Seed from a filing older than the listed window; listed ones update it in order below.
+        rows.reverse()
         last_key = latest_notification_key("treasury", total_prefix)
         listed = {acc.replace("-", "") for acc in accs}
         if last_key and last_key[len(total_prefix) :].split("_")[0] not in listed:
             last_total = int(last_key.rsplit("_", 1)[1])
     for form, acc, date_str, items_str, primary_doc in rows:
-        # Chain baseline = newest parsed total of a filing older than this one.
         base_total = last_total
         last_total = totals.get(acc.replace("-", ""), last_total)
         if limit is not None and len(company_results) >= limit:
@@ -429,7 +412,7 @@ async def _iter_company_filings(
         dedup_key = f"{company_key}_{acc_nodash}"
         unparsed_key = f"{dedup_key}_unparsed"
         if dedup and (dedup_key in sent_keys or unparsed_key in sent_keys):
-            continue  # already alerted, or already known to carry no BTC update
+            continue
 
         purchase: dict = {
             "company_key": company_key,
@@ -487,7 +470,6 @@ async def _iter_company_filings(
                 and not parsed.get("total_held")
                 and not re.search(r"did\s+not\s+purchase\s+or\s+sell", text, re.IGNORECASE)
             ):
-                # Upstream table wording changed once (2026-08) and alerts went silent for months.
                 from utils.failure_alert import record_failure
 
                 record_failure("Strategy 8-K parse", after_s=0, detail=f"{acc} {date_str}")
@@ -516,7 +498,7 @@ async def _iter_company_filings(
                 after_s=60 * 60,
                 detail=f"{acc} {type(fetch_err).__name__}",
             )
-            continue  # do not mark/append on fetch failure — retry on next run
+            continue
 
         from utils.failure_alert import record_success
 
@@ -535,7 +517,6 @@ async def _iter_company_filings(
         if dedup and base_total is not None:
             from utils.failure_alert import record_failure, record_success
 
-            # An amendment may restate the already-alerted filing, leaving the total unchanged.
             expected = [base_total + acquired] + ([base_total] if form == "8-K/A" else [])
             if all(abs(total_held - e) > 2 for e in expected):
                 mismatch_prefix = f"{dedup_key}_mismatch_"
@@ -543,7 +524,6 @@ async def _iter_company_filings(
                 if first_key is None:
                     mark_notification_sent("treasury", f"{mismatch_prefix}{int(time.time())}")
                 elif time.time() - int(first_key.rsplit("_", 1)[1]) >= _CHAIN_GIVE_UP_SECONDS:
-                    # Its total is already the baseline above; stop re-checking it so the chain recovers.
                     logger.warning("strategy BTC chain mismatch %s held 24h; not sent", acc)
                     mark_notification_sent("treasury", dedup_key)
                     continue
@@ -560,7 +540,7 @@ async def _iter_company_filings(
                     after_s=0,
                     detail=f"{acc} prev {base_total} + {acquired} != {total_held}",
                 )
-                continue  # unsent: re-checked every poll until fixed or the 24h give-up
+                continue
             if not chain_broken:
                 record_success("Strategy 8-K chain")
 
@@ -577,22 +557,18 @@ async def _iter_company_filings(
 
 
 _FILINGS_STORE_N = 12
-# treasury_loop refetches every 6 h (or on a new 8-K); reads tolerate one missed refresh.
 _FILINGS_STORE_REFRESH_S = 6 * 3600
 _FILINGS_STORE_MAX_AGE_S = _FILINGS_STORE_REFRESH_S + 3600
-# (monotonic stored-at, newest-first filings); only the loop's warm replaces it.
 _filings_store: tuple[float, dict[str, list[dict]]] | None = None
 
 
 def filings_store_due() -> bool:
-    """True when the stored filings list is missing or due for its periodic refetch."""
     return (
         _filings_store is None or time.monotonic() - _filings_store[0] >= _FILINGS_STORE_REFRESH_S
     )
 
 
 def _stored_filings(n: int) -> dict[str, list[dict]] | None:
-    """The stored filings sliced to n when fresh enough and long enough for every company."""
     if _filings_store is None:
         return None
     stored_at, stored = _filings_store
@@ -604,7 +580,6 @@ def _stored_filings(n: int) -> dict[str, list[dict]] | None:
 
 
 async def _fetch_recent_uncached(n: int) -> tuple[dict[str, list[dict]], bool]:
-    """Network fetch of the n newest filings per company; the bool says every company fetched cleanly."""
     session = _get_session()
     results: dict[str, list[dict]] = {}
     failures_before = _sec_failure_count
@@ -625,13 +600,11 @@ async def _fetch_recent_uncached(n: int) -> tuple[dict[str, list[dict]], bool]:
 
 
 def invalidate_filings_store() -> None:
-    """Drop the stored list so reads use the network path and the next loop tick refills it."""
     global _filings_store
     _filings_store = None
 
 
 async def warm_filings_store() -> bool:
-    """Refill the stored filings list from EDGAR; True when replaced. Keeps the old list on failure; never raises."""
     global _filings_store
     try:
         results, ok = await _fetch_recent_uncached(_FILINGS_STORE_N)
@@ -644,8 +617,6 @@ async def warm_filings_store() -> bool:
 
 
 async def fetch_recent_filings(n: int = 10) -> dict[str, list[dict]]:
-    """Fetch the N most recent relevant 8-K filings per company without marking as sent.
-    Returns {company_key: [purchase_dict, ...]} sorted newest-first; served from the stored list when fresh."""
     stored = _stored_filings(n)
     if stored is not None:
         return stored
@@ -664,8 +635,6 @@ async def fetch_recent_filings(n: int = 10) -> dict[str, list[dict]]:
 
 
 async def get_last_filing_date(company_key: str) -> str | None:
-    """Return the most recent relevant 8-K filing date for the given company.
-    Uses cached submissions only — no extra HTTP requests after first call within TTL."""
     if company_key not in COMPANIES:
         return None
     cfg = COMPANIES[company_key]
@@ -687,8 +656,6 @@ async def get_last_filing_date(company_key: str) -> str | None:
 
 
 async def check_new_purchases() -> list[dict]:
-    """Poll EDGAR for new BTC purchase 8-Ks not yet sent; returns purchase_card() dicts with
-    company_key, name, symbol, flag, coin, date, accession, cik_num, primary_doc, parsed (dict|None)."""
     global _last_check_ok
     session = _get_session()
     results: list[dict] = []
@@ -715,5 +682,4 @@ async def check_new_purchases() -> list[dict]:
 
 
 def last_check_ok() -> bool:
-    """False when the last check_new_purchases missed an EDGAR response, so a filing may be unseen."""
     return _last_check_ok

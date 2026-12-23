@@ -1,11 +1,3 @@
-"""Import smoke test: every first-party module must import cleanly.
-
-The rest of the suite never imports the command modules or bot.py, so a
-syntax error or broken import there sails through 470+ green tests (this
-happened during the 2026-08-21 refactor). Importing everything is the
-cheapest possible net.
-"""
-
 import importlib
 import os
 import pathlib
@@ -15,8 +7,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
-# bot.py wires discord handlers at import time and config.py demands env vars,
-# so stub the minimum before importing anything.
 os.environ.setdefault("DISCORD_TOKEN", "test")
 os.environ.setdefault("SPURS_ICS_URL", "http://test")
 os.environ.setdefault("F1_ICS_URL", "http://test")

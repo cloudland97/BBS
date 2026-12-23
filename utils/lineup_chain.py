@@ -1,6 +1,3 @@
-"""Lineup source chain for the loops and /bbs: Pulselive (the club's feed) leads, YinzCam behind.
-Rationale and the retirement question: docs/DECISIONS.md."""
-
 import logging
 from datetime import datetime
 
@@ -20,7 +17,6 @@ def is_full_xi(data: dict) -> bool:
 
 
 async def fetch_lineup_any(kickoff: datetime) -> dict | None:
-    """Confirmed XI from Pulselive, else YinzCam. None when neither has it yet."""
     return await _lineup_flight.run(kickoff.isoformat(), lambda: _fetch_lineup_any(kickoff))
 
 

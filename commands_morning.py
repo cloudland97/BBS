@@ -1,5 +1,3 @@
-"""Morning briefing city-selection UI views for the bbup subscription panel."""
-
 import asyncio
 import logging
 
@@ -20,7 +18,6 @@ logger = logging.getLogger(__name__)
 
 
 async def _refresh_parent_panel(parent_view, parent_interaction) -> None:
-    """Rebuild the passed bbup panel, else it keeps the morning row state it was drawn with."""
     if parent_view is None or parent_interaction is None:
         return
     try:
@@ -38,7 +35,6 @@ async def _apply_city_selection(
     parent_view=None,
     parent_interaction=None,
 ) -> None:
-    """Apply morning city add/remove and send confirmation response."""
 
     def _apply() -> None:
         for city in selected - current:
@@ -84,8 +80,6 @@ async def _apply_city_selection(
 
 
 class _MorningCitySelectView(BotView):
-    """Full city list select — user picks all cities they want at once."""
-
     def __init__(
         self,
         options: list,
@@ -131,12 +125,10 @@ class _MorningCitySelectView(BotView):
             return
         picked = set(interaction.data.get("values", []))
         keys = [c["key"] for c in INTL_CITIES if c["key"] in picked]
-        # No briefing row before the first Korean city: keep the pick and save it with that city.
         saved = await asyncio.to_thread(set_morning_intl, self._user_id, keys)
         self._pending_intl = None if saved else keys
         names = "·".join(c["label_ko"].split(" ", 1)[1] for c in INTL_CITIES if c["key"] in picked)
         cur = _t("morning_intl_cur").format(cities=names) if names else _t("morning_intl_none")
-        # Stay open: the select stays visible, so a second pick must still work.
         await interaction.response.send_message(f"{_t('morning_intl_done')}\n{cur}", ephemeral=True)
 
     async def _on_select(self, interaction: discord.Interaction):
@@ -151,7 +143,6 @@ class _MorningCitySelectView(BotView):
             parent_view=self._parent_view,
             parent_interaction=self._parent_interaction,
         )
-        # Stay open until the timeout: the select stays visible, so a second pick must still work.
         self._current = selected
         if self._pending_intl is not None and await asyncio.to_thread(
             set_morning_intl, self._user_id, self._pending_intl

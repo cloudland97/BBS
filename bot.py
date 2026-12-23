@@ -50,7 +50,6 @@ from pathlib import Path
 
 
 def setup_logging() -> None:
-    """Configure file + optional Telegram log handlers."""
     log_dir = Path(__file__).parent / "logs"
     log_dir.mkdir(exist_ok=True)
     log_fmt = logging.Formatter(
@@ -69,7 +68,6 @@ def setup_logging() -> None:
     info_handler = logging.handlers.TimedRotatingFileHandler(
         log_dir / "bot.log",
         when="midnight",
-        # Matches error.log's retention window.
         backupCount=30,
         encoding="utf-8",
     )
@@ -93,14 +91,11 @@ def setup_logging() -> None:
     except Exception as e:
         print(f"[warn] tg_notify handler not loaded: {e}")
 
-    # Mask API keys before anything is written or forwarded: data.go.kr and ECOS
-    # carry their key in the URL, and aiohttp errors stringify the full URL.
     try:
         from utils.log_redact import install as _install_redactor
 
         _install_redactor(*logging.getLogger().handlers)
     except Exception as e:
-        # An unredacted Telegram forward would leak URL-embedded API keys.
         if tg_handler is not None:
             logging.getLogger().removeHandler(tg_handler)
         print(f"[warn] log redaction not installed; Telegram log forwarding disabled: {e}")
@@ -109,11 +104,7 @@ def setup_logging() -> None:
 logger = logging.getLogger(__name__)
 
 intents = discord.Intents.default()
-# Privileged intent, broader than on_message currently needs (it only keeps
-# DMs). Left enabled deliberately pending a public-invite review.
 intents.message_content = True
-# Privileged; must also be on in the developer portal or login fails. Lets
-# guardian._dm_member_whitelisted resolve guild members from cache.
 intents.members = True
 
 
@@ -145,7 +136,6 @@ _last_presence: str | None = None
 
 
 def _presence_when(dt) -> str:
-    """'11/22' plus the hour-only key on the hour, else '11/20 9:30'; clients cut long statuses."""
     from utils.i18n import t as _t
 
     clock = _t("presence_hour").format(h=dt.hour) if dt.minute == 0 else f"{dt.hour}:{dt:%M}"
@@ -153,14 +143,12 @@ def _presence_when(dt) -> str:
 
 
 def _presence_team(name: str) -> str:
-    """Drop club suffixes the status line has no room for: 'Ipswich Town' -> 'Ipswich'."""
-    if name.startswith("Man "):  # 'Man City' / 'Man Utd' from extract_opponent stay whole
+    if name.startswith("Man "):
         return name
     return re.sub(r"^AFC\s+|\s+(?:Town|City|United|FC|Hotspur|Albion)$", "", name).strip() or name
 
 
 async def _presence_weather() -> str | None:
-    """Seoul current-sky emoji from the hourly-cached KMA forecast; None when unavailable."""
     from datetime import datetime
 
     from config import KST
@@ -180,7 +168,6 @@ async def _presence_weather() -> str | None:
 
 
 async def update_presence():
-    """Update bot presence with Seoul weather + next F1 + next Spurs fixture."""
     try:
         parts = []
         try:
@@ -238,7 +225,6 @@ async def _send_dms(uids: list[int], msg: str | Card, label: str, source: str | 
 
 
 def _setup_loop(loop, name: str):
-    """Register before_loop(wait_until_ready); error recovery is owned by @loop_error_handler (utils/decorators.py)."""
 
     @loop.before_loop
     async def _before():
@@ -246,7 +232,6 @@ def _setup_loop(loop, name: str):
 
 
 async def _run_step(name: str, factory, *, level: int = logging.WARNING) -> None:
-    """Run one startup step; on failure, log at `level` and move to the next step."""
     try:
         result = factory()
         if inspect.isawaitable(result):
@@ -260,8 +245,6 @@ def _step_wal_checkpoint():
 
 
 async def _step_restart_storm():
-    # Runs first: the redactor and Telegram handler are already installed,
-    # so the alert can go out even if a later step crashes.
     from utils.ops_health import check_restart_storm
 
     await check_restart_storm(Path(__file__).parent / "logs" / "startup_error.txt")
@@ -297,7 +280,6 @@ def _step_dedup_cleanup():
 
     cleanup_daily_notification_state(days=7)
     cleanup_ark_notification_state(days=7)
-    # wal_checkpoint_loop repeats these hourly; the boot call covers a long-down bot.
     cleanup_event_notification_state(days=180)
     cleanup_loop_health_daily(days=90)
     logger.info("daily notification state cleaned up")
@@ -319,7 +301,6 @@ async def _step_fanout_report():
 
 
 def _step_persistent_view():
-    # Must happen before command sync below.
     bot.add_view(FeedView())
     bot.add_dynamic_items(BBSButton)
     logger.info("FeedView and BBSButton persistent items registered")
@@ -358,7 +339,6 @@ _PRE_LOOP_STARTUP_STEPS = [
 
 
 async def _startup():
-    """Pre-loop steps (each fails alone), loop wiring (a failure aborts), then post-loop steps."""
     for name, factory, level in _PRE_LOOP_STARTUP_STEPS:
         await _run_step(name, factory, level=level)
 
@@ -406,8 +386,6 @@ async def _startup():
         await _run_step(name, factory, level=level)
 
 
-# Holds the spawned catch-up task so it is not garbage-collected mid-run —
-# asyncio only holds a weak reference to a bare fire-and-forget task.
 _daily_catchup_task: asyncio.Task | None = None
 
 
@@ -420,7 +398,6 @@ def _on_daily_catchup_done(task: asyncio.Task) -> None:
 
 
 async def _run_daily_catchup(ids: list[str]) -> None:
-    """Await each missed loop's coro in sequence — never gather, they share one DM fan-out."""
     entries = {entry.definition.id: entry for entry in get_all_loops()}
     for loop_id in ids:
         entry = entries.get(loop_id)
@@ -431,7 +408,6 @@ async def _run_daily_catchup(ids: list[str]) -> None:
 
 
 def _check_daily_schedule_drift() -> None:
-    # Fail-open: a broken self-check must not block boot or the catch-up decision.
     try:
         from utils.failure_alert import record_failure, record_success
 
@@ -447,7 +423,6 @@ def _check_daily_schedule_drift() -> None:
 
 
 async def _step_daily_catchup():
-    # Re-runs any daily loop (ark_loop) that missed its fixed KST time while the bot was down.
     global _daily_catchup_task
     from datetime import datetime
 
@@ -465,14 +440,12 @@ async def _step_daily_catchup():
 
 
 async def _step_missed_windows():
-    # Runs after the loops are wired; reports windows whose loop cannot serve them late.
     from utils.ops_health import check_missed_windows
 
     await check_missed_windows()
 
 
 async def _step_http_rest_warmup():
-    # Prevents cold reconnect on first slash command.
     await bot.application_info()
     logger.info("Discord HTTP connection warmed up")
 
@@ -488,18 +461,13 @@ from collections import deque
 
 _processed_dm_ids: deque = deque(maxlen=500)
 
-# Sliding window rate-limiting the DM archive insert, bounding growth between
-# startup retention passes.
 _DM_LOG_WINDOW_SEC = 60
 _DM_LOG_MAX_PER_WINDOW = 10
-# Past this many tracked users, entries whose newest timestamp has aged out of
-# the window are dropped — an absent user starts from an empty window anyway.
 _DM_LOG_MAX_USERS = 1000
 _dm_log_times: dict[int, deque] = defaultdict(lambda: deque(maxlen=_DM_LOG_MAX_PER_WINDOW))
 
 
 def _prune_dm_log_times(now: float) -> None:
-    """Drop fully expired windows first, then oldest; active users are evicted only above _DM_LOG_MAX_USERS."""
     stale = [
         uid
         for uid, stamps in _dm_log_times.items()
@@ -518,7 +486,6 @@ def _prune_dm_log_times(now: float) -> None:
 
 
 def _dm_log_allowed(uid: int) -> bool:
-    """Return True when this user may log another DM inside the current window."""
     import time as _time_mod
 
     now = _time_mod.monotonic()
@@ -535,7 +502,6 @@ def _dm_log_allowed(uid: int) -> bool:
 
 @bot.event
 async def on_message(message):
-    """Store DMs, forward them to the operator's Telegram, and answer with a short help once a day."""
     if message.author.bot:
         return
     if message.guild is not None:
@@ -561,7 +527,6 @@ async def on_message(message):
             )
     except Exception as e:
         logger.warning("DM log failed: %s %s", type(e).__name__, e)
-    # notify_user_dm adds its own tighter caps (overall and per user) on top of the log limit.
     from utils.tasks import fire_and_forget
     from utils.tg_notify import notify_user_dm
 
@@ -610,18 +575,12 @@ async def on_ready():
         await _startup()
     except Exception as e:
         logger.critical("startup failed (bot needs restart): %s %s", type(e).__name__, e)
-        # Closing ends bot.run(), so run.bat restarts the process instead of leaving it up with no loops.
-        await asyncio.sleep(2)  # let the fire-and-forget Telegram forward of the cause finish first
+        await asyncio.sleep(2)
         await bot.close()
 
 
 def main() -> None:
-    """Configure logging, take the single-instance lock, and run the bot.
-    Kept out of module scope so importing this module does not open logs, lock or log in.
-    """
     setup_logging()
-    # Runs after setup_logging() so any i18n-miss warning during command
-    # registration is captured by the file handlers, not bare stdout.
     bot_commands.setup(bot)
     _single_instance.acquire_or_exit()
     # log_handler=None: the root handlers already receive discord.* records;

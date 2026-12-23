@@ -1,6 +1,3 @@
-"""Keyed snapshot persistence for loops that need a restart-surviving baseline.
-Users: sports_f1 only (`f1_alerted` points baseline, `f1_result_sent` for revisions)."""
-
 import json
 import logging
 
@@ -10,7 +7,6 @@ logger = logging.getLogger(__name__)
 
 
 def save_snapshot(type_: str, snapshot_date: str, data: dict) -> None:
-    """Upsert a daily snapshot. type+date is unique — re-runs overwrite safely."""
     try:
         with get_db() as conn:
             conn.execute(
@@ -24,7 +20,6 @@ def save_snapshot(type_: str, snapshot_date: str, data: dict) -> None:
 
 
 def get_snapshots(type_: str, days: int) -> list[dict]:
-    """Return up to `days` most-recent snapshots for `type_`, newest first."""
     with get_db() as conn:
         rows = conn.execute(
             "SELECT snapshot_date, data_json FROM context_snapshots"

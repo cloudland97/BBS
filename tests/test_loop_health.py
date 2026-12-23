@@ -1,8 +1,3 @@
-"""Missed daily-loop detection behind the boot catch-up.
-
-On 2026-09-09 the bot was down 21:52-22:22 and the 22:00 daily loop never ran (3c1144c).
-"""
-
 import os
 import sys
 from datetime import datetime, timezone

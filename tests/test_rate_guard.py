@@ -1,9 +1,3 @@
-"""Tests for the shared per-user rate limiter.
-
-Button, select and modal interactions reach it through ui_helpers._interaction_gate,
-slash commands through the command tree; both must count against one window.
-"""
-
 import asyncio
 
 import pytest
@@ -17,7 +11,6 @@ from utils import rate_guard
 def _clean_state(monkeypatch):
     rate_guard._user_cmd_times.clear()
     rate_guard._temp_banned.clear()
-    # Keep the test off the real DB and off Telegram.
     monkeypatch.setattr(rate_guard, "fire_and_forget", lambda coro, label: coro.close())
     yield
     rate_guard._user_cmd_times.clear()

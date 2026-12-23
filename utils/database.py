@@ -1,5 +1,3 @@
-"""SQLite database layer for BBS Bot (single bbs.db file)."""
-
 import os
 import sqlite3
 import logging
@@ -36,11 +34,8 @@ def _guard_live_db(path: Path) -> None:
     )
 
 
-# Throttle record_loop_run to once per 5 minutes per loop.
-# In-memory only — resets on restart. Safe because loop IDs are a fixed set (~10 loops).
 _loop_run_last_recorded: dict[str, datetime] = {}
 _LOOP_RUN_THROTTLE_SEC = 300
-# Milliseconds a writer waits for the write lock before giving up.
 _BUSY_TIMEOUT_MS = 5000
 logger = logging.getLogger(__name__)
 
@@ -251,11 +246,9 @@ CREATE TABLE IF NOT EXISTS user_quiet_hours (
 
 
 def wal_checkpoint() -> None:
-    """Run WAL checkpoint (TRUNCATE) to reclaim disk space."""
     try:
         conn = get_connection()
         # The pragma returns (busy, log_pages, checkpointed) and raises nothing
-        # when a reader blocks it: busy=1 means the WAL was left as it was.
         row = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
         if row and row[0]:
             logger.warning("WAL checkpoint busy, WAL not truncated: %s", tuple(row))
@@ -266,11 +259,9 @@ def wal_checkpoint() -> None:
 
 
 def backup_db(dst: Path) -> None:
-    """Copy the database to *dst* with SQLite's online backup API (WAL-consistent).
-    Written to a temp file and renamed, so a failed copy never leaves a partial *dst*."""
     _guard_live_db(DB_PATH)
     tmp = dst.with_suffix(".tmp")
-    tmp.unlink(missing_ok=True)  # a copy killed mid-write must not poison the next one
+    tmp.unlink(missing_ok=True)
     src = sqlite3.connect(str(DB_PATH))
     try:
         out = sqlite3.connect(str(tmp))
@@ -286,15 +277,12 @@ def backup_db(dst: Path) -> None:
 
 
 def get_connection() -> sqlite3.Connection:
-    """Thread-local database connection, reused across calls; PRAGMAs are set once per thread."""
     conn = getattr(_local, "conn", None)
     if conn is not None:
         return conn
     _guard_live_db(DB_PATH)
     conn = sqlite3.connect(str(DB_PATH))
     conn.execute("PRAGMA journal_mode=WAL")
-    # Explicit busy_timeout: without it, a writer fails instantly with "database
-    # is locked" instead of waiting out a WAL checkpoint or a long read.
     conn.execute(f"PRAGMA busy_timeout={_BUSY_TIMEOUT_MS}")
     conn.execute("PRAGMA foreign_keys=ON")
     conn.row_factory = sqlite3.Row
@@ -304,7 +292,6 @@ def get_connection() -> sqlite3.Connection:
 
 @contextmanager
 def get_db():
-    """Context manager for database operations."""
     conn = get_connection()
     try:
         yield conn
@@ -315,7 +302,6 @@ def get_db():
 
 
 def close_db():
-    """Close the thread-local connection (call on shutdown)."""
     conn = getattr(_local, "conn", None)
     if conn is not None:
         try:
@@ -326,7 +312,6 @@ def close_db():
 
 
 def _fix_pubg_subscribers_pk(conn: sqlite3.Connection) -> None:
-    """Idempotent safety net: rebuild pubg_subscribers with PK (user_id, account_id) if 0003 missed."""
     row = conn.execute(
         "SELECT sql FROM sqlite_master WHERE type='table' AND name='pubg_subscribers'"
     ).fetchone()
@@ -365,7 +350,6 @@ def _fix_pubg_subscribers_pk(conn: sqlite3.Connection) -> None:
 
 
 def init_db():
-    """Create all tables if missing (column migrations are Alembic's), then the pubg PK safety net."""
     with get_db() as conn:
         conn.executescript(SCHEMA)
         _fix_pubg_subscribers_pk(conn)
@@ -373,7 +357,6 @@ def init_db():
 
 
 def load_temp_bans() -> dict:
-    """Return {user_id: expires_at_datetime} for all active bans."""
     now = datetime.now(timezone.utc).isoformat()
     with get_db() as conn:
         conn.execute("DELETE FROM temp_bans WHERE expires_at <= ?", (now,))
@@ -382,7 +365,6 @@ def load_temp_bans() -> dict:
 
 
 def save_temp_ban(user_id: int, expires_at: datetime) -> None:
-    """Persist a temp ban to DB."""
     with get_db() as conn:
         conn.execute(
             "INSERT INTO temp_bans (user_id, expires_at) VALUES (?, ?)"
@@ -392,15 +374,11 @@ def save_temp_ban(user_id: int, expires_at: datetime) -> None:
 
 
 def delete_temp_ban(user_id: int) -> None:
-    """Remove an expired ban from DB."""
     with get_db() as conn:
         conn.execute("DELETE FROM temp_bans WHERE user_id = ?", (user_id,))
 
 
 def record_ban_strike(user_id: int, window_hours: int = 48) -> int:
-    """Record a rate-limit ban strike; returns the user's count in the window, this strike included.
-
-    Old rows (any user) are pruned in the same transaction. The count drives the ban ladder."""
     now = datetime.now(timezone.utc)
     cutoff = (now - timedelta(hours=window_hours)).isoformat()
     with get_db() as conn:
@@ -416,7 +394,6 @@ def record_ban_strike(user_id: int, window_hours: int = 48) -> int:
 
 
 def record_command_usage(user_id: int, command: str) -> None:
-    """Insert a single command_usage row (called via asyncio.to_thread from async context)."""
     with get_db() as conn:
         conn.execute(
             "INSERT INTO command_usage (user_id, command) VALUES (?, ?)",
@@ -425,7 +402,6 @@ def record_command_usage(user_id: int, command: str) -> None:
 
 
 def record_subscription_event(user_id: int, source: str, action: str) -> None:
-    """Record a subscribe/unsubscribe event (called via asyncio.to_thread)."""
     with get_db() as conn:
         conn.execute(
             "INSERT INTO subscription_events (user_id, source, action) VALUES (?, ?, ?)",
@@ -434,7 +410,6 @@ def record_subscription_event(user_id: int, source: str, action: str) -> None:
 
 
 def cleanup_usage_logs(days: int = 90) -> None:
-    """Delete command_usage and subscription_events rows older than N days; user_dm is kept."""
     # Match the stored "YYYY-MM-DD HH:MM:SS" (datetime('now')) format: an isoformat cutoff's "T"
     # sorts after the space and would prune the boundary day early.
     cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
@@ -454,7 +429,6 @@ _DAILY_DEDUP_CATEGORIES = ("morning_daily", "feed_daily", "pubg_daily", "sub_wel
 
 
 def cleanup_daily_notification_state(days: int = 7) -> None:
-    """Delete daily dedup entries older than N days for every date-keyed category."""
     cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d")
     placeholders = ",".join("?" for _ in _DAILY_DEDUP_CATEGORIES)
     with get_db() as conn:
@@ -465,7 +439,6 @@ def cleanup_daily_notification_state(days: int = 7) -> None:
 
 
 def cleanup_ark_notification_state(days: int = 7) -> None:
-    """Delete ark dedup entries older than N days using a safe direct DELETE (no load-delete-insert)."""
     cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d")
     with get_db() as conn:
         conn.execute(
@@ -494,9 +467,6 @@ _PRUNE_EXEMPT_CATEGORIES = (
 
 
 def cleanup_event_notification_state(days: int = 180) -> None:
-    """Age-prune event-keyed dedup entries (booth posts, match ids, ...)
-    by created_at. Categories where pruning would cause a duplicate or missed
-    alert are listed in _PRUNE_EXEMPT_CATEGORIES instead."""
     cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
     placeholders = ",".join("?" for _ in _PRUNE_EXEMPT_CATEGORIES)
     with get_db() as conn:
@@ -508,7 +478,6 @@ def cleanup_event_notification_state(days: int = 180) -> None:
 
 
 def cleanup_investor_daily(days: int = 400) -> None:
-    """investor_daily keeps 400 days. trade_date is KRX YYYYMMDD, so an ISO cutoff would never match."""
     cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y%m%d")
     with get_db() as conn:
         conn.execute("DELETE FROM investor_daily WHERE trade_date < ?", (cutoff,))
@@ -523,7 +492,6 @@ def cleanup_loop_health_daily(days: int = 90) -> None:
 
 
 def load_loop_last_runs() -> dict[str, datetime]:
-    """Return {loop_id: last_run} as aware UTC datetimes; unparseable rows are skipped."""
     result: dict[str, datetime] = {}
     with get_db() as conn:
         rows = conn.execute("SELECT loop_id, last_run FROM loop_health").fetchall()
@@ -539,7 +507,6 @@ def load_loop_last_runs() -> dict[str, datetime]:
 
 
 def record_loop_run(loop_id: str) -> None:
-    """Record a loop execution timestamp and daily run count (throttled to once per 5 min)."""
     now_utc = datetime.now(timezone.utc)
     last = _loop_run_last_recorded.get(loop_id)
     if last and (now_utc - last).total_seconds() < _LOOP_RUN_THROTTLE_SEC:

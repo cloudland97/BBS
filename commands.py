@@ -12,19 +12,17 @@ from utils.tasks import fire_and_forget
 
 logger = logging.getLogger(__name__)
 
-# Per-user rate-limit state lives in utils/rate_guard, shared with button and modal interactions.
 init_temp_bans()
 
 
 async def _send_guard_msg(interaction: discord.Interaction, msg: str, deferred: bool) -> None:
-    """Send a channel-guard rejection via response, or followup when deferred or already acknowledged."""
     try:
         if deferred or interaction.response.is_done():
             await interaction.followup.send(msg, ephemeral=True)
         else:
             await interaction.response.send_message(msg, ephemeral=True)
     except discord.HTTPException as ex:
-        if ex.code == 40060:  # already acknowledged
+        if ex.code == 40060:
             try:
                 await interaction.followup.send(msg, ephemeral=True)
             except Exception as fe:
@@ -79,7 +77,6 @@ async def reply_error(interaction: discord.Interaction, e: Exception | None = No
 
 
 async def _interaction_check(interaction: discord.Interaction) -> bool:
-    """Guardian + rate limiter check for every slash command interaction."""
     from utils.guardian import check as guardian_check
 
     if not await guardian_check(interaction):
@@ -88,7 +85,6 @@ async def _interaction_check(interaction: discord.Interaction) -> bool:
     if not await check_user_rate(interaction):
         return False
 
-    # Fire-and-forget in a thread: usage tracking must never block the command.
     if interaction.command is not None:
         try:
             from utils.database import record_command_usage
@@ -106,7 +102,6 @@ async def _interaction_check(interaction: discord.Interaction) -> bool:
 
 
 def setup(bot: commands.Bot) -> None:
-    """Register slash commands on the bot instance."""
     bot.tree.interaction_check = _interaction_check
 
     from commands_admin import setup_admin

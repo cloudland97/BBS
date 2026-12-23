@@ -1,5 +1,3 @@
-"""South Korea national team checks (ESPN): live events, lineup, result; driven by loops/sports.py."""
-
 import logging
 from datetime import datetime, timedelta
 
@@ -40,14 +38,12 @@ logger = logging.getLogger(__name__)
 # Only fixtures this close are DM'd: Asian Cup 2027 fixtures carry placeholder dates (FotMob matchDateTbd).
 _KOR_NOTIFY_AHEAD = timedelta(days=8)
 
-# A KOR result older than this is never sent, so a restart cannot replay an old match.
 _KOR_RESULT_MAX_AGE = timedelta(days=3)
 
 _ctx: "LoopContext | None" = None
 
 
 def setup(ctx: "LoopContext") -> None:
-    """Store shared context needed by the KOR checks."""
     global _ctx
     _ctx = ctx
 
@@ -57,7 +53,6 @@ class _KorLive:
     alerted_ids: set[str] = set()
     alerted_sigs: set[tuple] = set()
     held_ticks: dict[str, int] = {}
-    # (side, minute) -> [sub views, quiet ticks]; see _drain_kor_subs.
     sub_hold: dict[tuple, list] = {}
 
 
@@ -67,7 +62,6 @@ _SUB_QUIET_TICKS = 2
 
 
 def _drain_kor_subs(flush: bool = False) -> list[tuple[Card, str]]:
-    """Sub cards whose group got no new member for _SUB_QUIET_TICKS ticks (all when flushing)."""
     out = []
     for key, entry in list(_kor_live.sub_hold.items()):
         if flush or entry[1] >= _SUB_QUIET_TICKS:
@@ -78,7 +72,6 @@ def _drain_kor_subs(flush: bool = False) -> list[tuple[Card, str]]:
     return out
 
 
-# (kind in the Spurs formatter, detail) per normalized ESPN kind.
 _KOR_LIVE_KINDS = {
     "goal": ("goal", ""),
     "own_goal": ("goal", "Own"),
@@ -94,10 +87,8 @@ def _kor_sig(e: dict) -> tuple:
     return (e["kind"], e["side"], e["minute"], e["player_raw"])
 
 
-# ICS uid -> (ESPN event id, league slug), kept once found; uids already warned about.
 _kor_espn_events: dict[str, tuple[str, str]] = {}
 _kor_espn_warned: set[str] = set()
-# Consecutive failed summary fetches per uid; a stored id is dropped after 3 (ESPN may re-key).
 _kor_espn_misses: dict[str, int] = {}
 
 
@@ -111,7 +102,6 @@ async def _kor_espn_event(match: dict) -> tuple[str, str] | None:
 
 
 async def _kor_live_tick() -> list[tuple[Card, str]]:
-    """South Korea live event cards to send, from ESPN key events; the first tick only seeds."""
     live = find_live_match(parse_events(await fetch_ics_bytes_cached(KOR_NT_ICS_URL)))
     if not live:
         _kor_live.event_id = None
@@ -173,7 +163,6 @@ async def _kor_live_tick() -> list[tuple[Card, str]]:
             if held < _LIVE_HOLD_TICKS:
                 _kor_live.held_ticks[e["id"]] = held + 1
                 continue
-        # Marked before the send: an attempted DM cannot be recalled, so it is never retried.
         _kor_live.alerted_ids.add(e["id"])
         if e["player_raw"]:
             _kor_live.alerted_sigs.add(_kor_sig(e))
@@ -225,7 +214,6 @@ _KOR_LINEUP_AHEAD = timedelta(minutes=75)
 
 
 async def _kor_lineup_check() -> tuple[Card, str] | None:
-    """South Korea lineup (card, dedupe key) to send from ESPN, once per fixture; None otherwise."""
     from utils.failure_alert import record_failure, record_success
 
     match = find_lineup_window_match(parse_events(await fetch_ics_bytes_cached(KOR_NT_ICS_URL)))
@@ -255,7 +243,6 @@ async def _kor_lineup_check() -> tuple[Card, str] | None:
 
 
 async def _report_missing_ko_names() -> None:
-    """Tell the operator once per player id about Korea players rendered without a Korean name."""
     try:
         from utils.espn_kor import pop_missing_espn_names
         from utils.tg_notify import notify_missing_ko_names
@@ -265,7 +252,6 @@ async def _report_missing_ko_names() -> None:
             for pid, name in sorted(pop_missing_espn_names())
             if not has_notification_key("ops", f"kor_name_missing:{pid}")
         ]
-        # Mark only once it is delivered or queued, so a refused one is reported again.
         if new and await notify_missing_ko_names(new):
             for pid, _ in new:
                 mark_notification_sent("ops", f"kor_name_missing:{pid}")
@@ -274,7 +260,6 @@ async def _report_missing_ko_names() -> None:
 
 
 async def _kor_result_check() -> None:
-    """South Korea result DM from ESPN alone, once per match; any gap retries next tick."""
     from utils.failure_alert import record_failure, record_success
 
     events = await fetch_kor_results()
@@ -287,7 +272,6 @@ async def _kor_result_check() -> None:
     malformed = 0
     for ev in events:
         try:
-            # A postponed or abandoned past fixture must not shadow the last finished match.
             if not ev["competitions"][0]["status"]["type"]["completed"]:
                 continue
             ko = datetime.fromisoformat(ev["date"].replace("Z", "+00:00"))
@@ -319,7 +303,6 @@ async def _kor_result_check() -> None:
     record_success("KOR result summary")
     result = parse_espn_result(summary)
     if result is None:
-        # The schedule already lists the match as completed, so this is not "still playing".
         record_failure("KOR result parse", after_s=60 * 60, detail=f"ESPN summary {event_id}")
         return
     record_success("KOR result parse")
@@ -327,7 +310,6 @@ async def _kor_result_check() -> None:
     if now < kickoff + (_RESULT_SETTLED_AFTER_ET if extra_time else _RESULT_SETTLED_AFTER):
         return
 
-    # Per side, so a goal filed under the wrong team (own-goal side is unverified) is caught too.
     home_goals = sum(1 for g in result["goals"] if g["home"])
     counted = (home_goals, len(result["goals"]) - home_goals)
     scored = (result["hs"], result["as"])

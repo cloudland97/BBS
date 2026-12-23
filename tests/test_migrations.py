@@ -1,12 +1,3 @@
-"""Alembic migration tests.
-
-The bot runs `alembic upgrade head` at startup (bot.py) BEFORE init_db() creates
-the non-migration tables, and it swallows failures with a warning. A migration
-that assumes an init_db() table exists therefore fails silently on a fresh
-database and blocks every later revision until the second restart. These tests
-run the real migration chain against an empty DB to catch that.
-"""
-
 import sqlite3
 import subprocess
 import sys
@@ -18,11 +9,6 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def _upgrade_head(db_path: Path) -> subprocess.CompletedProcess:
-    """Run `alembic upgrade head` against db_path in a subprocess.
-
-    Alembic reads the URL from BBS_DB_URL (alembic/env.py); a subprocess keeps
-    its global config out of the test session.
-    """
     return subprocess.run(
         [sys.executable, "-m", "alembic", "upgrade", "head"],
         cwd=ROOT,
@@ -42,7 +28,6 @@ def fresh_db(tmp_path):
 
 
 def test_upgrade_head_succeeds_on_empty_database(fresh_db):
-    """A brand-new DB must reach head — migrations may not assume init_db() ran."""
     result = _upgrade_head(fresh_db)
     assert result.returncode == 0, f"alembic upgrade head failed:\n{result.stderr}"
 
@@ -53,7 +38,6 @@ def test_upgrade_head_succeeds_on_empty_database(fresh_db):
     finally:
         conn.close()
     assert versions == [("0030",)], f"expected head 0030, got {versions}"
-    # Added by 0013: init_db() alone used to create these.
     assert {
         "treasury_subscribers",
         "bluearchive_subscribers",
@@ -64,7 +48,6 @@ def test_upgrade_head_succeeds_on_empty_database(fresh_db):
 
 
 def test_0006_purges_dead_rows_but_keeps_f1_alerted(fresh_db):
-    """0006 drops bot_settings and dead loop rows, preserving the f1_alerted baseline."""
     conn = sqlite3.connect(fresh_db)
     conn.executescript("""
         CREATE TABLE bot_settings (key TEXT PRIMARY KEY, value TEXT);
@@ -115,7 +98,6 @@ def test_0006_purges_dead_rows_but_keeps_f1_alerted(fresh_db):
         assert [r[0] for r in conn.execute("SELECT loop_id FROM loop_health_daily")] == [
             "notify_loop"
         ]
-        # 0007: World Cup dedup keys have no ISO date, so nothing else ever removes them.
         assert [r[0] for r in conn.execute("SELECT category FROM notification_state")] == [
             "treasury"
         ]
@@ -124,8 +106,6 @@ def test_0006_purges_dead_rows_but_keeps_f1_alerted(fresh_db):
 
 
 def test_0015_drops_feed_channel_id_and_purges_reer_keys(fresh_db):
-    """0015 drops the write-only feed_channel_id column and the reer_* dedup
-    keys the retired reer_alert_loop left behind, keeping rate_* untouched."""
     conn = sqlite3.connect(fresh_db)
     conn.executescript("""
         CREATE TABLE guild_settings (
@@ -168,7 +148,6 @@ def test_0015_drops_feed_channel_id_and_purges_reer_keys(fresh_db):
             )
         }
         assert keys == {"rate_bok_2.75_3.00_25.01.16"}
-        # The purge is scoped to the market category, not to the key prefix.
         other = {
             r[0]
             for r in conn.execute(
@@ -181,8 +160,6 @@ def test_0015_drops_feed_channel_id_and_purges_reer_keys(fresh_db):
 
 
 def test_0016_drops_user_lang_and_purges_welcome_dm_keys(fresh_db):
-    """0016 drops the dead user_lang table and purges welcome_dm dedup keys
-    left behind by the welcome DM removed in c6c5b00."""
     conn = sqlite3.connect(fresh_db)
     conn.executescript("""
         CREATE TABLE user_lang (

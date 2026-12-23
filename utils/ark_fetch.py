@@ -37,17 +37,14 @@ _ark_trades_lock = asyncio.Lock()
 
 _arkfunds_healthy: bool = True
 _arkfunds_last_check: float = 0.0
-_ARKFUNDS_CHECK_INTERVAL = 300  # seconds between re-pings while down
+_ARKFUNDS_CHECK_INTERVAL = 300
 _ARKFUNDS_PING_URL = "https://arkfunds.io/api/v2/etf/profile?symbol=ARKK"
 
 
 async def check_arkfunds_health(force: bool = False) -> bool:
-    """Ping arkfunds.io API and return True if reachable.
-    When unhealthy, re-checks at most once per 5 minutes unless force=True."""
     global _arkfunds_healthy, _arkfunds_last_check
     now = time.monotonic()
 
-    # Always ping on first call (last_check == 0) to establish real status
     if not force and _arkfunds_healthy and _arkfunds_last_check > 0:
         return True
     if (
@@ -82,9 +79,7 @@ async def check_arkfunds_health(force: bool = False) -> bool:
     return healthy
 
 
-_tp_cache: dict[tuple[str, str], float] = {}  # (ticker, date) -> close price cache
-# The key space grows with every new trade date, so the cache is bounded and the
-# oldest inserts are evicted first (dicts keep insertion order).
+_tp_cache: dict[tuple[str, str], float] = {}
 _TP_CACHE_MAX = 2000
 
 
@@ -98,7 +93,6 @@ def _tp_cache_set(key: tuple[str, str], price: float) -> None:
 async def _fetch_historical_close(
     session: aiohttp.ClientSession, ticker: str, date: str
 ) -> float | None:
-    """Fetch historical closing price for ticker on given date from Yahoo Finance. Returns None on failure."""
     key = (ticker, date)
     if key in _tp_cache:
         return _tp_cache[key]
@@ -107,14 +101,13 @@ async def _fetch_historical_close(
         # than to whatever zone the host happens to run in.
         dt = datetime.strptime(date, "%Y-%m-%d").replace(tzinfo=ET)
         p1 = int(dt.timestamp())
-        p2 = p1 + 86400 * 4  # extend range to cover weekends/holidays
+        p2 = p1 + 86400 * 4
         url = (
             f"https://query2.finance.yahoo.com/v8/finance/chart/{ticker}"
             f"?interval=1d&period1={p1}&period2={p2}"
         )
         async with session.get(url, headers=YF_HEADERS, timeout=T_FAST) as r:
             data = await r.json(content_type=None)
-            # Deep access — KeyError/IndexError caught by outer except Exception
             closes = data["chart"]["result"][0]["indicators"]["quote"][0]["close"]
             for c in closes:
                 if c is not None:
@@ -137,7 +130,6 @@ def _trade_price_pairs(by_etf: dict, dates: list) -> set[tuple[str, str]]:
 
 
 async def _fetch_trade_prices(by_etf: dict, dates: list) -> dict:
-    """Fetch closing prices for all (ticker, date) pairs found in trades. Returns dict keyed by (ticker, date)."""
     pairs = _trade_price_pairs(by_etf, dates)
     if not pairs:
         return {}
@@ -157,7 +149,6 @@ async def _fetch_trade_prices(by_etf: dict, dates: list) -> dict:
 async def _fetch_latest_close(
     session: aiohttp.ClientSession, ticker: str
 ) -> tuple[float, str] | None:
-    """Last non-None daily close and its US/Eastern date; None on failure."""
     url = f"https://query2.finance.yahoo.com/v8/finance/chart/{ticker}?interval=1d&range=5d"
     try:
         async with session.get(url, headers=YF_HEADERS, timeout=T_FAST) as r:
@@ -173,7 +164,6 @@ async def _fetch_latest_close(
 
 
 async def fetch_latest_closes(tickers: list[str]) -> dict[str, tuple[float, str]]:
-    """Latest daily close per ticker as {ticker: (close, ET date ISO)}; failed tickers are omitted."""
     if not tickers:
         return {}
     session = _get_session()
@@ -184,7 +174,6 @@ async def fetch_latest_closes(tickers: list[str]) -> dict[str, tuple[float, str]
 
 
 def _ark_shape_failure(key: str, etf: str) -> None:
-    """Treat a 200 body without the expected list as an outage; returns None (failed fetch)."""
     global _arkfunds_healthy
     from utils.failure_alert import record_failure
 
@@ -195,7 +184,6 @@ def _ark_shape_failure(key: str, etf: str) -> None:
 
 
 def _normalized_trades(trades: list, etf: str) -> list[dict]:
-    """Trades with direction upper-cased to BUY/SELL; rows with any other direction are dropped."""
     rows = []
     for t in trades:
         raw = t.get("direction") if isinstance(t, dict) else None
@@ -210,7 +198,6 @@ def _normalized_trades(trades: list, etf: str) -> list[dict]:
 async def _fetch_ark_etf_trades(
     session: aiohttp.ClientSession, etf: str, date_from: str
 ) -> list[dict] | None:
-    """Trades for one ETF since date_from; None when the fetch failed (not the same as no trades)."""
     global _arkfunds_healthy
     url = f"https://arkfunds.io/api/v2/etf/trades?symbol={etf}&date_from={date_from}"
     try:
@@ -233,7 +220,6 @@ async def _fetch_ark_etf_trades(
 async def _fetch_ark_etf_holdings(
     session: aiohttp.ClientSession, etf: str
 ) -> dict[str, dict] | None:
-    """Current holdings for one ETF as {ticker: {shares, weight, market_value}}; None when the fetch failed."""
     global _arkfunds_healthy
     url = f"https://arkfunds.io/api/v2/etf/holdings?symbol={etf}"
     try:
@@ -262,7 +248,6 @@ async def _fetch_ark_etf_holdings(
 
 
 def _combined_from_holdings(holdings: dict[str, dict]) -> dict[str, dict]:
-    """{ticker: {rank, market_value}} by summed per-ETF value; cathiesark combined-table fallback."""
     agg: dict[str, float] = {}
     for etf_holdings in holdings.values():
         for ticker, h in (etf_holdings or {}).items():
@@ -272,7 +257,6 @@ def _combined_from_holdings(holdings: dict[str, dict]) -> dict[str, dict]:
 
 
 async def _fetch_ark_raw(lookback_days: int, date_selector) -> dict:
-    """Trades + holdings for all ETFs; any failed fetch returns no dates with "failed": True."""
     failed = {"dates": [], "by_etf": {}, "holdings": {}, "failed": True}
     if not await check_arkfunds_health():
         return failed
@@ -294,7 +278,6 @@ async def _fetch_ark_raw(lookback_days: int, date_selector) -> dict:
         if res is None
     ]
     if missing:
-        # A card built from some funds would silently understate the day's trades.
         logger.warning("ARK fetch incomplete, no card built: %s", ", ".join(missing))
         return failed
     holdings = dict(zip(ARK_ETFS, holding_results))
@@ -303,8 +286,6 @@ async def _fetch_ark_raw(lookback_days: int, date_selector) -> dict:
     for trades in trade_results:
         all_trades.extend(trades)
 
-    # Every list fetch leaves _arkfunds_healthy True only when it returned a valid list.
-    # Six ETFs trade on most US sessions, so a week with no newer trade is a stuck feed.
     if _arkfunds_healthy and lookback_days > 7:
         newest = max((t["date"] for t in all_trades if t.get("date")), default="")
         cutoff = (datetime.now(KST) - timedelta(days=7)).strftime("%Y-%m-%d")
@@ -364,20 +345,16 @@ async def _fetch_ark_raw(lookback_days: int, date_selector) -> dict:
     return {"dates": dates, "by_etf": by_etf, "holdings": holdings}
 
 
-# Panel data is kept until the next successful fetch_ark_trades clears and refills it.
 _PANEL_TTL_S = 86400
-# Bumped when the panel caches are cleared; an older in-flight fetch must not store its result.
 _panel_gen = 0
 _raw_cache = TTLKeyCache(_PANEL_TTL_S)
 _raw_flight = SingleFlight()
 _extended_cache = TTLKeyCache(_PANEL_TTL_S)
 _extended_flight = SingleFlight()
-# (panel gen, result) of the last stored more-view; served while its refetch runs.
 _extended_last: tuple[int, dict] | None = None
 
 
 async def _fetch_ark_raw_cached(lookback_days: int) -> dict:
-    """All-dates raw fetch shared by panel callers; only complete results are cached."""
     key = str(lookback_days)
     cached = _raw_cache.get(key)
     if cached is not None:
@@ -394,7 +371,6 @@ async def _fetch_ark_raw_cached(lookback_days: int) -> dict:
 
 
 def _select_dates(full: dict, selector) -> dict:
-    """New raw-shaped dict limited to selector(dates); inner lists are not shared with full."""
     dates = selector(list(full.get("dates", [])))
     keep = set(dates)
     by_etf = {
@@ -409,7 +385,6 @@ def _select_dates(full: dict, selector) -> dict:
 
 
 async def fetch_ark_extended_trades() -> dict:
-    """Fetch ARK trades from D-3 onward (excludes D-1). Used for the more-view button."""
     cached = _extended_cache.get("extended")
     if cached is not None:
         return cached
@@ -418,7 +393,7 @@ async def fetch_ark_extended_trades() -> dict:
     async def _run() -> dict:
         global _extended_last
         full = await _fetch_ark_raw_cached(30)
-        result = _select_dates(full, lambda dates: dates[1:])  # skip D-1
+        result = _select_dates(full, lambda dates: dates[1:])
         result["trade_prices"] = await _fetch_trade_prices(
             result.get("by_etf", {}), result.get("dates", [])
         )
@@ -437,7 +412,6 @@ async def fetch_ark_extended_trades() -> dict:
 
 
 async def fetch_ark_trades() -> dict:
-    """Fetch the most recent ARK trading day data including holdings and avg costs."""
     global _panel_gen
     cached = _ark_trades_cache.get()
     if cached is not None:
@@ -466,8 +440,6 @@ async def fetch_ark_trades() -> dict:
         )
         result["avg_costs"] = sc.get("avg", {})
         if not combined:
-            # cathiesark.com can go dark (Vercel DEPLOYMENT_PAUSED, 2026-08-21): rank by
-            # arkfunds.io per-ETF holdings summed across funds instead.
             combined = _combined_from_holdings(result.get("holdings", {}))
             if combined:
                 logger.info(
@@ -480,12 +452,10 @@ async def fetch_ark_trades() -> dict:
         )
         if result.get("dates"):
             _ark_trades_cache.set(result)
-            # The panel views must not lag the card: the more-view starts at the card's D-1.
             _panel_gen += 1
             _raw_cache.clear()
             _extended_cache.clear()
             _recent_tickers_cache.clear()
-            # Refill right after the clear so the panel reads stored data.
             fire_and_forget(warm_ark_panel_data(), "ark_panel_warm")
         else:
             # No dates means the scrape came back empty; skip the cache write so a
@@ -501,7 +471,6 @@ _recent_tickers_flight = SingleFlight()
 
 
 async def fetch_ark_recent_tickers(lookback_days: int = 30) -> list[tuple[str, str]]:
-    """Return (ticker, most_recent_date) sorted by most recent trade date desc, up to 25."""
     key = str(lookback_days)
     cached = _recent_tickers_cache.get(key)
     if cached is not None:
@@ -518,12 +487,10 @@ async def fetch_ark_recent_tickers(lookback_days: int = 30) -> list[tuple[str, s
 
 
 def stored_ark_recent_tickers(lookback_days: int = 30) -> list[tuple[str, str]] | None:
-    """The stored ticker list, or None when nothing is stored; never fetches."""
     return _recent_tickers_cache.get(str(lookback_days))
 
 
 async def warm_ark_panel_data() -> None:
-    """Fill the ticker list and the more-view data behind the ARK panel; never raises."""
     results = await asyncio.gather(
         fetch_ark_recent_tickers(), fetch_ark_extended_trades(), return_exceptions=True
     )
@@ -548,7 +515,6 @@ async def _fetch_ark_recent_tickers_uncached(lookback_days: int) -> list[tuple[s
 
 
 async def fetch_ark_ticker_trades(ticker: str, lookback_days: int = 30) -> list[dict] | None:
-    """Fetch all ARK trades for a specific ticker over lookback_days, newest first; None when the source failed."""
     ticker = ticker.upper()
     result = await _fetch_ark_raw_cached(lookback_days)
     if result.get("failed"):

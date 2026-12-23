@@ -1,10 +1,3 @@
-"""Add whale (EDGAR investor watch) and ETF holdings subscriber tables.
-
-Revision ID: 0009
-Revises: 0008
-Create Date: 2026-07-22
-"""
-
 from alembic import op
 
 revision = "0009"
@@ -19,7 +12,6 @@ def upgrade() -> None:
             user_id INTEGER PRIMARY KEY
         )
     """)
-    # Per-fund rows so GRNY (Tom Lee) and IVES (Dan Ives) are independent subscriptions.
     op.execute("""
         CREATE TABLE IF NOT EXISTS etf_subscribers (
             user_id INTEGER NOT NULL,

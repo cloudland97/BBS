@@ -1,5 +1,3 @@
-"""Treasury SEC filing card formatters (Discord render layer)."""
-
 from datetime import date as _date
 
 from utils.cards import ACCENT_MSTR, Card, heading
@@ -8,7 +6,6 @@ from utils.treasury_edgar_fetch import _ARCHIVE, COMPANIES
 
 
 def _sec_filing_url(purchase: dict) -> str | None:
-    """Build the canonical SEC EDGAR filing URL from a purchase dict."""
     cik_num = purchase.get("cik_num")
     accession = purchase.get("accession") or ""
     primary_doc = purchase.get("primary_doc")
@@ -19,25 +16,21 @@ def _sec_filing_url(purchase: dict) -> str | None:
 
 
 def _provenance_line(notes: list[tuple[str, str]]) -> str:
-    """Caption naming where each row came from, or "" when there is nothing to say."""
     parts = [f"{label} {note}" for label, note in notes if note]
     return " · ".join(parts)
 
 
 def _asof_note(date_str: str) -> str:
-    """Provenance marker for a value taken from a filing; empty without a date."""
     if not date_str:
         return ""
     return _t("tsy_card_asof_filing").format(date=date_str)
 
 
 def _ledger_row(label: str, qty: str, price: str) -> str:
-    """One ledger row: label, bold quantity, optional average price."""
     return f"{label} **{qty}**" + (f" · {price}" if price else "")
 
 
 def _card_title(name: str, date_str: str) -> str:
-    """'🏦 {M.D} {name}' for a dated filing, '🏦 {name}' otherwise."""
     try:
         d = _date.fromisoformat(date_str)
     except (TypeError, ValueError):
@@ -49,9 +42,6 @@ def purchase_card(
     purchase: dict,
     supply_pct: float | None = None,
 ) -> Card:
-    """Treasury card for an SEC filing: event heading, NEW / HOLD / SUPPLY rows, SEC link.
-    The summary is the title plus the first ledger row (or the event line when nothing parsed).
-    """
     name = purchase["name"]
     symbol = purchase["symbol"]
     flag = purchase["flag"]
@@ -80,8 +70,6 @@ def purchase_card(
     if has_new:
         new_price = f"${new_avg:,.0f}" if new_avg else ""
         rows.append(_ledger_row(new_label, f"{int(acquired):+,} {coin}", new_price))
-    # HOLD is the filing's own total; SUPPLY is a live CoinGecko read. Adjacent
-    # and unlabelled the two vintages read as one, so each is captioned below.
     notes: list[tuple[str, str]] = []
     if total_held:
         hold_price = f"${total_avg:,.0f}" if total_avg else ""
@@ -97,7 +85,6 @@ def purchase_card(
         lines.append(_t("tsy_filing_detected"))
     else:
         lines += rows
-        # A lone filing row repeats the event line's date; caption only mixed vintages.
         provenance = _provenance_line(notes) if len(notes) > 1 else ""
         if provenance:
             lines.append(f"-# {provenance}")
@@ -120,9 +107,6 @@ def holdings_card(
     holdings: dict,
     last_filing_date: str | None,
 ) -> Card | None:
-    """Holdings-only treasury card (no filing event); None without usable holdings.
-    holdings: treasury["{company_key}"]["btc"] from fetch_treasury_data.
-    """
     cfg = COMPANIES.get(company_key)
     if not cfg:
         return None
@@ -142,8 +126,6 @@ def holdings_card(
     avg_price = entry_total / total_held
     event_line = _t("tsy_card_holdings_only").format(date=last_filing_date or "")
 
-    # Both rows are the same CoinGecko snapshot, so neither carries a
-    # provenance caption — the 8-K date belongs to the event line above.
     rows = [_ledger_row(_t("tsy_card_hold"), f"{total_held:,} {coin}", f"${int(avg_price):,}")]
     if pct is not None:
         rows.append(_ledger_row(_t("tsy_card_supply"), f"{pct:.2f}%", ""))

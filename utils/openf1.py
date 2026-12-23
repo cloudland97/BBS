@@ -1,6 +1,3 @@
-"""OpenF1 results for non-race F1 sessions (practice, qualifying, sprint).
-Public, unauthenticated API (probed 2026-10-24); calls are spaced >= 0.5 s for its rate limit."""
-
 import asyncio
 import logging
 import re
@@ -45,7 +42,6 @@ async def _get(path: str) -> list | None:
 
 
 async def fetch_openf1_sessions(year: int) -> list[dict] | None:
-    """All OpenF1 sessions of *year* (1 h cache); on failure the last good list, else None. Never raises."""
     key = str(year)
     cached = _sessions_cache.get(key)
     if cached is not None:
@@ -65,7 +61,6 @@ async def fetch_openf1_sessions(year: int) -> list[dict] | None:
 
 
 async def fetch_session_result(session_key: int) -> list[dict] | None:
-    """session_result rows for *session_key*, or None on failure. Never raises."""
     try:
         return await _get(f"session_result?session_key={session_key}")
     except Exception as e:
@@ -74,7 +69,6 @@ async def fetch_session_result(session_key: int) -> list[dict] | None:
 
 
 async def fetch_session_drivers(session_key: int) -> list[dict] | None:
-    """drivers rows for *session_key* (1 h cache), or None on failure. Never raises."""
     key = str(session_key)
     cached = _drivers_cache.get(key)
     if cached is not None:
@@ -90,7 +84,6 @@ async def fetch_session_drivers(session_key: int) -> list[dict] | None:
 
 
 async def fetch_race_control(session_key: int) -> list[dict] | None:
-    """race_control rows for *session_key* (10 min cache), or None on failure. Never raises."""
     key = str(session_key)
     cached = _rc_cache.get(key)
     if cached is not None:
@@ -141,9 +134,6 @@ def _row_time(r: dict) -> datetime | None:
 
 
 def filter_race_control(rows: list[dict] | None, keep_sc: bool = True) -> list[str]:
-    """Whitelisted race_control events (SC/VSC, red flag, penalties) as 'L{lap} text', in time order.
-    keep_sc=False drops SC/VSC: practice sessions run 1-3 minute VSC system tests (2026 season: 14).
-    """
     from utils.i18n import t as _t
 
     out: list[str] = []
@@ -169,7 +159,6 @@ def filter_race_control(rows: list[dict] | None, keep_sc: bool = True) -> list[s
         else:
             continue
         if red:
-            # A race suspension arrives as a "RED FLAG" Flag row and a message row seconds apart.
             at = _row_time(r)
             if at and last_red and abs((at - last_red).total_seconds()) <= 120:
                 continue
@@ -180,7 +169,6 @@ def filter_race_control(rows: list[dict] | None, keep_sc: bool = True) -> list[s
 
 
 def format_race_control(rows: list[dict] | None, keep_sc: bool = True) -> str:
-    """Card section: heading, at most 10 lines, then an overflow count; '' when nothing passes."""
     from utils.cards import heading
     from utils.i18n import t as _t
 
@@ -198,19 +186,16 @@ def _is_pos(v) -> bool:
 
 
 def classified_count(results: list[dict] | None) -> int:
-    """Number of rows with an int position."""
     return sum(1 for r in results or [] if _is_pos(r.get("position")))
 
 
 def _segment(v, idx: int | None):
-    # Qualifying returns [Q1, Q2, Q3] with None for segments not reached.
     if isinstance(v, list):
         return v[idx] if idx is not None and idx < len(v) else None
     return v
 
 
 def _leader_segment(leader: dict) -> int | None:
-    """Index of the leader's last timed qualifying segment; every row is shown in that segment."""
     dur = leader.get("duration")
     if not isinstance(dur, list):
         return None
@@ -218,7 +203,6 @@ def _leader_segment(leader: dict) -> int | None:
 
 
 def _shown_rows(session_name: str, classified: list[dict]) -> list[dict]:
-    """Points finishers for Sprint, 5 for practice, 10 (Q3) otherwise."""
     if session_name == "Sprint":
         scored = [r for r in classified if (r.get("points") or 0) > 0]
         return scored or classified[:8]
@@ -253,7 +237,6 @@ def format_session_result(
     drivers: list[dict] | None,
     session_name: str = "",
 ) -> "Card":
-    """Non-race session result DM card: rows per _shown_rows, then the not-classified line."""
     from utils.cards import ACCENT_F1, Card
     from utils.i18n import t as _t
 

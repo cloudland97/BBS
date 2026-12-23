@@ -1,5 +1,3 @@
-"""View-callback tests for utils/market_views.py — invoked directly."""
-
 import asyncio
 
 
@@ -8,8 +6,6 @@ from tests.fakes import FakeInteraction
 
 
 class TestChartHistoryRefresh:
-    """2026-12-21: the day's first chart click drew a 13-15 h old history as the current value."""
-
     _KEY = ("BTC-USD", "3mo", "1d")
     _OLD = {"timestamps": [1], "closes": [46465.0], "currency": "USD"}
     _NEW = {"timestamps": [1, 2], "closes": [46465.0, 45936.0], "currency": "USD"}
@@ -41,8 +37,6 @@ class TestChartHistoryRefresh:
 
 
 class TestPinQuoteRefresh:
-    """A chart click with no snapshot under 5 min old skipped the KOSPI pin (feed refresh is every 10 min)."""
-
     def _run(self, monkeypatch, symbol, fetch_delay):
         snapshot = {}
         fetched = []
@@ -64,9 +58,6 @@ class TestPinQuoteRefresh:
     def test_slow_refresh_gives_no_pin_and_other_symbols_never_fetch(self, monkeypatch):
         assert self._run(monkeypatch, "^KS11", 0.2)[0] is None
         assert self._run(monkeypatch, "BTC-USD", 0) == (None, [])
-
-
-# ── MarketChartPeriodView callback ───────────────────────────────────────────
 
 
 class TestMarketChartPeriodViewCallback:

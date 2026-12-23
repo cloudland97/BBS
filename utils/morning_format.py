@@ -1,5 +1,3 @@
-"""Morning briefing message formatting."""
-
 import math
 from datetime import datetime
 
@@ -11,7 +9,6 @@ from utils.i18n import t as _t, weekday_ko
 
 
 def _pm25_grade(v: float | None) -> str:
-    """Grade emoji for PM2.5 µg/m³ (Korean standard: ≤15 good, ≤35 moderate, ≤75 bad)."""
     if v is None:
         return "⚪"
     try:
@@ -28,12 +25,10 @@ def _pm25_grade(v: float | None) -> str:
 
 
 def _half_up(x: float) -> int:
-    # round() is half-to-even (8.5 -> 8); displayed values round half up.
     return math.floor(x + 0.5)
 
 
 def _aqi_grade(aqi) -> str:
-    """Grade emoji for AQICN AQI value."""
     try:
         v = int(aqi)
     except (TypeError, ValueError):
@@ -47,7 +42,6 @@ def _aqi_grade(aqi) -> str:
     return "🔴"
 
 
-# WMO weather interpretation codes → icon
 def _wmo_icon(code: int | None) -> str:
     if code is None:
         return "🌤️"
@@ -63,12 +57,11 @@ def _wmo_icon(code: int | None) -> str:
         return "❄️"
     if code <= 82:
         return "🌦️"
-    if code <= 86:  # snow showers
+    if code <= 86:
         return "🌨️"
     return "⛈️"
 
 
-# KMA SKY/PTY codes → icon
 _SKY_ICON = {1: "☀️", 3: "⛅", 4: "☁️"}
 _PTY_ICON = {1: "🌧️", 2: "🌨️", 3: "❄️", 4: "🌦️"}
 
@@ -83,7 +76,6 @@ _COUNTRY_FLAGS = {"JP": "\U0001f1ef\U0001f1f5", "US": "\U0001f1fa\U0001f1f8"}
 
 
 def _kr_row(row: dict) -> tuple[str, str]:
-    """(display line, push-preview text) for a Korean city row."""
     name = row["name"]
     aq: MorningAir = row.get("aq") or {}
     wx: MorningWeather = row.get("wx") or {}
@@ -103,7 +95,6 @@ def _kr_row(row: dict) -> tuple[str, str]:
     else:
         temp = ""
 
-    # Unit is spelled out because the world rows carry an AQI index with identical dot styling.
     pm25_val = f"{_half_up(pm25)}\u338d/\u33a5" if pm25 is not None else "-"
     aq_str = f"{_pm25_grade(pm25)} {pm25_val}"
 
@@ -120,12 +111,11 @@ def _kr_row(row: dict) -> tuple[str, str]:
 
 def format_morning_message(
     special_date: str | None,
-    intl_results: list[dict],  # [{city_cfg, "aq": dict|None, "wx": dict|None}, ...]
-    city_rows: list[dict],  # [{"name": display_name, "aq": dict|None, "wx": dict|None}, ...]
+    intl_results: list[dict],
+    city_rows: list[dict],
     foreign_holidays: list | None = None,
     title_key: str = "card_morning_title",
 ) -> Card:
-    """Build the morning briefing card; the summary previews the first city's weather."""
     now = datetime.now(KST)
     title = _t(title_key).format(m=now.month, d=now.day, w=weekday_ko(now))
     sections: list[str] = []
@@ -134,7 +124,6 @@ def format_morning_message(
     lines = []
     if special_date:
         lines.append(_t("morning_special").format(name=special_date))
-    # Foreign holidays (JP / US) from Nager.Date
     if foreign_holidays:
         parts = []
         for h in foreign_holidays:
@@ -165,7 +154,7 @@ def format_morning_message(
         for entry in intl_results:
             label = entry.get("label_ko") or entry.get("label") or "?"
             aq: MorningAir = entry.get("aq") or {}
-            wx = entry.get("wx") or {}  # Open-Meteo shape (tmax/tmin/wcode), not MorningWeather
+            wx = entry.get("wx") or {}
 
             tmax = wx.get("tmax")
             tmin = wx.get("tmin")
@@ -176,14 +165,12 @@ def format_morning_message(
                 tmin_s = f"{_half_up(tmin)}\u00b0" if tmin is not None else "-"
                 temp = f"{tmax_s}/{tmin_s}"
 
-            # Air quality: AQI index, labelled so it is not read as the PM2.5
-            # concentration shown above. A station with no data reports "-", so coerce first.
             aqi = _as_number(aq.get("aqi"))
             if aqi is not None:
                 grade = _aqi_grade(aqi)
                 aq_str = f"{grade} AQI {int(aqi)}"
             elif "aqicn" in entry and entry["aqicn"] is None:
-                aq_str = ""  # city has no AQI station at all (INTL_CITIES)
+                aq_str = ""
             else:
                 aq_str = "⚪ AQI -"
 
@@ -196,7 +183,6 @@ def format_morning_message(
             previews.append(" ".join(p for p in (label, temp) if p))
         sections.append("\n".join(lines))
 
-    # Push preview: date, then the first city's name, temperatures and rain chance.
     return Card(
         ACCENT_MORNING,
         title,

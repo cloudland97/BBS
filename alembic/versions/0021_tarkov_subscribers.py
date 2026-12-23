@@ -1,10 +1,3 @@
-"""Add tarkov_subscribers (Escape from Tarkov news and server-status DM subscribers).
-
-Revision ID: 0021
-Revises: 0020
-Create Date: 2026-11-10
-"""
-
 from alembic import op
 
 revision = "0021"

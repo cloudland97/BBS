@@ -1,5 +1,3 @@
-"""User-facing string table: utils/i18n.json, Korean only."""
-
 import json
 import logging
 from pathlib import Path
@@ -11,7 +9,6 @@ _missing_reported: set[str] = set()
 
 
 def t(key: str) -> str:
-    """Return the string for key; a missing key returns the key itself and logs one WARNING."""
     value = _S.get(key)
     if not value:
         if key not in _missing_reported:
@@ -22,5 +19,4 @@ def t(key: str) -> str:
 
 
 def weekday_ko(dt) -> str:
-    """Korean weekday character for a date or datetime."""
     return t(f"weekday_{dt.weekday()}")

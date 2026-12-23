@@ -1,5 +1,3 @@
-"""Lockdown must block a stranger's interaction and lift itself on expiry."""
-
 import asyncio
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace

@@ -1,5 +1,3 @@
-"""Policy rates: FOMC statement and BOK page/ECOS scrapers, and rate_alert_loop's recorded-rate keys."""
-
 import asyncio
 import html as html_lib
 import logging
@@ -23,7 +21,6 @@ _SCRAPE_HEADERS = {
 
 _FED_BASE = "https://www.federalreserve.gov"
 
-# Rates only change 8 times a year — 1-hour cache to avoid unnecessary scraping
 _rate_cache = TTLKeyCache(default_ttl=3600)
 
 # Sanity bounds shared by the Fed/BOK rate parsers below: a scraped rate outside
@@ -34,16 +31,12 @@ _RATE_SANITY_MAX = 15.0
 _RATE_JUMP_MAX = 1.0
 _RATE_RECORDED_MAX_AGE_DAYS = 30
 
-# rate_alert_loop dedupe keys, matched on their shape rather than by counting
-# underscores: the source name is whatever sits between the fixed prefix and the
-# numeric tail, so a source id containing an underscore cannot shift the fields.
 _RATE_KEY_RE = re.compile(
     r"^rate_(?P<source>.+?)_(?P<prev>\d+\.\d{2})_(?P<cur>\d+\.\d{2})_(?P<date>[\d.]*)$"
 )
 
 
 def _last_recorded_rate(key: str) -> float | None:
-    """Return the newest rate value rate_alert_loop already recorded for *key*, if any."""
     stored = latest_notification_key("market", f"rate_{key}_")
     if not stored:
         return None
@@ -54,19 +47,9 @@ def _last_recorded_rate(key: str) -> float | None:
     return float(match.group("cur"))
 
 
-# The operative sentence of an FOMC statement takes three shapes:
-#
-#   hold  ...federal funds rate at 5-1/4 to 5-1/2 percent
-#   cut   ...federal funds rate by 1/2 percentage point to 4-3/4 to 5 percent
-#   hike  ...federal funds rate to 5-1/4 to 5-1/2 percent
-#
-# Anchored on "federal funds rate", not a bare "target range", so a
-# forward-guidance sentence cannot match instead.
 _FED_RATE_PAT = re.compile(
     r"federal\s+funds\s+rate"
-    # "by 1/2 percentage point" / "by 25 basis points" - cuts and hikes only.
     r"(?:\s+by\s+[\d\u2011\-]+(?:/\d+)?\s+(?:percentage\s+points?|basis\s+points?))?"
-    # "at" holds the range, "to" moves it, "to remain at" is older hold wording.
     r"\s+(?:to\s+remain\s+)?(?:at|to)\s+"
     r"([\d\u2011\-]+(?:/\d+)?)\s+to\s+([\d\u2011\-]+(?:/\d+)?)\s+percent",
     re.IGNORECASE,
@@ -74,7 +57,6 @@ _FED_RATE_PAT = re.compile(
 
 
 def _parse_fed_fraction(s: str) -> float | None:
-    """Convert '3-1/2', '3-3/4' etc. (including Unicode hyphens) to float."""
     s = s.strip().replace("\u2011", "-").replace("\u2010", "-")
     m = re.match(r"^(\d+)-(\d+)/(\d+)$", s)
     if m:
@@ -96,14 +78,12 @@ _FOMC_MAX_RELEASES = 12
 
 
 def _fomc_statement_upper(page: str) -> float | None:
-    """Upper bound from a statement page; markup (e.g. `<strong> </strong>`) and entities may split the sentence."""
     text = html_lib.unescape(re.sub(r"<[^>]+>", " ", page))
     m = _FED_RATE_PAT.search(re.sub(r"\s+", " ", text))
     return None if m is None else _parse_fed_fraction(m.group(2))
 
 
 async def _fetch_fed_rate_from_fomc() -> tuple[float, float, str] | None:
-    """Parse Fed FOMC press release -> (upper_rate, prev_upper_rate, date_str). None on failure."""
     cached = _rate_cache.get("fed")
     if cached is not None:
         return cached
@@ -137,8 +117,6 @@ async def _fetch_fed_rate_from_fomc() -> tuple[float, float, str] | None:
             reverse=True,
         )
         if len(date_codes) < 2:
-            # The live calendar links every meeting of several years; under two links
-            # on the real page means its markup changed.
             if "meeting calendar" in html.lower():
                 record_failure(
                     "Fed rate parse", after_s=10 * 60, detail=f"{len(date_codes)} release links"
@@ -171,7 +149,6 @@ async def _fetch_fed_rate_from_fomc() -> tuple[float, float, str] | None:
 
         cur_rate = rates[0][0]
         run = next((i for i, (r, _) in enumerate(rates) if r != cur_rate), len(rates))
-        # Decision date = the oldest statement still carrying the current rate.
         cur_date = rates[run - 1][1]
         prev_rate = rates[run][0] if run < len(rates) else cur_rate
 
@@ -195,7 +172,6 @@ async def _fetch_fed_rate_from_fomc() -> tuple[float, float, str] | None:
 def _accept_rate(
     key: str, label: str, cur_rate: float, prev_rate: float, date_str: str
 ) -> tuple[float, float, str] | None:
-    """Range and jump check shared by every policy-rate source; caches and returns on pass."""
     if not (_RATE_SANITY_MIN <= cur_rate <= _RATE_SANITY_MAX):
         logger.warning("%s rate validation failed: %.2f%%", label, cur_rate)
         return None
@@ -226,7 +202,6 @@ def _accept_rate(
 
 
 def _decision_date(pairs: list[tuple[str, str]], cur_rate: float) -> str:
-    """Decision date: first point of the current-rate run (the last point is today's redraw)."""
     idx = len(pairs) - 1
     while idx > 0 and float(pairs[idx - 1][1]) == cur_rate:
         idx -= 1
@@ -237,7 +212,6 @@ _ECOS_WINDOW_DAYS = 3 * 366
 
 
 async def _fetch_bok_rate_from_web() -> tuple[float, float, str] | None:
-    """Parse BOK English official page -> (current_rate, prev_rate, date_str). None on failure."""
     cached = _rate_cache.get("bok")
     if cached is not None:
         return cached
@@ -253,10 +227,8 @@ async def _fetch_bok_rate_from_web() -> tuple[float, float, str] | None:
 
         # Remove JS block comments first: they hold commented-out old arrays.
         html_nc = re.sub(r"/\*.*?\*/", "", html, flags=re.DOTALL)
-        # Last entry may have extra chars after date: ["2026/03/21 13", ...]
         pairs = re.findall(r'\["(\d{4}/\d{2}/\d{2})[^"]*",\s*([\d.]+)\]', html_nc)
         if len(pairs) < 2:
-            # "Base Rate" marks the real rate page (not a maintenance body).
             if "base rate" in html.lower():
                 record_failure(
                     "BOK rate parse", after_s=10 * 60, detail=f"web: {len(pairs)} chart points"
@@ -269,12 +241,10 @@ async def _fetch_bok_rate_from_web() -> tuple[float, float, str] | None:
                 (float(r) for _, r in reversed(pairs[:-1]) if float(r) != cur_rate),
                 cur_rate,
             )
-            # Decision date (YY.MM.DD), not the chart's trailing present-day point.
             dt = _decision_date(pairs, cur_rate)[2:].replace("/", ".")
 
             result = _accept_rate("bok", "BOK", cur_rate, prev_rate, dt)
             if result is None:
-                # Falls through to ECOS like a page without chart data.
                 record_failure(
                     "BOK rate parse", after_s=10 * 60, detail=f"web: sanity reject {cur_rate}"
                 )
@@ -300,20 +270,17 @@ async def _fetch_bok_rate_from_web() -> tuple[float, float, str] | None:
                 j = await r.json(content_type=None)
             rows = j.get("StatisticSearch", {}).get("row", [])
             if rows:
-                # Daily series: the last row is today's redraw of the standing rate,
-                # same trailing-run reading as the web chart.
                 ecos_pairs = sorted((str(row["TIME"]), str(row["DATA_VALUE"])) for row in rows)
                 cur_rate = float(ecos_pairs[-1][1])
                 prev_rate = next(
                     (float(r) for _, r in reversed(ecos_pairs[:-1]) if float(r) != cur_rate),
                     cur_rate,
                 )
-                time_str = _decision_date(ecos_pairs, cur_rate)  # YYYYMMDD
+                time_str = _decision_date(ecos_pairs, cur_rate)
                 date_label = f"{time_str[2:4]}.{time_str[4:6]}.{time_str[6:8]}"
                 result = _accept_rate("bok", "ECOS BOK", cur_rate, prev_rate, date_label)
                 if result:
                     logger.info("ECOS API BOK rate collected: %.2f%% (%s)", cur_rate, date_label)
-                    # Own label: an ECOS success must not reset the web-parse streak.
                     record_success("ECOS BOK parse")
                     record_success("BOK rate")
                     return result

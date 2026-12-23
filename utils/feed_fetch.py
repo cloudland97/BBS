@@ -1,5 +1,3 @@
-"""Daily Feed — data collector (parallel section fetch)."""
-
 import asyncio
 import logging
 from datetime import datetime
@@ -29,7 +27,6 @@ _QINGDAO_LAT, _QINGDAO_LON, _QINGDAO_TZ = _qingdao["lat"], _qingdao["lon"], _qin
 
 
 async def collect_feed_data() -> dict:
-    """Gather the feed sections in parallel. Never raises; failures become None."""
     from utils.morning_fetch import fetch_kma_forecast, fetch_special_date
     from utils.market_fetch import fetch_market_data
     from utils.ark_fetch import fetch_ark_trades

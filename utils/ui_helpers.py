@@ -1,5 +1,3 @@
-"""Shared helpers for discord.ui Views."""
-
 import asyncio
 import datetime
 import logging
@@ -14,7 +12,6 @@ from utils.tasks import fire_and_forget
 logger = logging.getLogger(__name__)
 
 
-# Interaction ids routed to a live view or modal; the expired-panel fallback skips these.
 _HANDLED_IDS: OrderedDict[int, None] = OrderedDict()
 _HANDLED_MAX = 512
 
@@ -34,7 +31,6 @@ _GENERIC_CALLBACKS = frozenset({"callback", "cb"})
 
 
 def _item_label(view, interaction, fallback: str) -> str:
-    """Label from the clicked item's custom_id prefix or callback name; else *fallback*."""
     if type(view) is not BotLayoutView:
         return fallback
     custom_id = (getattr(interaction, "data", None) or {}).get("custom_id")
@@ -50,7 +46,6 @@ def _item_label(view, interaction, fallback: str) -> str:
 async def _interaction_gate(
     interaction: discord.Interaction, usage_label: str, count_rate: bool = True
 ) -> bool:
-    """Run the shared guardian / rate-limit gate for a UI interaction — shared by BotView and BotModal so a modal cannot bypass button checks."""
     from utils.guardian import check as guardian_check
     from utils.rate_guard import check_user_rate
 
@@ -78,7 +73,6 @@ async def _interaction_gate(
 
 
 def _counts_rate(view, interaction) -> bool:
-    # Items marked rate_free = True only edit locally and skip the per-user window.
     custom_id = (getattr(interaction, "data", None) or {}).get("custom_id")
     for item in view.walk_children():
         if custom_id is not None and getattr(item, "custom_id", None) == custom_id:
@@ -87,12 +81,11 @@ def _counts_rate(view, interaction) -> bool:
 
 
 async def reply_expired(interaction: discord.Interaction) -> None:
-    """Tell the clicker this panel no longer works, unless something already responded."""
     if interaction.response.is_done():
         return
     try:
         await interaction.response.send_message(_t("panel_expired"), ephemeral=True)
-    except Exception as e:  # NotFound, HTTPException, or InteractionResponded from a racing handler
+    except Exception as e:
         logger.debug("expired-panel reply failed: %s %s", type(e).__name__, e)
 
 
@@ -108,7 +101,6 @@ _EDIT_WINDOW = datetime.timedelta(minutes=14)
 
 
 def _cap_timeout(view) -> None:
-    # Runs in interaction_check, before discord.py re-arms the timeout from view.timeout.
     message = view.message
     if message is None or not view.timeout:
         return
@@ -117,10 +109,6 @@ def _cap_timeout(view) -> None:
 
 
 class BotView(discord.ui.View):
-    """Base View with guardian checks (account age, lockdown, per-user + global rate limits) on all
-    component interactions; new Views inherit it instead of discord.ui.View. Set ``message`` after
-    sending to get an expiry notice when the timeout elapses."""
-
     message = None
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
@@ -135,7 +123,6 @@ class BotView(discord.ui.View):
         if self.message is None:
             return
         _disable_all(self)
-        # Append, not replace: a DM's content line is its push-preview summary.
         old = getattr(self.message, "content", "") or ""
         content = f"{old}\n{_t('panel_expired')}" if old else _t("panel_expired")
         try:
@@ -145,8 +132,6 @@ class BotView(discord.ui.View):
 
 
 class BotLayoutView(discord.ui.LayoutView):
-    """Components V2 counterpart of BotView, behind the same gate."""
-
     message = None
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
@@ -175,9 +160,6 @@ class BotLayoutView(discord.ui.LayoutView):
 
 
 class BotModal(discord.ui.Modal):
-    """Base Modal carrying the same gate as BotView: modals reach on_submit through their own
-    interaction (never a View), so a plain discord.ui.Modal would run no guardian check."""
-
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         label = "modal:" + type(self).__name__.lower().replace("modal", "").replace("_", "")
         return await _interaction_gate(interaction, label)
@@ -189,8 +171,6 @@ async def owner_check(
     *,
     silent: bool = False,
 ) -> bool:
-    """Return True if the interaction user matches *owner_id*; on failure, unless *silent*, send an
-    ephemeral 'wrong user' message. Callers should ``return`` when this returns False."""
     if interaction.user.id == owner_id:
         return True
     if not silent:

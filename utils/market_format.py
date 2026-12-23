@@ -23,12 +23,10 @@ logger = logging.getLogger(__name__)
 
 
 def _dw(s: str) -> int:
-    """East Asian display width — CJK chars count as 2 columns."""
     return sum(2 if unicodedata.east_asian_width(c) in ("W", "F") else 1 for c in s)
 
 
 def _span_ticks(dts: list[datetime], key) -> list[tuple[float, datetime]]:
-    """One tick at the centre of each run of equal key(dt); runs under half the longest are skipped."""
     runs: list[list[int]] = []
     for i, dt in enumerate(dts):
         if runs and key(dts[runs[-1][0]]) == key(dt):
@@ -40,7 +38,6 @@ def _span_ticks(dts: list[datetime], key) -> list[tuple[float, datetime]]:
 
 
 def _chart_x_ticks(dts: list[datetime], range_str: str) -> list[tuple[float, str]]:
-    """X ticks: days for 1 week, Mondays for 1 month, months otherwise (January shows the year)."""
     if not dts:
         return []
     if range_str == "5d":
@@ -53,7 +50,6 @@ def _chart_x_ticks(dts: list[datetime], range_str: str) -> list[tuple[float, str
         ]
     spans = _span_ticks(dts, lambda d: (d.year, d.month))
     if len(spans) > 7:
-        # More than 7 month labels crowd a phone-width image; keep every other one, January included.
         jan = next((i for i, (_, d) in enumerate(spans) if d.month == 1), len(spans) - 1)
         spans = spans[jan % 2 :: 2]
     return [
@@ -67,11 +63,10 @@ def _chart_x_ticks(dts: list[datetime], range_str: str) -> list[tuple[float, str
     ]
 
 
-_RENDER_LOCK = threading.Lock()  # pyplot global state is not thread-safe
+_RENDER_LOCK = threading.Lock()
 
 
 def generate_market_chart(label: str, history: dict, range_str: str = "3mo"):
-    """Return market price chart as BytesIO PNG. Returns None if no data."""
     from datetime import datetime as _datetime
     from utils.charts import _render_line_chart
 
@@ -81,8 +76,6 @@ def generate_market_chart(label: str, history: dict, range_str: str = "3mo"):
     if not timestamps or not closes:
         return None
 
-    # Yahoo timestamps are epoch UTC; label them in KST explicitly rather than
-    # relying on the server's local zone happening to be KST.
     dts = [_datetime.fromtimestamp(t, tz=KST) for t in timestamps]
 
     def _fmt(v: float) -> str:
@@ -96,7 +89,6 @@ def generate_market_chart(label: str, history: dict, range_str: str = "3mo"):
         "1y": "mkt_period_1y",
     }
     period_label = _t(_PERIOD_KEYS.get(range_str, "mkt_period_3m"))
-    # Index levels are points, not money, so they take no currency suffix.
     is_index = any(a["label"] == label for a in MARKET_INDEX_ASSETS)
     suffix = f" ({currency})" if currency and not is_index else ""
     title = f"{label}{suffix}  [{period_label} {_t('mkt_price_trend')}]"
@@ -124,7 +116,6 @@ def _arrow(pct: float) -> str:
 
 
 def _dot(pct: float | None, lo: float = 0.2) -> str:
-    """Korean broker colors: red up, blue down, white flat or unknown."""
     if pct is None:
         return "⚪"
     if pct >= lo:
@@ -135,7 +126,6 @@ def _dot(pct: float | None, lo: float = 0.2) -> str:
 
 
 def _pct_cell(pct: float | None, price_str: str) -> str:
-    """Change-% cell: N/A when pct is None (no previous close), "" when the row has no data."""
     if pct is None:
         return "" if price_str == "N/A" else "N/A"
     return f"{_arrow(pct)}{abs(pct):.2f}%"
@@ -146,13 +136,11 @@ def _is_pct(pct) -> bool:
 
 
 def _fmt_inv_value(v: int) -> str:
-    """Format investor net buy/sell value with sign prefix."""
     sign = "+" if v >= 0 else ""
     return f"{sign}{v:,}"
 
 
 def _inv_cells(investors: dict | None, show_investors: bool) -> list[str]:
-    """KOSPI retail/foreign/institution net cells (NAVER values are KRW 100m units)."""
     if not show_investors:
         return []
     inv = investors or {}
@@ -197,7 +185,6 @@ _MSTR_AVG_MAX_USD = 500_000
 
 
 def mstr_trade_cell(filing: dict) -> str:
-    """'MM/DD 🔴 +N' (buy) or 🔵 -N (sale) from an 8-K filing; '' when date or qty is unusable."""
     try:
         d = datetime.strptime(filing.get("date") or "", "%Y-%m-%d")
         qty = int(filing["acquired"])
@@ -208,12 +195,10 @@ def mstr_trade_cell(filing: dict) -> str:
 
 
 def mstr_avg_ok(avg) -> bool:
-    """Outside this band the upstream fields are wrong (units or company), not a cost basis."""
     return isinstance(avg, (int, float)) and _MSTR_AVG_MIN_USD <= avg <= _MSTR_AVG_MAX_USD
 
 
 def _build_mstr_line(treasury: dict | None) -> str | None:
-    """Strategy BTC holdings, average cost and latest 8-K trade; the 8-K wins over lagging CoinGecko."""
     if not treasury:
         return None
 
@@ -239,7 +224,6 @@ def _build_mstr_line(treasury: dict | None) -> str | None:
 
 
 _EX_BY_SYMBOL = {e["symbol"]: e for e in EXRATE_SPEC}
-# (smbs symbol, card display label, number format), in EXRATE_CARD_ORDER.
 _EX_LABELS = [
     (e["symbol"], e["card_label"], e["card_fmt"])
     for e in (_EX_BY_SYMBOL[sym] for sym in EXRATE_CARD_ORDER)
@@ -249,7 +233,6 @@ _EX_TO_REER = {e["symbol"]: e["reer_cc"] for e in EXRATE_SPEC}
 
 
 def krw_per_don_from_usd_oz(usd_per_oz: float, usd_krw: float) -> float:
-    """USD per troy ounce (31.1035 g) -> KRW per don (3.75 g); market card and feed share it."""
     return usd_per_oz * usd_krw / 31.1035 * 3.75
 
 
@@ -258,7 +241,6 @@ def _commodity_rows(
     coin: dict[str, CoinQuote],
     smbs_usd: float | None,
 ) -> list[tuple[dict, tuple]]:
-    """(asset, row) pairs for WTI, gold, silver, BTC in MARKET_COMMODITY_ASSETS order."""
 
     def yf_row(sym: str, name: str, fmt: str = ",.0f") -> tuple:
         d = yf.get(sym)
@@ -267,7 +249,6 @@ def _commodity_rows(
         return _market_row(sym, name, "$" + format(d["price"], fmt), d["change_pct"])
 
     def krw_metal_row(usd_sym: str, name: str) -> tuple:
-        """Gold/silver USD/oz -> KRW per don; change % stays the USD move (the caption says so)."""
         d_metal = yf.get(usd_sym)
         usd_rate = smbs_usd
         if d_metal is None or not usd_rate:
@@ -277,7 +258,6 @@ def _commodity_rows(
         return _market_row(usd_sym, name, "₩" + format(krw_per_don, ",.0f"), pct)
 
     def _coin_row(sym: str, name: str) -> tuple:
-        """Read coin price and change% from CoinGecko coin data dict."""
         d = coin.get(sym)
         if d is None or d.get("price") is None:
             return _market_row(sym, name, "N/A", None)
@@ -296,7 +276,6 @@ def _commodity_rows(
 
 
 def _ex_date_tag(ex_date: str) -> str:
-    """ex_date is "YYYY.MM.DD" or similar; return " MM/DD" ("" when empty)."""
     if not ex_date:
         return ""
     date_parts = ex_date.replace("-", ".").split(".")
@@ -304,7 +283,6 @@ def _ex_date_tag(ex_date: str) -> str:
 
 
 def _reer_name(reer: dict) -> str:
-    """REER label with its month; every entry shares one "YYYY-MM" BIS period."""
     period_label = next((v[2] for v in reer.values()), "") or ""
     try:
         period_label = _t("mkt_reer_month").format(m=int(period_label.split("-")[1]))
@@ -314,7 +292,6 @@ def _reer_name(reer: dict) -> str:
 
 
 def _card_quote(label: str, price_str: str, pct, unit: str = "") -> str:
-    """Card value row: color dot, name, bold price, arrow change."""
     pct = pct if _is_pct(pct) else None
     if price_str == "N/A":
         return f"{_dot(None)} {label} N/A"
@@ -324,7 +301,6 @@ def _card_quote(label: str, price_str: str, pct, unit: str = "") -> str:
 
 
 def _next_meeting(meetings, today) -> str:
-    """Next scheduled decision from config as a ' · next MM/DD' tag; '' when none is listed yet."""
     nxt = min((m for m in meetings if m >= today), default=None)
     return f" · {_t('card_rate_next').format(d=f'{nxt:%m/%d}')}" if nxt else ""
 
@@ -333,24 +309,20 @@ def _card_rate_row(name: str, pair: tuple | None, next_tag: str = "") -> str:
     if pair is None:
         return f"{name} N/A{next_tag}"
     if len(pair) == 2:
-        # fetch_market_data's dateless fallback: a remembered rate, so no move arrow.
         return f"{name} **{pair[0]:.2f}%** {_t('card_rate_stale_tag')}{next_tag}"
     diff = pair[0] - pair[1]
     move = "─" if abs(diff) < 0.001 else ("▲" if diff > 0 else "▼") + f"{abs(diff):.2f}%p"
     line = f"{name} **{pair[0]:.2f}%** {move}"
     if len(pair) > 2 and pair[2]:
-        # Decision date is "YY.MM.DD" (market_fetch); show MM/DD.
         d = pair[2].split(".")
         line += " · " + (f"{d[1]}/{d[2]}" if len(d) == 3 else pair[2])
     return line + next_tag
 
 
 def _card_flow_line(investors: dict | None, now: datetime) -> str | None:
-    """KOSPI investor flows tagged live (KRX session, today's NAVER bizdate) or with the close date."""
     cells = _inv_cells(investors, True)
     if not cells:
         return None
-    # fetch_investor_trends stores the NAVER bizdate as "YY.MM.DD".
     d = (((investors or {}).get("kospi") or {}).get("date") or "").split(".")
     dated = len(d) == 3 and all(p.isdigit() for p in d)
     is_today = not dated or d == now.strftime("%y.%m.%d").split(".")
@@ -372,7 +344,6 @@ def _card_flow_line(investors: dict | None, now: datetime) -> str | None:
 
 
 def _card_streak_line(investors: dict | None) -> str | None:
-    """KOSPI foreign/institution runs of 3+ same-direction days; None when neither qualifies."""
     streak = (((investors or {}).get("kospi") or {}).get("streak")) or {}
     cells = []
     for key, who in (("foreign", "inv_foreign"), ("inst", "inv_inst")):
@@ -393,7 +364,6 @@ def build_market_card(
     show_reer: bool = True,
     treasury: dict | None = None,
 ) -> "Card":
-    """Market card: rates, exchange rates, indices, commodities (+ MSTR line from treasury)."""
     from utils.cards import ACCENT_MARKET, Card
 
     now = datetime.now(KST)
@@ -430,7 +400,6 @@ def build_market_card(
             if sym not in ex_diffs:
                 lines.append(f"⚪ {name} **{format(val, fmt)}**")
                 continue
-            # smbs already signs diff to match updown, so the arrow would double it.
             diff = abs(ex_diffs[sym])
             up = ex_ups.get(sym, "3")
             dot, arrow = EXRATE_DOT.get(up, "⚪"), EXRATE_ARROW.get(up, "─")
@@ -472,7 +441,6 @@ def build_market_card(
     lines.append("-# " + " · ".join([*notes, _t("card_mkt_commo_note")]))
     sections.append("\n".join(lines))
 
-    # Push preview: KOSPI first, only indices that have a price.
     summary_cells = []
     for r in sorted(index_rows, key=lambda r: r[0] != "^KS11"):
         if r[2] == "N/A":

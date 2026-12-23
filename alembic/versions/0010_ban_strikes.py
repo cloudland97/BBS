@@ -1,10 +1,3 @@
-"""Add ban_strikes for repeat-offender rate-limit escalation.
-
-Revision ID: 0010
-Revises: 0009
-Create Date: 2026-08-21
-"""
-
 from alembic import op
 
 revision = "0010"

@@ -1,11 +1,3 @@
-"""Operator-alert delivery: the HTML markup must survive arbitrary log text.
-
-The alert channel forwards ERROR records, and a Python traceback routinely
-carries <module>, <lambda> or <Handle ...>. Interpolated raw into an HTML
-message those read as markup and Telegram answers 400, so the alerts most
-worth sending were the ones being dropped.
-"""
-
 import asyncio
 import logging
 import os
@@ -30,8 +22,6 @@ class _Resp:
 
 
 class _Session:
-    """Records every POST and answers with a scripted status per call."""
-
     def __init__(self, statuses):
         self._statuses = list(statuses)
         self.posts = []
@@ -67,7 +57,6 @@ class TestSendMarkupFallback:
 
 
 def test_alerts_raised_offline_survive_a_restart_and_arrive_in_order(wired, monkeypatch):
-    """They used to be dropped: only their count reached the operator."""
     import utils.http_session as hs
 
     def _offline():

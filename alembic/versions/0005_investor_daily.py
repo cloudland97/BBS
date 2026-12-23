@@ -1,10 +1,3 @@
-"""Add investor_daily table for weekly KOSPI investor accumulation.
-
-Revision ID: 0005
-Revises: 0004
-Create Date: 2026-05-21
-"""
-
 from alembic import op
 
 revision = "0005"

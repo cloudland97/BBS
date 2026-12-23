@@ -1,5 +1,3 @@
-"""ARK ticker search UI: select menu, manual input modal, paginated results."""
-
 import logging
 
 import discord
@@ -12,7 +10,6 @@ logger = logging.getLogger(__name__)
 
 
 async def _send_ark_ticker_result(followup, user_id: int, ticker: str) -> None:
-    """Fetch and send paginated ARK trade history for a ticker. Shared by select and modal."""
     from utils import fetch_ark_ticker_trades
     from utils.ark_format import format_ark_ticker_message
 
@@ -31,8 +28,6 @@ async def _send_ark_ticker_result(followup, user_id: int, ticker: str) -> None:
 
 
 class _ArkTickerPageView(BotView):
-    """Paginate through ticker trade history."""
-
     def __init__(self, user_id: int, ticker: str, trades: list, page: int):
         super().__init__(timeout=600)
         self._user_id = user_id
@@ -46,7 +41,7 @@ class _ArkTickerPageView(BotView):
         if not await owner_check(interaction, self._user_id):
             return
         button.disabled = True
-        self.stop()  # used pager: no expiry notice later
+        self.stop()
         try:
             await interaction.response.edit_message(view=self)
         except (discord.NotFound, discord.HTTPException) as e:
@@ -93,7 +88,6 @@ class _ArkTickerSearchModal(BotModal, title="ARK Ticker Search"):
 
 
 def ark_ticker_rows(user_id: int, tickers: list[tuple[str, str]]) -> list[discord.ui.ActionRow]:
-    """Recent-ticker select + manual input button as ActionRows for the ARK card."""
 
     async def select_callback(interaction: discord.Interaction):
         if not await owner_check(interaction, user_id):

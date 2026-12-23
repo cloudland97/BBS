@@ -47,7 +47,6 @@ def _players(roster_entry: dict) -> list[dict]:
 
 
 def parse_espn_match_stats(summary: dict) -> dict | None:
-    """Per-team stats (Spurs first) from an ESPN eng.1 summary; None when nothing usable."""
     boxes = (summary.get("boxscore") or {}).get("teams") or []
     rosters = summary.get("rosters") or []
     names = [(b.get("team") or {}).get("displayName", "") for b in boxes] or [
@@ -94,7 +93,6 @@ async def _fetch_event_stats(event_id: str) -> dict | None:
 
 
 async def fetch_espn_match_stats(kickoff: datetime) -> dict | None:
-    """Spurs PL post-match stats from ESPN (team + players); None when absent or on any failure."""
     day = kickoff.astimezone(timezone.utc).strftime("%Y%m%d")
     try:
         board = await _get_json(f"{_ESPN_PL_URL}/scoreboard?dates={day}")
@@ -142,7 +140,6 @@ def _side_section(side: dict) -> str | None:
 
 
 def format_match_stats_sections(stats: dict | None) -> list[str]:
-    """Card sections, one per team (Spurs first), for stats from fetch_espn_match_stats."""
     if not stats:
         return []
     return [sec for side in stats.get("sides") or [] if (sec := _side_section(side))]

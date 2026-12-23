@@ -1,5 +1,3 @@
-"""Escape from Tarkov news and server-status fetch, plus subscriber CRUD."""
-
 import html
 import re
 from datetime import datetime, timezone
@@ -39,7 +37,6 @@ _news_cache = TTLCache(ttl=300)
 
 
 def strip_markup(text: str, limit: int = 300) -> str:
-    """Plain text from HTML / Steam BBCode, whitespace collapsed, capped at `limit` chars."""
     text = re.sub(r"<[^>]+>", " ", text or "")
     text = re.sub(r"\[/?[a-zA-Z*][^\]]*\]", " ", text)
     text = re.sub(r"\{STEAM_CLAN_IMAGE\}\S*", " ", text)
@@ -102,8 +99,6 @@ async def _get(url: str, source: str) -> dict | list | None:
 
 
 async def fetch_tarkov_news(record: bool = True) -> list[dict]:
-    """Newest-first news items {key, alt_key, title, text, url, ts, type_id}; Steam when the site fails.
-    record=False keeps user-triggered calls out of the failure streak."""
     cached = _news_cache.get()
     if cached is not None:
         return cached
@@ -135,7 +130,6 @@ async def fetch_tarkov_news(record: bool = True) -> list[dict]:
 
 
 async def fetch_tarkov_status_messages() -> list[dict] | None:
-    """Raw status-page messages; None when the endpoint fails (counted for the operator alert)."""
     from utils.failure_alert import record_failure, record_success
 
     data = await _get(_STATUS_API, "Tarkov status")

@@ -1,5 +1,3 @@
-"""Morning briefing subscriber management — city config + DB helpers."""
-
 import json
 import logging
 
@@ -7,7 +5,6 @@ from utils.database import get_db
 
 logger = logging.getLogger(__name__)
 
-# (display_name, station_name (AQICN uid key), kma_nx, kma_ny)
 CITY_LIST: list[tuple[str, str, int, int]] = [
     ("서울 종로", "종로구", 60, 127),
     ("서울 강남", "강남구", 61, 125),
@@ -55,7 +52,6 @@ def _parse_intl(raw: str | None) -> list[str]:
 
 
 def get_morning_intl(user_id: int) -> list[str]:
-    """Return the user's world-city keys; the default pair when never chosen."""
     with get_db() as conn:
         row = conn.execute(
             "SELECT intl_cities FROM morning_subscribers WHERE user_id = ?", (user_id,)
@@ -64,7 +60,6 @@ def get_morning_intl(user_id: int) -> list[str]:
 
 
 def set_morning_intl(user_id: int, keys: list[str]) -> bool:
-    """Save world cities for an existing briefing row; False when the user has no row yet."""
     with get_db() as conn:
         cur = conn.execute(
             "UPDATE morning_subscribers SET intl_cities = ? WHERE user_id = ?",
@@ -74,7 +69,6 @@ def set_morning_intl(user_id: int, keys: list[str]) -> bool:
 
 
 def _parse_cities(raw: str) -> list:
-    """Decode a stored city list; ValueError when it is not one, so no writer treats it as empty."""
     cities = json.loads(raw)
     if not isinstance(cities, list):
         raise ValueError(f"cities is {type(cities).__name__}, not a list")
@@ -82,7 +76,6 @@ def _parse_cities(raw: str) -> list:
 
 
 def _read_cities(user_id: int) -> list:
-    """Stored cities, [] when there is no row; raises ValueError on a corrupt row."""
     with get_db() as conn:
         row = conn.execute(
             "SELECT cities FROM morning_subscribers WHERE user_id = ?", (user_id,)
@@ -91,7 +84,6 @@ def _read_cities(user_id: int) -> list:
 
 
 def get_morning_cities(user_id: int) -> list:
-    """Subscribed city display names for the user; for display only, as a corrupt row reads as []."""
     try:
         return _read_cities(user_id)
     except ValueError as e:
@@ -100,7 +92,6 @@ def get_morning_cities(user_id: int) -> list:
 
 
 def add_morning_city(user_id: int, display_name: str) -> None:
-    """Add one city; raises on a corrupt row instead of overwriting it."""
     cities = _read_cities(user_id)
     if display_name not in cities:
         cities.append(display_name)
@@ -114,7 +105,6 @@ def add_morning_city(user_id: int, display_name: str) -> None:
 
 
 def remove_morning_city(user_id: int, display_name: str) -> None:
-    """Remove one city (the row goes with the last one); raises on a corrupt row."""
     cities = _read_cities(user_id)
     if display_name in cities:
         cities.remove(display_name)
@@ -135,7 +125,6 @@ def is_morning_subscriber(user_id: int) -> bool:
 
 
 def get_all_morning_subscribers() -> dict:
-    """Return {uid_str: {"cities": [...], "intl": [...]}} for all subscribers."""
     with get_db() as conn:
         rows = conn.execute(
             "SELECT user_id, cities, intl_cities FROM morning_subscribers"

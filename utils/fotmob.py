@@ -1,6 +1,3 @@
-"""Korean team/player name mapping and odds helpers.
-No FotMob API calls: it began rejecting unsigned requests (2026-12-17)."""
-
 import json
 import logging
 import re
@@ -34,14 +31,11 @@ _LICENSED_BOOKS = (
 
 
 def licensed_book_name(raw: str) -> str | None:
-    """Short display name when *raw* starts with an allowlisted licensed book, else None (neutral)."""
-    # Whole-word match on the part before "_", so "bet365xyz" or "CoralBet" never borrow a licensed name.
     low = raw.split("_")[0].strip().lower() if "sky_bet" not in raw.lower() else "sky bet"
     return next((n for key, n in _LICENSED_BOOKS if low == key or low.startswith(key + " ")), None)
 
 
 def implied_pct(odds) -> tuple[int, int, int] | None:
-    """Margin-removed win/draw/win percentages summing to 100 (largest remainder)."""
     try:
         inv = [1 / float(o) for o in odds]
     except (TypeError, ValueError, ZeroDivisionError):
@@ -61,7 +55,6 @@ _team_ko_mtime: float | None = None
 
 
 def ko_team_name(name: str) -> str:
-    """Short Korean team name from utils/team_names_ko.json (re-read on change); the input when unlisted."""
     global _team_ko, _team_ko_mtime
     try:
         mtime = _TEAM_KO_PATH.stat().st_mtime
@@ -75,7 +68,6 @@ def ko_team_name(name: str) -> str:
     return _team_ko.get(name, name)
 
 
-# Spurs first: its hand-picked names win when both files list a player.
 _PLAYER_KO_PATHS = (
     Path(__file__).with_name("spurs_names_ko.json"),
     Path(__file__).with_name("pl_names_ko.json"),
@@ -94,7 +86,6 @@ def _name_key(name: str) -> str:
 
 
 def _load_name_table(path: Path) -> dict[str, str]:
-    # Per file, so a missing or broken league table never blanks the Spurs names.
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
@@ -120,7 +111,6 @@ def _reload_player_ko() -> None:
 
 
 def ko_player_name(name: str) -> str:
-    """Short Korean name of a Premier League player (utils/*_names_ko.json); the input when unlisted."""
     global _player_ko_mtimes
     try:
         mtimes = tuple(p.stat().st_mtime if p.exists() else 0.0 for p in _PLAYER_KO_PATHS)
@@ -144,7 +134,6 @@ def ko_player_name(name: str) -> str:
         }
         if len(cands) == 1:
             return cands.pop()
-        # Spurs mononyms ("Sávio") arrive as the first token of a longer legal name.
         return _spurs_mononyms.get(key.split(" ", 1)[0], name)
     except (OSError, ValueError, AttributeError, TypeError) as e:
         logger.warning("player name table unreadable: %s %s", type(e).__name__, e)

@@ -1,6 +1,3 @@
-"""ESPN South Korea NT lineup and live key events (unofficial site API, measured 2026-11-14).
-Endpoints: teams/451/schedule[?fixture=true], {league}/summary?event={id}. Self-check label: "KOR lineup"."""
-
 import json
 import logging
 from datetime import datetime, timedelta, timezone
@@ -19,7 +16,6 @@ _EVENT_TOLERANCE = timedelta(hours=3)
 
 _schedule_cache = TTLKeyCache(default_ttl=1800)
 
-# ESPN league.name substring -> i18n key; qualifiers before their finals ("World Cup Qualifying - AFC").
 _COMP_KEYS = (
     ("Friendly", "kor_comp_friendly"),
     ("World Cup Qualifying", "kor_comp_wc_qual"),
@@ -31,7 +27,6 @@ _COMP_KEYS = (
 
 
 def ko_competition(name: str) -> str:
-    """Korean competition name for an ESPN league name; the input when unknown."""
     from utils.i18n import t as _t
 
     for needle, key in _COMP_KEYS:
@@ -56,12 +51,10 @@ _logged_unknown: set[str] = set()
 _KO_NAMES_PATH = Path(__file__).with_name("kor_nt_names_espn.json")
 _ko_names: dict[str, str] | None = None
 _ko_names_mtime: float | None = None
-# ("espn:<athlete id>", English name) of Korea players shown without a Korean name.
 _missing_ko: set[tuple[str, str]] = set()
 
 
 def ko_name_espn(athlete_id, fallback: str) -> str:
-    """Korean name for a Korea NT player by ESPN athlete id (utils/kor_nt_names_espn.json)."""
     global _ko_names, _ko_names_mtime
     try:
         mtime = _KO_NAMES_PATH.stat().st_mtime
@@ -71,7 +64,7 @@ def ko_name_espn(athlete_id, fallback: str) -> str:
             _ko_names_mtime = mtime
     except (OSError, ValueError) as e:
         logger.warning("kor_nt_names_espn.json unreadable: %s %s", type(e).__name__, e)
-        return fallback  # not cached: the next call retries the file
+        return fallback
     name = _ko_names.get(str(athlete_id))
     if name:
         return name
@@ -81,14 +74,12 @@ def ko_name_espn(athlete_id, fallback: str) -> str:
 
 
 def pop_missing_espn_names() -> set[tuple[str, str]]:
-    """Korea players rendered in English since the last call, ids prefixed "espn:"."""
     out = set(_missing_ko)
     _missing_ko.clear()
     return out
 
 
 async def find_espn_event(kickoff_kst: datetime) -> tuple[str, str] | None:
-    """(event id, league slug) of the Korea fixture within 3 h of *kickoff_kst*; None when absent."""
     data = _schedule_cache.get("kor")
     if data is None:
         try:
@@ -113,7 +104,6 @@ async def find_espn_event(kickoff_kst: datetime) -> tuple[str, str] | None:
 
 
 async def fetch_kor_results() -> list[dict] | None:
-    """Past Korea events (id, date, league.slug), newest first, cached 30 min; None on failure."""
     data = _schedule_cache.get("kor_results")
     if data is None:
         try:
@@ -130,7 +120,6 @@ async def fetch_kor_results() -> list[dict] | None:
 
 
 async def fetch_espn_summary(event_id: str, league: str) -> dict | None:
-    """Live ESPN match summary, uncached; None on any failure."""
     try:
         url = f"{_BASE}/{league}/summary?event={event_id}"
         async with get_session().get(url, headers=_HEADERS, timeout=T_FAST) as r:
@@ -152,7 +141,6 @@ def _is_kor(team: dict | None) -> bool:
 
 
 def score_line(summary: dict, events: list[dict] | None = None) -> str:
-    """'{home} {hs} - {as} {away}', Korean names; a side's score is at least its parsed goals."""
     try:
         sides = _competitors(summary)
         parts, scores = [], []
@@ -168,7 +156,6 @@ def score_line(summary: dict, events: list[dict] | None = None) -> str:
 
 
 def parse_espn_lineup(summary: dict) -> dict | None:
-    """Both XIs as {"league", "sides": [home, away]}; None unless each roster has 11 starters."""
     try:
         sides = []
         for ros in sorted(summary["rosters"], key=lambda r: r["homeAway"] != "home"):
@@ -204,12 +191,11 @@ def parse_espn_lineup(summary: dict) -> dict | None:
 
 
 def parse_espn_events(summary: dict) -> list[dict]:
-    """Key events as {id, kind, side, minute, player, assist, off}; unsupported types are skipped."""
     out = []
     for ev in summary.get("keyEvents") or []:
         try:
             if (ev.get("period") or {}).get("number", 0) >= 5:
-                continue  # penalty shootout
+                continue
             etype = ev["type"]["type"]
             # Goals come refined by technique ("goal---header", 2026-11-14 KSA-KOR 59').
             kind = _KINDS.get(etype) or ("goal" if etype.startswith("goal---") else None)
@@ -229,7 +215,6 @@ def parse_espn_events(summary: dict) -> list[dict]:
             athletes = [p.get("athlete") or {} for p in ev.get("participants") or []]
             names = [a.get("displayName", "") for a in athletes] + ["", ""]
             player_raw = names[0]
-            # The scorer of an own goal plays for the side the event is not filed under.
             if (side == "kor") != (kind == "own_goal"):
                 names = [
                     ko_name_espn(a.get("id"), n) if n else n
@@ -241,7 +226,6 @@ def parse_espn_events(summary: dict) -> list[dict]:
                 player, assist, off = names[0], names[1], ""
             else:
                 player, assist, off = names[0], "", ""
-            # "45'+1'" -> "45+1": every apostrophe goes, the formatter adds one back.
             minute = (ev.get("clock") or {}).get("displayValue", "").replace("'", "")
             out.append(
                 {
@@ -261,7 +245,6 @@ def parse_espn_events(summary: dict) -> list[dict]:
 
 
 def parse_espn_result(summary: dict) -> dict | None:
-    """Finished-match summary for format_fotmob_result_card; None unless completed; no shootout kicks."""
     try:
         comp = summary["header"]["competitions"][0]
         status = comp["status"]["type"]

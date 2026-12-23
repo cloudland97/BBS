@@ -1,8 +1,3 @@
-"""Tests for utils/pulselive_lineup.py — the Pulselive lineup fallback.
-
-conftest.py stubs discord, aiohttp, dotenv, and provides a temp DB fixture.
-"""
-
 import asyncio
 from datetime import datetime
 from unittest.mock import AsyncMock, patch
@@ -14,8 +9,6 @@ from utils.i18n import t as _t
 
 class TestFetchPulseliveLineupStarterCountGuard:
     def test_unpublished_lineup_returns_none(self):
-        """Fewer than 11 starters per side means the team sheet is not published yet —
-        sending it as fact to subscribers cannot be recalled."""
         assert self._lineup(home_starters=10) is None
         assert self._lineup(home_starters=11)["home_team"] == "Tottenham Hotspur"
 
@@ -57,8 +50,6 @@ class TestFetchPulseliveLineupStarterCountGuard:
 
 class TestFetchPulseliveResultOwnGoal:
     def test_an_own_goal_is_suffixed_not_bare(self):
-        """An Own goal event names the opposing player under the benefiting
-        team's side; printing it bare would misattribute the goal as ours."""
         kickoff = datetime(2026, 9, 19, 20, 0, tzinfo=ZoneInfo("Asia/Seoul"))
         fake_envelope = {
             "matchId": "12345",
@@ -95,10 +86,6 @@ class TestFetchPulseliveResultOwnGoal:
 
 
 class TestFetchPulseliveResultSettlement:
-    """The /v2 envelope's `resultType` and penalty fields decide whether a result
-    DM goes out and what it says. Measured 2026-09-20: `period` is `FullTime` at
-    the 90min whistle AND after extra time, so `period` alone cannot gate the send."""
-
     def _result(self, envelope_extra):
         kickoff = datetime(2026, 9, 19, 20, 0, tzinfo=ZoneInfo("Asia/Seoul"))
         envelope = {

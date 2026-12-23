@@ -1,5 +1,3 @@
-"""Shared market asset definitions for bbmk and charts."""
-
 MARKET_INDEX_ASSETS = [
     {"label": "NASDAQ", "symbol": "^IXIC", "price_fmt": ",.0f"},
     {"label": "KOSPI", "symbol": "^KS11", "price_fmt": ",.0f"},
@@ -71,12 +69,8 @@ EXRATE_SPEC = (
     },
 )
 
-# Card exrate section order: USD first, then EUR; DM/feed/fetch follow the
-# conId order above.
 EXRATE_CARD_ORDER = ("USD", "EUR", "JPY", "CNH")
 
-# updown code -> arrow / color dot. Shared by the market card, exchange DM,
-# and feed exchange line (feed uses only the arrow half).
 EXRATE_ARROW = {"0": "▲", "1": "▼", "3": "─", "2": "▲"}
 EXRATE_DOT = {
     "0": "\U0001f534",

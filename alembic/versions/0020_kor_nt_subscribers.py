@@ -1,10 +1,3 @@
-"""Add kor_nt_subscribers (South Korea national team DM subscribers).
-
-Revision ID: 0020
-Revises: 0019
-Create Date: 2026-11-10
-"""
-
 from alembic import op
 
 revision = "0020"

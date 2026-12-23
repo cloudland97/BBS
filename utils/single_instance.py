@@ -1,20 +1,15 @@
-"""Single-instance guard: run.bat's kill filter misses a `python bot.py` started from the
-project dir, so a second process fails an exclusive lock in data/ and exits (OS frees it on death)."""
-
 import logging
 import os
 import sys
 
 logger = logging.getLogger(__name__)
 
-# Kept alive for the process lifetime: closing the handle releases the lock.
 _lock_file = None
 
 DEFAULT_LOCK_PATH = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "bot.lock")
 
 
 def _try_lock(handle) -> bool:
-    """Take an exclusive non-blocking lock. False means another process holds it."""
     try:
         if sys.platform == "win32":
             import msvcrt
@@ -56,7 +51,6 @@ def acquire(lock_path: str = DEFAULT_LOCK_PATH) -> bool:
 
 
 def acquire_or_exit(lock_path: str = DEFAULT_LOCK_PATH) -> None:
-    """Exit with a clear message when another instance is already running."""
     if acquire(lock_path):
         return
     logger.critical(

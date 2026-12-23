@@ -1,5 +1,3 @@
-"""Guard: the morning tick sends each subscriber's schedule exactly once, inside the briefing or alone."""
-
 import asyncio
 import os
 import sys
@@ -25,7 +23,6 @@ def test_each_user_gets_one_dm_and_the_schedule_at_most_once(monkeypatch):
     import loops.content as content
     from utils import today_schedule
 
-    # 1: morning + event, 2: morning only, 3: event only, 4: subscribed, no event.
     async def _briefing(cities, intl):
         return (None, [], [{"name": "x", "aq": 1, "wx": None}], [])
 
@@ -57,7 +54,6 @@ def test_each_user_gets_one_dm_and_the_schedule_at_most_once(monkeypatch):
 
     _tick(datetime(2026, 12, 19, 8, 30, 10, tzinfo=KST))
     _tick(datetime(2026, 12, 19, 8, 31, 0, tzinfo=KST))
-    # A restart later that morning: the catch-up pass must not resend anything.
     _tick(datetime(2026, 12, 19, 9, 20, 0, tzinfo=KST), armed=True)
 
     title = today_schedule._t("today_sched_title")

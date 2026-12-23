@@ -1,5 +1,3 @@
-"""Treasury alert loop: polls SEC EDGAR for new Strategy BTC purchase/sale 8-Ks."""
-
 import logging
 from datetime import datetime, timedelta
 
@@ -57,7 +55,7 @@ async def treasury_loop():
         return
     now = datetime.now(ET)
     if _nothing_new_possible(now):
-        fire_and_forget(_warm_stores(False), "treasury_warm")  # panel clicks read the stores
+        fire_and_forget(_warm_stores(False), "treasury_warm")
         return
 
     purchases = await check_new_purchases()
@@ -71,7 +69,6 @@ async def treasury_loop():
 
 
 async def _warm_stores(new_filing: bool) -> None:
-    # Filed 8-Ks never change: refetch the stored list only when empty, aged, or a new one landed.
     if new_filing or filings_store_due():
         if not await warm_filings_store() and new_filing:
             invalidate_filings_store()
@@ -82,13 +79,11 @@ async def _warm_stores(new_filing: bool) -> None:
 
 
 async def _send_purchases(purchases: list[dict]) -> bool:
-    """True when a released send needs another poll to retry it."""
     if not purchases:
         return False
 
     uids = get_treasury_subscribers()
     if not uids:
-        # No audience: drop on fetch instead of re-fetching every poll.
         for purchase in purchases:
             for key in purchase["_claim_keys"]:
                 mark_notification_sent("treasury", key)
@@ -124,7 +119,6 @@ async def _send_purchases(purchases: list[dict]) -> bool:
                 result.delivered,
             )
         elif result.status == "gave_up":
-            # Zero-delivery budget exhausted: the filing is dropped for good, so ERROR.
             logger.error(
                 "treasury alert send failed (%s/%s): status=%s delivered=%d",
                 purchase.get("company_key"),

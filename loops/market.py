@@ -1,5 +1,3 @@
-"""Market background loops: market_loop, ark_loop, rate_alert_loop."""
-
 import asyncio
 import logging
 import time
@@ -54,14 +52,9 @@ from loops.context import (
     within_window,
 )
 
-# Hard timeout for the ark_loop body to prevent indefinite hangs.
-# Covers the worst-case stacked timeouts: arkfunds trades+holdings (30s each),
-# stockcircle scrape (2x 30s), cathiesark (30s), YF trade prices (many 10s gathered).
 _ARK_LOOP_TIMEOUT_SEC = 180
 _ARK_SEND_WATCHDOG_SEC = 900
 
-# ark_loop is once-daily, so its 24h heartbeat gap is by design; external monitors
-# rely on utils.loop_registry.stale_threshold_sec to scale the staleness limit per loop.
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +64,6 @@ _ctx: "LoopContext | None" = None
 
 
 def setup(ctx: "LoopContext") -> None:
-    """Store shared context needed by loops in this module."""
     global _ctx
     _ctx = ctx
 
@@ -83,8 +75,6 @@ def setup(ctx: "LoopContext") -> None:
 
 
 _CLOSE_LABEL = "mkt_label_kospi_close"
-# Catch-up retries are spaced and capped so a persistent failure cannot refetch every
-# 30 s until KOSPI_CLOSE_CATCHUP_UNTIL_HM (see docs/DECISIONS.md morning catch-up).
 _CATCHUP_RETRY_SEC = 300
 _CATCHUP_MAX_ATTEMPTS = 6
 _ZERO_DELIVERY_GIVE_UP_S = _CATCHUP_MAX_ATTEMPTS * _CATCHUP_RETRY_SEC
@@ -93,7 +83,6 @@ _catchup_next_try: dict[str, float] = {}
 
 
 def _note_close_failure(label_key: str, state_key: str, in_catchup: bool) -> None:
-    """Refund a catch-up attempt lost to a dropped socket; page once (ERROR reaches Telegram) when the last one fails."""
     if label_key != _CLOSE_LABEL:
         return
     if in_catchup and not _discord_up():
@@ -109,7 +98,6 @@ def _note_close_failure(label_key: str, state_key: str, in_catchup: bool) -> Non
 
 
 def _discord_up() -> bool:
-    """False while the gateway socket is down (same signal as keep_alive_loop); a bot without ``ws`` counts as up."""
     bot = _ctx.bot
     if not hasattr(bot, "ws"):
         return True
@@ -125,7 +113,6 @@ async def market_loop():
     now = datetime.now(KST)
     now_et = datetime.now(ET)
 
-    # KRX holidays (Nager.Date, once a day, fail-open) gate KOSPI alerts on real trading days.
     await refresh_krx_holidays(now.year)
 
     alert_times: dict[str, str] = {}
@@ -184,7 +171,6 @@ async def market_loop():
             now, int(hm[:2]), int(hm[3:]), KOSPI_CLOSE_CATCHUP_UNTIL_HM
         )
 
-    # Early exit if no alert_hm falls within current 2-min window or catch-up horizon (saves disk I/O)
     if not any(
         within_window(
             now, now.replace(hour=int(hm[:2]), minute=int(hm[3:]), second=0, microsecond=0)
@@ -205,7 +191,6 @@ async def market_loop():
         if in_catchup and has_notification_key("market", state_key):
             continue
         if not _discord_up():
-            # Leave the key unclaimed so the window or catch-up can still serve it.
             logger.debug("market_loop: discord down, deferring %s", label_key)
             continue
         if in_catchup:
@@ -248,7 +233,6 @@ async def market_loop():
             )
         except Exception as e:
             logger.error("market_loop send failed: %s %s", type(e).__name__, e)
-            # Fetch never reached the send, so nothing was delivered.
             alert_window_release("market", state_key)
             _note_close_failure(label_key, state_key, in_catchup)
             continue
@@ -266,7 +250,6 @@ async def market_loop():
             _note_close_failure(label_key, state_key, in_catchup)
             continue
         if result.status != "sent":
-            # gave_up keeps the day key claimed.
             continue
 
         logger.info("market alert sent: %s (%s) -> %d users", label_key, alert_hm, result.delivered)
@@ -320,8 +303,8 @@ async def market_loop():
                 )
 
 
-_ARK_RETRY_LAST_HOUR = 23  # KST hour of the last same-day retry after a failed 20:00 run
-_ARK_MAX_AGE_DAYS = 3  # trade dates older than this are never DM'd
+_ARK_RETRY_LAST_HOUR = 23
+_ARK_MAX_AGE_DAYS = 3
 _ark_running = False
 
 
@@ -332,14 +315,12 @@ async def ark_loop():
     if _ctx is None:
         return
     if _ark_running:
-        # A boot catch-up run may still be inside its hourly retries.
         logger.info("ark_loop: a previous run is still retrying, skip")
         return
 
     from utils.failure_alert import record_failure, record_success
 
     _ark_running = True
-    # Fixed for the whole run: hourly retries that cross the next 20:00 must not switch paths.
     slot = _ark_slot_date()
     try:
         while True:
@@ -371,7 +352,6 @@ async def ark_loop():
 
 
 def _ark_slot_date() -> _date:
-    """KST date of the latest 20:00 slot, so a boot catch-up of a Sunday slot stays weekly."""
     from utils.loop_registry import get_definition, previous_scheduled_run
 
     hm = get_definition("ark_loop").daily_at or "20:00"
@@ -380,7 +360,6 @@ def _ark_slot_date() -> _date:
 
 
 async def _report_missing_ark_names(tickers: list[str]) -> None:
-    """Tell the operator once per ticker about ARK tickers shown without a Korean name."""
     try:
         from utils.ark_names import unknown_ark_tickers
         from utils.tg_notify import notify_missing_ark_names
@@ -390,7 +369,6 @@ async def _report_missing_ark_names(tickers: list[str]) -> None:
             for t in unknown_ark_tickers(tickers)
             if not has_notification_key("ops", f"ark_name_missing:{t}")
         ]
-        # Mark only once it is delivered or queued, so a refused one is reported again.
         if new and await notify_missing_ark_names(new):
             for t in new:
                 mark_notification_sent("ops", f"ark_name_missing:{t}")
@@ -399,7 +377,6 @@ async def _report_missing_ark_names(tickers: list[str]) -> None:
 
 
 async def _deliver_ark_day(data: dict, trade_date: str) -> bool:
-    """Send one trade date's ARK card; False when it must be retried (send failed or zero delivery)."""
     from utils.ark_format import _merged_day_trades
 
     await _report_missing_ark_names(
@@ -434,14 +411,11 @@ async def _deliver_ark_day(data: dict, trade_date: str) -> bool:
 
 
 async def _ark_fetch_phase() -> "tuple[bool | None, list[tuple[dict, str]], bool]":
-    """Fetch and assemble what to send: (final result or None, [(card data, trade date)] oldest first, ok)."""
     from utils.ark_fetch import _fetch_ark_raw, _fetch_trade_prices
     from utils.db_storage import has_notification_key
 
-    # Force fresh fetch — prevents stale cache from /bbs ARK button presses earlier in the day
     _ark_trades_cache.clear()
 
-    # force: a cached "down" verdict from earlier in the day must not cost this attempt.
     if not await check_arkfunds_health(force=True):
         logger.info("ark_loop: arkfunds.io is down")
         return False, [], False
@@ -459,12 +433,10 @@ async def _ark_fetch_phase() -> "tuple[bool | None, list[tuple[dict, str]], bool
     except ValueError:
         logger.warning("ark_loop: unparseable trade date %s, skip DM", latest_trade_date)
         return False, [], False  # never DM a garbage key
-    # Stale guard: trades older than 3 days are history (e.g. after a bot restart).
     if (today - latest).days > _ARK_MAX_AGE_DAYS:
         logger.info("ark_loop: stale trade date %s, skip DM", latest_trade_date)
         return True, [], True
 
-    # Weekdays before the latest date that never got a DM (an outage day) are sent first.
     gap = [
         d.isoformat()
         for d in (today - timedelta(days=n) for n in range(_ARK_MAX_AGE_DAYS, 0, -1))
@@ -488,7 +460,6 @@ async def _ark_fetch_phase() -> "tuple[bool | None, list[tuple[dict, str]], bool
 
 
 async def _ark_weekly_fetch(monday: str, friday: str) -> "tuple[dict, dict] | None":
-    """Fetch the week's trades and prices; None when the fetch failed."""
     from utils.ark_fetch import _fetch_ark_raw, _fetch_trade_prices
 
     raw = await _fetch_ark_raw(
@@ -502,7 +473,6 @@ async def _ark_weekly_fetch(monday: str, friday: str) -> "tuple[dict, dict] | No
 
 
 async def _ark_weekly(sunday: _date) -> bool:
-    """Send the Mon-Fri ARK summary for the Sunday slot, once per week; False when it must be retried."""
     from utils.ark_fetch import fetch_latest_closes
     from utils.ark_format import ark_weekly_card, weekly_card_tickers, weekly_top_buy_tickers
     from utils.db_storage import has_notification_key
@@ -561,8 +531,6 @@ async def _ark_weekly(sunday: _date) -> bool:
 
 
 async def _ark_loop_body(slot: _date) -> bool:
-    """One ARK attempt; only the fetch is time-boxed, since a cancelled send leaves its dedupe key claimed."""
-    # The Sunday slot runs only the weekly summary; Mon-Sat slots only the daily trade DMs.
     weekly = slot.weekday() == 6
     if weekly:
         sends, ok = [], True
@@ -588,16 +556,12 @@ async def _ark_loop_body(slot: _date) -> bool:
     return ok
 
 
-# rate_alert_loop: on/right after meeting days the 1h rate cache is bypassed (fetch every
-# 3 min); otherwise a 10 min gate + 1h cache still catches a change within ~1h.
-
-_RATE_POLL_FAST_SEC = 180  # cadence while a meeting window is active (cache bypassed)
-_RATE_POLL_SLOW_SEC = 600  # normal attempt gate; 1h TTL cache absorbs most calls
-_next_rate_poll: dict[str, float] = {}  # key -> monotonic timestamp of next allowed fetch
+_RATE_POLL_FAST_SEC = 180
+_RATE_POLL_SLOW_SEC = 600
+_next_rate_poll: dict[str, float] = {}
 
 
 def _in_meeting_window(meetings, today) -> bool:
-    """True on a scheduled meeting day or the day after (source pages can lag)."""
     return any(0 <= (today - m).days <= 1 for m in meetings)
 
 
@@ -607,12 +571,10 @@ def _in_meeting_window(meetings, today) -> bool:
 _RATE_MAX_AGE_DAYS = 7
 
 
-# (bank, decision date) pairs whose "not within N days" skip was already logged.
 _rate_skip_logged: set[tuple[str, str]] = set()
 
 
 def _has_rate_history(key: str) -> bool:
-    """True when a prev/cur/date key was already recorded for this source; other rate_ keys do not count."""
     for stored in notification_keys_with_prefix("market", f"rate_{key}_"):
         match = _RATE_KEY_RE.match(stored)
         if match is not None and match.group("source") == key:
@@ -621,7 +583,6 @@ def _has_rate_history(key: str) -> bool:
 
 
 def _decision_is_recent(date_str: str, today: _date) -> bool:
-    """True when *date_str* (YY.MM.DD) is within the alerting window; an unparseable/missing date fails closed."""
     if not date_str:
         return False
     try:
@@ -632,7 +593,6 @@ def _decision_is_recent(date_str: str, today: _date) -> bool:
 
 
 def _rate_card(date_str: str, subtitle: str, line: str) -> Card:
-    """Rate-change DM card titled by the YY.MM.DD decision date; the summary is the change line."""
     decided = datetime.strptime(date_str, "%y.%m.%d")
     title = _t("card_rate_title").format(m=decided.month, d=decided.day)
     return Card(
@@ -647,12 +607,10 @@ def _rate_card(date_str: str, subtitle: str, line: str) -> Card:
 @tasks.loop(seconds=60)
 @loop_error_handler("rate_alert_loop")
 async def rate_alert_loop():
-    """Detect BOK/FED rate changes and DM immediately (BOK->kr, FED->us subscribers)."""
     if _ctx is None:
         return
     now = datetime.now(KST)
 
-    # Daily REER cache clear at 09:00 KST so scheduled market DMs pick up new monthly data
     if within_window(now, now.replace(hour=9, minute=0, second=0, microsecond=0)):
         try:
             from utils.market_fetch import _reer_cache
@@ -667,8 +625,6 @@ async def rate_alert_loop():
         _rate_cache,
     )
 
-    # Route by subscription time slot: BOK -> KOSPI-time ('kr') subscribers,
-    # FED -> NASDAQ-time ('us') subscribers. mode='all' receives both.
     sources = (
         ("bok", "rate_alert_bok", "kr", BOK_MEETINGS, _fetch_bok_rate_from_web, now.date()),
         (
@@ -698,7 +654,7 @@ async def rate_alert_loop():
         if fast:
             _rate_cache.invalidate(key)
 
-        pair = await fetcher()  # (current, prev, date_str) tuple or None
+        pair = await fetcher()
         if pair is None:
             continue
         cur, prev = pair[0], pair[1]
@@ -711,8 +667,6 @@ async def rate_alert_loop():
             # cut looks like "no change" here; compare against the last recorded value instead.
             recorded = _last_recorded_rate(key)
             if recorded is None:
-                # No prior value and no stored key to compare against: record what
-                # this source reports now, or the loop stays blind to it forever.
                 seed_key = f"rate_{key}_{cur:.2f}_{cur:.2f}_{date_str}"
                 if mark_notification_sent("market", seed_key):
                     logger.warning(
@@ -767,7 +721,7 @@ async def rate_alert_loop():
             continue
 
         if not mark_notification_sent("market", state_key):
-            continue  # Already sent for this exact decision
+            continue
 
         uids = get_market_subscribers_for_time(time_type)
         _prev, _cur, _date_str, _label_key = prev, cur, date_str, label_key
@@ -789,7 +743,6 @@ async def rate_alert_loop():
             label="rate_alert",
             source=f"market_{time_type}",
             claim=False,
-            # Retries ride the rate poll gate, not the loop tick.
             give_up_after_s=2 * _RATE_POLL_SLOW_SEC,
         )
         if result.status == "released":

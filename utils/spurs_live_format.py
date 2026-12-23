@@ -1,5 +1,3 @@
-"""Pure Spurs live-event helpers: feed dedupe, score line and DM cards (no DB, network or state)."""
-
 import logging
 from collections import Counter
 from datetime import timedelta
@@ -12,7 +10,6 @@ from utils.pulselive_lineup import _TOTTENHAM, envelope_score
 
 logger = logging.getLogger(__name__)
 
-# An unnamed event is sent as-is after this many held ticks (60 s each).
 _LIVE_HOLD_TICKS = 2
 
 # Pulselive reports `FullTime` both at the 90min whistle and after extra time
@@ -24,7 +21,6 @@ _RESULT_SETTLED_AFTER_ET = timedelta(hours=3, minutes=5)
 
 
 def _unique_by_key(events: list[dict]) -> list[dict]:
-    """Feed rows deduplicated by key, first occurrence wins, feed order kept."""
     unique: dict[str, dict] = {}
     for e in events:
         unique.setdefault(e["key"], e)
@@ -32,7 +28,6 @@ def _unique_by_key(events: list[dict]) -> list[dict]:
 
 
 def _new_live_events(rows: list[dict], keys: set[str], slots: dict[str, list[str]]) -> list[dict]:
-    """Rows not yet alerted; per slot, DMs sent equal the most distinct rows ever shown."""
     # A pid row matching an unmatched "" is that unnamed send's revision, so the
     # "" in *slots* is replaced by its pid.
     by_slot: dict[str, list[dict]] = {}
@@ -78,7 +73,6 @@ def _new_live_events(rows: list[dict], keys: set[str], slots: dict[str, list[str
 
 
 def _missing_goals(rows: list[dict], slots: dict[str, list[str]]) -> list[tuple[str, str]]:
-    """Alerted goals (slot, pid) with no feed row left in their slot to account for them."""
     missing = []
     for slot, alerted in slots.items():
         if not slot.startswith("goal:"):
@@ -91,7 +85,6 @@ def _missing_goals(rows: list[dict], slots: dict[str, list[str]]) -> list[tuple[
             else:
                 unmatched.append(pid)
         for pid in unmatched:
-            # An unnamed send is matched by any row; a named one by an unnamed row.
             other = next((p for p, n in feed.items() if n > 0 and (not pid or not p)), None)
             if other is None:
                 missing.append((slot, pid))
@@ -103,10 +96,7 @@ def _missing_goals(rows: list[dict], slots: dict[str, list[str]]) -> list[tuple[
 def _score_line(
     envelope: dict | None, live_event: dict, feed_goals: dict[str, int] | None = None
 ) -> tuple[str, dict[str, int] | None]:
-    """Score line and per-side score ("tot"/"opp") or None; floored at *feed_goals* (envelope lags)."""
     if not envelope:
-        # The event itself is the alert, so name the fixture from the ICS
-        # summary rather than shipping a line with no teams and no score.
         logger.warning("live_score_loop: envelope unavailable, naming the fixture from ICS")
         return ko_match_title(live_event["summary"]), None
     home_team = envelope.get("homeTeam") or {}
@@ -145,21 +135,18 @@ def _player_minute_line(player: str, minute: str) -> str:
 
 
 def _live_card(header: str, body: list[str], tail: str, accent: int = ACCENT_SPURS) -> Card:
-    """Live event DM card; the push preview is the title followed by *tail*."""
     title = header.replace("**", "")
     sections = ["\n".join(body)] if body else []
     return Card(accent, title, sections=sections, summary=f"{title} {tail}".strip())
 
 
 def _live_line(header: str, tail: str) -> str:
-    """One-line live event DM, plain text so the push preview shows all of it."""
     return f"{header.replace('**', '')} {tail}".strip()
 
 
 def _format_live_event(
     event: dict, score_line: str, own_label: str = "", accent: int = ACCENT_SPURS
 ) -> tuple[str, str]:
-    # Only a goal carries the score line: it is the event that changed it.
     player = event["player"]
     minute = event["minute"]
     team = (
@@ -195,7 +182,6 @@ def _format_live_event(
 def _format_sub_group(
     subs: list[dict], own_label: str = "", accent: int = ACCENT_SPURS
 ) -> tuple[str, str]:
-    """One DM line for substitutions of one side at one minute."""
     first = subs[0]
     team = (
         (own_label or _t_i18n("src_spurs"))
@@ -220,7 +206,6 @@ def _sub_group_key(e: dict) -> tuple:
 
 
 def _group_tick_events(events: list[dict]) -> list[list[dict]]:
-    """One group per DM, in feed order: same-side same-minute subs share a group."""
     groups: list[list[dict]] = []
     subs: dict[tuple, list[dict]] = {}
     for e in events:

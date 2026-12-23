@@ -1,5 +1,3 @@
-"""A postponement DM that reached 0 users is retried on the next tick, then sent once."""
-
 import asyncio
 import os
 import sys

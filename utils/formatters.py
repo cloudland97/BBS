@@ -11,8 +11,6 @@ _ABBREV_UNITS = ((1_000, "K"), (1_000_000, "M"), (1_000_000_000, "B"))
 
 
 def abbrev_count(n: float, prefix: str = "") -> str:
-    """Abbreviate with a K/M/B suffix to one decimal, rounding (1,500 -> 1.5K); a value
-    rounding into the next unit is promoted (999,950 -> 1.0M, not 1000.0K)."""
     value = float(n)
     magnitude = abs(value)
     if magnitude < _ABBREV_UNITS[0][0]:
@@ -31,8 +29,6 @@ def abbrev_count(n: float, prefix: str = "") -> str:
 
 
 def as_number(value) -> float | None:
-    """Coerce an upstream reading to a number, or None when it carries no value
-    (AQICN publishes a "-" placeholder instead of omitting a field)."""
     if value is None or isinstance(value, bool):
         return None
     try:
@@ -53,7 +49,6 @@ _COMP_ABBR = {
 
 
 def _ko_side(team: dict | None) -> str:
-    """Korean short name of a football-data team (full name, then shortName), else its shortName."""
     from utils.fotmob import ko_team_name
 
     team = team or {}
@@ -65,7 +60,6 @@ def _ko_side(team: dict | None) -> str:
 
 
 def format_previous_result(match: dict) -> str:
-    """Single match result summary for bbtt (mobile-optimized)."""
     home_name = _ko_side(match.get("homeTeam"))
     away_name = _ko_side(match.get("awayTeam"))
     score = match.get("score", {}).get("fullTime", {})
@@ -73,7 +67,7 @@ def format_previous_result(match: dict) -> str:
     a = score.get("away") or 0
     tournament = match.get("competition", {}).get("name", "?")
     comp_abbr = _COMP_ABBR.get(tournament, tournament)
-    date_short = (match.get("utcDate") or "")[5:10].replace("-", "/")  # MM/DD
+    date_short = (match.get("utcDate") or "")[5:10].replace("-", "/")
 
     is_home = match.get("homeTeam", {}).get("id") == FOOTBALL_DATA_TEAM_ID
     spurs_g = h if is_home else a
@@ -102,7 +96,6 @@ def _spurs_outcome(match: dict) -> str | None:
 
 
 def format_recent_form(matches: list[dict]) -> str:
-    """Recent N-match form — W/D/L count + emoji (oldest to newest)."""
     if not matches:
         return ""
 
@@ -119,7 +112,6 @@ def format_recent_form(matches: list[dict]) -> str:
 
 
 def format_h2h_message(h2h_data: dict) -> str:
-    """Recent head-to-head results (max 5, newest first) with W/D/L inline in header."""
     matches = h2h_data.get("matches", [])
     if not matches:
         return ""
@@ -134,7 +126,7 @@ def format_h2h_message(h2h_data: dict) -> str:
         score = (m.get("score") or {}).get("fullTime") or {}
         h = score.get("home")
         a = score.get("away")
-        date_short = (m.get("utcDate") or "")[2:10].replace("-", "/")  # YY/MM/DD: spans seasons
+        date_short = (m.get("utcDate") or "")[2:10].replace("-", "/")
 
         outcome = _spurs_outcome(m)
         if outcome:
@@ -152,19 +144,16 @@ def format_h2h_message(h2h_data: dict) -> str:
 
 
 def format_opponent_brief(standing_row: dict) -> str:
-    """Opponent standing on one line, rank inline."""
     team_name = _ko_side(standing_row.get("team"))
     pos = standing_row.get("position", "?")
     return f"{_t('opp_hdr')} **{team_name}** ({pos}{_t('rank_sfx')})"
 
 
 def _cells(text: str) -> int:
-    """Terminal display width: East Asian wide/fullwidth chars take 2 cells."""
     return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
 
 
 def format_pl_full_standings(table: list, spurs_pos: int | None = None) -> str:
-    """Full PL standings for all teams in a code block."""
     if not table:
         return ""
     lines = [_t("standings"), _t("standings_cols"), "```"]
@@ -185,7 +174,6 @@ def format_pl_full_standings(table: list, spurs_pos: int | None = None) -> str:
 
 
 def format_pl_scorers(scorers: list, assists: list | None = None) -> str:
-    """League top 5 goals and assists; assists falls back to scorers."""
     lines: list[str] = []
     if not scorers:
         return ""
@@ -209,12 +197,10 @@ def format_pl_scorers(scorers: list, assists: list | None = None) -> str:
 
 
 def format_standings_mini(table: list, spurs_pos: int) -> str:
-    """Spurs +/-n mini league table \u2014 delegates to format_pl_full_standings (identical output)."""
     return format_pl_full_standings(table, spurs_pos)
 
 
 def next_fixture_line(fx: dict) -> str:
-    """One next-fixture line; the ICS summary's own leading emoji is dropped."""
     start = fx["start_kst"]
     date_fmt = "%m/%d" if start.year == datetime.now(start.tzinfo).year else "%Y/%m/%d"
     when = start.strftime(f"{date_fmt} ({weekday_ko(start)}) %H:%M")
@@ -312,7 +298,6 @@ def result_card(
     next_lines: list[str],
     accent: int = ACCENT_SPURS,
 ) -> Card:
-    """Match result DM card; the result feeds (football-data, Pulselive, ESPN) build through here."""
     end = _t("match_end").replace("**", "")
     title = f"{end} · {result_icon}" if result_icon else end
     sections = [f"**{score}**"]

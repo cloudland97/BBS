@@ -1,5 +1,3 @@
-"""Corporate BTC treasury holdings from CoinGecko public API."""
-
 import logging
 
 import aiohttp
@@ -11,7 +9,6 @@ logger = logging.getLogger(__name__)
 
 _BTC_URL = "https://api.coingecko.com/api/v3/companies/public_treasury/bitcoin"
 
-# (output_key, display_name, symbol, country_flag, coingecko_symbol)
 TREASURY_COMPANIES: list[tuple[str, str, str, str, str]] = [
     ("strategy", "Strategy", "MSTR", "🇺🇸", "MSTR.US"),
 ]
@@ -21,7 +18,6 @@ _treasury_flight = SingleFlight()
 
 
 async def _fetch_companies(session: aiohttp.ClientSession, url: str) -> list[dict] | None:
-    """Companies from a CoinGecko treasury endpoint; None (not []) on failure, so down != empty."""
     try:
         async with session.get(url, timeout=T_NORMAL) as r:
             if r.status != 200:
@@ -74,8 +70,6 @@ async def _fetch_treasury_uncached() -> dict:
         stale = _treasury_cache.get_stale(max_age=24 * 3600)
         return stale if stale is not None else output
 
-    # The live list has dozens of companies, so empty means the 'companies' key
-    # moved, and a tracked company dropping out means its name match broke.
     missing = [v["display_name"] for v in output.values() if v["btc"] is None]
     if not btc_list:
         record_failure(

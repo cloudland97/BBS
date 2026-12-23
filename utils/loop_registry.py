@@ -88,6 +88,12 @@ LOOP_REGISTRY: list[LoopDefinition] = [
         description="Match result detection (FINISHED) and DM delivery",
     ),
     LoopDefinition(
+        id="spurs_intl_loop",
+        interval_sec=3600,
+        criticality="low",
+        description="Senior international matches Spurs players appeared in, one DM per batch",
+    ),
+    LoopDefinition(
         id="market_loop",
         interval_sec=30,
         criticality="medium",

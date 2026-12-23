@@ -7,7 +7,7 @@ URL·파라미터·타임아웃은 각 fetch 모듈에 있다. 여기에는 상�
 | ICS (`SPURS_ICS_URL` / `F1_ICS_URL`) | 토트넘·F1 일정 | URL이 비공개 구독 링크라 로그에 남기지 않는다. F1은 시즌마다 URL을 바꿔야 한다(지나면 텔레그램) |
 | FotMob 공개 ICS | 대표팀 일정 | 날짜 미정 경기는 8일 밖이라 알림 대상이 아니다. 데이터 API는 쓰지 않는다([DECISIONS.md](DECISIONS.md)) |
 | football-data.org | 결과·순위·H2H | 분당 10회. `/scorers`에는 0골 도움왕이 빠져서 도움은 ESPN에서 받는다 |
-| ESPN (비공식) | 도움 순위, 예상 승률, 경기 스탯, 대표팀 라인업·이벤트·결과 | 승률은 영·미 면허 북만(`fotmob._LICENSED_BOOKS`), 그 밖이면 줄을 뺀다. 평점 필드는 없다(2026-12-17). 한글 이름은 선수 id → `kor_nt_names_espn.json` |
+| ESPN (비공식) | 도움 순위, 예상 승률, 경기 스탯, 대표팀 라인업·이벤트·결과, 토트넘 선수 A매치 | `scoreboard?dates=`는 하루나 한 달만 되고 날짜 범위는 400(2026-12-23). 하루는 미국 동부시간 기준이다. 승률은 영·미 면허 북만(`fotmob._LICENSED_BOOKS`), 그 밖이면 줄을 뺀다. 평점 필드는 없다(2026-12-17). 한글 이름은 선수 id → `kor_nt_names_espn.json` |
 | Pulselive (토트넘 공홈 피드) | 라인업, 골·카드·교체, 결과 | 아래 "Pulselive 실측" |
 | YinzCam | 라인업 2순위 | 부분 팀시트도 통과시킨다 |
 | Jolpica | F1 순위·결과 | `current/`는 경기 전에 다음 라운드로 넘어간다. `current/last/`를 읽는다(2026-11-08) |

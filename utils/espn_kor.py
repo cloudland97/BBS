@@ -20,9 +20,16 @@ _COMP_KEYS = (
     ("Friendly", "kor_comp_friendly"),
     ("World Cup Qualifying", "kor_comp_wc_qual"),
     ("World Cup", "kor_comp_wc"),
-    ("Asian Cup Qualifying", "kor_comp_ac_qual"),
+    ("Asian Cup Qualif", "kor_comp_ac_qual"),
     ("Asian Cup", "kor_comp_ac"),
     ("EAFF", "kor_comp_eaff"),
+    ("Nations League", "comp_nations_league"),
+    ("European Championship Qualifying", "comp_euro_qual"),
+    ("European Championship", "comp_euro"),
+    ("Africa Cup of Nations Qualifying", "comp_afcon_qual"),
+    ("Africa Cup of Nations", "comp_afcon"),
+    ("Copa Am", "comp_copa"),
+    ("Gold Cup", "comp_gold_cup"),
 )
 
 

@@ -35,6 +35,7 @@ from utils import single_instance as _single_instance
 
 from loops import sports as _sports_loops
 from loops import sports_f1 as _sports_f1_loops
+from loops import sports_intl as _sports_intl_loops
 from loops import market as _market_loops
 from loops import content as _content_loops
 from loops import pubg as _pubg_loops
@@ -351,6 +352,7 @@ async def _startup():
     )
     _sports_loops.setup(ctx)
     _sports_f1_loops.setup(ctx)
+    _sports_intl_loops.setup(ctx)
     _market_loops.setup(ctx)
     _content_loops.setup(ctx)
     _pubg_loops.setup(ctx)

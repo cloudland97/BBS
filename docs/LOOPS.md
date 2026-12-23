@@ -8,6 +8,7 @@
 | `notify_loop` | 경기·F1 D-1 / M-30 / M-10 DM | 대표팀은 연기·킥오프 변경 DM이 없다(아시안컵 미정 일정 오탐 방지) |
 | `lineup_loop` | 라인업 확정 DM 1회 | 양 팀 11명이 아니면 버린다. 킥오프 5분 뒤까지 없으면 텔레그램. 대표팀은 75분 전부터만 본다(그 전은 예상 라인업일 수 있음) |
 | `result_loop` | 경기 결과 DM | 종료 판정은 football-data, 늦으면 Pulselive가 대신한다(2026-10-25). 승부차기가 3시간 무렵 정착해서 창이 4시간이다. 평점은 정당한 소스가 없어 안 붙인다 |
+| `spurs_intl_loop` (1시간) | 토트넘 선수가 뛴 A매치 묶음 DM | 킥오프 2시간 45분 뒤부터 본다. A매치가 없는 날은 일정만 하루 네 번쯤 조회한다. 조회에 실패한 경기만 72시간까지 재시도. ESPN에 선수 명단이 없는 경기(2026-09~11월 432경기 중 51)는 알림이 빠진다 |
 | `f1_standings_loop` / `f1_result_loop` / `f1_session_result_loop` | F1 순위 변동·레이스 결과(정정 포함)·연습/예선/스프린트 결과 DM | 앞뒤 3일 안에 세션이 없으면 쉰다(비시즌 포함). OpenF1 무료 티어는 세션 전후 30분 잠긴다. `F1_SKIP_GPS`는 세션 결과에도 적용 |
 | `market_loop` | 정시 시황 DM, 09:00 고시환율, 휴장 안내 | 코스피 마감은 연결이 끊겨 못 보내면 당일 캐치업 |
 | `ark_loop` | 20:00 ARK 거래 DM, 일요일 주간요약 | 펀드 하나라도 조회 실패면 카드를 만들지 않는다(부분 카드 금지). 23시까지 매시 재시도, 최근 3일 안에 못 보낸 날도 함께 보낸다 |
@@ -30,7 +31,7 @@
 
 ## 알림 상태 (중복 방지)
 
-`notification_state` category: `ark` `bluearchive` `booth` `booth_aud` `disaster` `epic` `dm_help` `f1_result` `f1_result_rev` `f1_session` `f1_standings` `feed_daily` `lineup` `lockdown` `market` `morning` `morning_daily` `notify` `ops` `pubg_daily` `result` `sub_welcome` `tarkov` `today_sched` `treasury`. 새 category는 보존 기간을 `utils/database.py`의 정리 목록에서 정한다.
+`notification_state` category: `ark` `bluearchive` `booth` `booth_aud` `disaster` `epic` `dm_help` `f1_result` `f1_result_rev` `f1_session` `f1_standings` `feed_daily` `lineup` `lockdown` `market` `morning` `morning_daily` `notify` `ops` `pubg_daily` `result` `spurs_intl` `sub_welcome` `tarkov` `today_sched` `treasury`. 새 category는 보존 기간을 `utils/database.py`의 정리 목록에서 정한다.
 
 ## 루프 헬스
 

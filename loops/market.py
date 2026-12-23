@@ -608,8 +608,8 @@ _RATE_MAX_AGE_DAYS = 7
 _rate_skip_logged: set[tuple[str, str]] = set()
 
 
-def _has_new_format_history(key: str) -> bool:
-    """True when a prev/cur/date key (not a legacy value-only key) was already recorded for this source."""
+def _has_rate_history(key: str) -> bool:
+    """True when a prev/cur/date key was already recorded for this source; other rate_ keys do not count."""
     for stored in notification_keys_with_prefix("market", f"rate_{key}_"):
         match = _RATE_KEY_RE.match(stored)
         if match is not None and match.group("source") == key:
@@ -721,12 +721,6 @@ async def rate_alert_loop():
                     )
                 continue
             if abs(cur - recorded) < 0.001:
-                # A legacy value-only match is not history: seed the new format so
-                # the next real change is DM'd instead of seeded silently.
-                if not _has_new_format_history(key):
-                    seed_key = f"rate_{key}_{cur:.2f}_{cur:.2f}_{date_str}"
-                    if mark_notification_sent("market", seed_key):
-                        logger.info("rate alert seeded for %s from legacy key (%.2f%%)", key, cur)
                 continue
             logger.warning(
                 "rate source %s reported no previous value (fallback in use); "
@@ -739,12 +733,12 @@ async def rate_alert_loop():
 
         # Keyed on both rate values plus the decision date, not just the new value,
         # so a cut back to an earlier-seen rate cannot collide with an existing key.
-        had_prior = _has_new_format_history(key)
+        had_prior = _has_rate_history(key)
         state_key = f"rate_{key}_{prev:.2f}_{cur:.2f}_{date_str}"
 
         if not had_prior:
             # No usable history: record and stay silent. Runs before the recency
-            # gate, or a legacy-only DB never seeds.
+            # gate, or a DB without history never seeds.
             if mark_notification_sent("market", state_key):
                 logger.info(
                     "rate alert seeded for %s (%.2f%% -> %.2f%%, %s) — no DM on first observation",

@@ -1,6 +1,6 @@
 """Regression pins for loop bodies, driven directly with upstream calls stubbed out.
 
-- rate_alert_loop: legacy value-only keys seed instead of sending (2026-09-06)
+- rate_alert_loop: value-only keys are not history, so the first observation is silent (2026-09-06)
 - morning_loop: an early tick keeps the boot catch-up permit (2026-09-10)
 - morning_loop: all sources down sends nothing and retries on the next tick (2026-11-08, 2026-12-18)
 - booth_loop: the burst gate counts source posts, not items (2026-11-08)
@@ -201,23 +201,6 @@ class _RateAlertFixture:
     def _run(self):
         self.market._next_rate_poll.clear()
         asyncio.run(self.market.rate_alert_loop())
-
-
-class TestRateAlertEcosFallback(_RateAlertFixture):
-    """ECOS fallback path: it reports the current value as both sides of the pair."""
-
-    def test_a_legacy_value_only_key_seeds_rather_than_sends(self):
-        """The legacy value is readable, so it supplies the missing previous
-        value - but a value-only key is not history, so the first observation is
-        recorded silently instead of announced (2026-09-06 live regression)."""
-        from utils.db_storage import _load_category, mark_notification_sent
-
-        mark_notification_sent("market", "rate_bok_3.00")
-        date_str = self._today()
-        self.bok = (2.75, 2.75, date_str)
-        self._run()
-        assert self.ctx.sent == []
-        assert f"rate_bok_3.00_2.75_{date_str}" in _load_category("market")
 
 
 class TestRateAlertLegacyOnlyDatabase(_RateAlertFixture):

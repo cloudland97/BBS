@@ -29,7 +29,7 @@
 
 - dm_cache 오매핑 없음 — 키는 `str`로 일관(`utils/delivery._ensure_dm_cache`·`_sync_upsert`), 혼용돼도 miss일 뿐
 - exrate 통화명 키 조회 — `utils/exchange._fetch_for_date`가 `params.get(symbol)`로 읽어 통화 자리가 밀리지 않는다
-- feed_daily alert_window 추가 금지(매일 오탐) — 최초 포스트는 메시지가 삭제됐거나 V2 이전 임베드 메시지를 교체할 때만 일어난다. 루프 정지는 `check_loop_health`가 잡는다
+- feed_daily alert_window 추가 금지(매일 오탐) — 최초 포스트는 메시지가 삭제됐을 때만 일어난다. 루프 정지는 `check_loop_health`가 잡는다
 - 0013 멱등성 테스트는 스모크로 유효 — `_STATEMENTS`를 2회 실행해 비멱등 문장은 `sqlite3.OperationalError`로 실패한다
 - 중복 코드 점검(2026-12-23)에서 합치지 않기로 한 것 — `split_message` 두 벌(Discord·텔레그램은 글자 수 단위가 다름), `delivery._write_fanout_marker`(`save_json`은 잠긴 파일을 기다리며 이벤트 루프를 멈춤), 이름만 같은 `_when`·`_time_text`·`_format_kst_date`, 훅의 fail-open(고장 한 번에 모든 편집이 막힘)
 - 같은 점검에서 안 본 곳 — 테스트 코드 품질, DB 마이그레이션, 화면 문구, 범위가 좁은 무로그 예외 처리, `football_data`·`market`·`morning_fetch`·`pubg_fetch`의 손으로 쓴 재시도

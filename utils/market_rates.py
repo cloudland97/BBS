@@ -40,8 +40,6 @@ _RATE_RECORDED_MAX_AGE_DAYS = 30
 _RATE_KEY_RE = re.compile(
     r"^rate_(?P<source>.+?)_(?P<prev>\d+\.\d{2})_(?P<cur>\d+\.\d{2})_(?P<date>[\d.]*)$"
 )
-# Keys written before the prev/cur/date format carried only the current value.
-_LEGACY_RATE_KEY_RE = re.compile(r"^rate_(?P<source>.+?)_(?P<cur>\d+(?:\.\d+)?)$")
 
 
 def _last_recorded_rate(key: str) -> float | None:
@@ -49,7 +47,7 @@ def _last_recorded_rate(key: str) -> float | None:
     stored = latest_notification_key("market", f"rate_{key}_")
     if not stored:
         return None
-    match = _RATE_KEY_RE.match(stored) or _LEGACY_RATE_KEY_RE.match(stored)
+    match = _RATE_KEY_RE.match(stored)
     if match is None or match.group("source") != key:
         logger.debug("unparseable stored rate key: %s", stored)
         return None

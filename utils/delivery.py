@@ -3,11 +3,13 @@ In-memory DM channel cache backed by SQLite; DB writes run via asyncio.to_thread
 
 import asyncio
 import html
+import io
 import json
 import logging
 import os
 import time
 import uuid
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -436,11 +438,36 @@ async def send_dms(
         return 0
     from utils.cards import Card, card_messages
 
-    # (args, kwargs) per channel.send call; the str path keeps its positional chunk.
+    # The str path keeps its positional chunk.
     if isinstance(msg, Card):
-        chunks = [((), kwargs) for kwargs in card_messages(msg)]
+        parts = [lambda kwargs=kwargs: ((), kwargs) for kwargs in card_messages(msg)]
     else:
-        chunks = [((c,), {}) for c in split_message(msg)]
+        parts = [lambda c=c: ((c,), {}) for c in split_message(msg)]
+    return await _fan_out(bot, uids, parts, label, source)
+
+
+async def send_dms_file(
+    bot: discord.Client, uids: list[int], filename: str, file_bytes: bytes, label: str
+) -> int:
+    """send_dms for one file attachment; same retries, block list and return value."""
+    if not uids:
+        return 0
+
+    def _part():
+        return (), {"file": discord.File(io.BytesIO(file_bytes), filename=filename)}
+
+    return await _fan_out(bot, uids, [_part], label, None)
+
+
+async def _fan_out(
+    bot: discord.Client,
+    uids: list[int],
+    parts: list[Callable[[], tuple[tuple, dict]]],
+    label: str,
+    source: str | None,
+) -> int:
+    """Send every part to each uid. A part builds (args, kwargs) for channel.send, called anew for
+    each send because a discord.File is consumed by it."""
     dm_cache = _ensure_dm_cache()  # shared in-memory dict, no SQLite read
     _ensure_forbidden_cache()
     quiet = _ensure_quiet_cache()
@@ -464,7 +491,7 @@ async def send_dms(
             logger.debug("%s DM skipped (uid=%s): Forbidden limit reached", label, uid)
             return
         async with sem:
-            sent = 0  # chunks already delivered this uid; resume here on retry
+            sent = 0  # parts already delivered this uid; resume here on retry
             last_message = None
             extra = {"silent": True} if is_quiet(quiet.get(uid), _now_kst()) else {}
             for attempt in range(_DM_MAX_ATTEMPTS):
@@ -473,7 +500,8 @@ async def send_dms(
 
                     async def _push(ch):
                         nonlocal sent, last_message
-                        for args, kwargs in chunks[sent:]:
+                        for part in parts[sent:]:
+                            args, kwargs = part()
                             last_message = await ch.send(*args, **{**kwargs, **extra})
                             sent += 1
 
@@ -553,79 +581,6 @@ async def send_dms(
                 await _add_mute_reaction(message, uid, source)
 
         await asyncio.gather(*[_mark(m, u) for m, u in to_mark], return_exceptions=True)
-    return delivered
-
-
-async def send_dms_file(
-    bot: discord.Client, uids: list, filename: str, file_bytes: bytes, label: str
-) -> int:
-    """File DM to each uid, retrying HTTP 429 like send_dms.
-    Returns the number of uids delivered to; per-user failures are swallowed.
-    """
-    if not uids:
-        return 0
-    import io
-
-    dm_cache = _ensure_dm_cache()
-    quiet = _ensure_quiet_cache()
-    sem = asyncio.Semaphore(_DM_CONCURRENCY)
-    delivered = 0
-    failed_types: list[str] = []
-
-    async def _send_one(uid: int) -> None:
-        nonlocal delivered
-        if _is_dm_blocked(uid):
-            logger.debug("%s file DM skipped (uid=%s): Forbidden limit reached", label, uid)
-            return
-        async with sem:
-            extra = {"silent": True} if is_quiet(quiet.get(uid), _now_kst()) else {}
-            for attempt in range(_DM_MAX_ATTEMPTS):
-                try:
-                    channel = await _resolve_dm_channel(bot, uid, dm_cache)
-                    # a File is consumed by a send, so build a fresh one per attempt
-                    await _send_recovering(
-                        bot,
-                        uid,
-                        channel,
-                        lambda ch: ch.send(
-                            file=discord.File(io.BytesIO(file_bytes), filename=filename), **extra
-                        ),
-                    )
-                    delivered += 1
-                    await _note_dm_success(uid)
-                    return
-                except discord.HTTPException as e:
-                    if e.status == 429 and attempt < _DM_MAX_ATTEMPTS - 1:
-                        wait = (attempt + 1) * 10
-                        logger.warning(
-                            "%s file DM 429 retry %d/%d (uid=%s, wait=%ds)",
-                            label,
-                            attempt + 1,
-                            _DM_MAX_ATTEMPTS,
-                            uid,
-                            wait,
-                        )
-                        await asyncio.sleep(wait)
-                    else:
-                        logger.warning(
-                            "%s file DM failed (%s): %s %s", label, uid, type(e).__name__, e
-                        )
-                        if e.status in (403, 404):
-                            await asyncio.to_thread(_sync_delete, uid)
-                        else:
-                            failed_types.append(type(e).__name__)
-                        if e.status == 403:
-                            await _note_dm_forbidden(uid, label)
-                        return
-                except Exception as e:
-                    logger.warning("%s file DM failed (%s): %s %s", label, uid, type(e).__name__, e)
-                    failed_types.append(type(e).__name__)
-                    return
-
-    results = await asyncio.gather(*[_send_one(uid) for uid in uids], return_exceptions=True)
-    logger.info("DM file fan-out sent %d/%d (%s)", delivered, len(uids), label)
-    _count_gather_errors(results, label, failed_types)
-    _record_fanout(label, None, len(uids), failed_types)
     return delivered
 
 

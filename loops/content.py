@@ -314,29 +314,6 @@ _missing_feed_channels: dict[int, str] = {}
 _ark_panel_warmed = False
 
 
-async def _drop_legacy_feed(channel, msg_id: int, guild_id_str: str, day_key: str) -> bool:
-    """True when *msg_id* is a classic (non-V2) feed message, now deleted and unclaimed for today."""
-    try:
-        message = await channel.fetch_message(msg_id)
-    except discord.HTTPException as e:
-        logger.warning("feed_loop: fetch of feed message %s failed: %s", msg_id, type(e).__name__)
-        return False
-    if message.flags.components_v2:
-        return False
-    try:
-        await message.delete()
-    except discord.NotFound:
-        pass
-    except discord.HTTPException as e:
-        # Still there: re-posting now would leave two feed messages in the channel.
-        logger.warning("feed_loop: legacy feed %s delete failed: %s", msg_id, type(e).__name__)
-        return False
-    set_guild_feed_message(int(guild_id_str), 0)
-    clear_notification_sent("feed_daily", day_key)
-    logger.info("feed_loop: dropped legacy feed message %s in guild %s", msg_id, guild_id_str)
-    return True
-
-
 @tasks.loop(minutes=10)
 @loop_error_handler("feed_loop")
 async def feed_loop():
@@ -411,24 +388,6 @@ async def feed_loop():
                         # forget it and fall through to post a new one.
                         set_guild_feed_message(int(guild_id_str), 0)
                         msg_id = None
-                    except discord.Forbidden:
-                        raise
-                    except discord.HTTPException:
-                        # A pre-V2 embed message: discord.py converts it in place when content
-                        # and embed are cleared explicitly (Message.edit docs). Only if that
-                        # also fails is the old message dropped and re-posted.
-                        try:
-                            await channel.get_partial_message(msg_id).edit(
-                                content=None, embed=None, view=view
-                            )
-                            failure_alert.record_success(source)
-                            logger.info("feed_loop: converted feed %s to a V2 card", msg_id)
-                        except (discord.NotFound, discord.Forbidden):
-                            raise
-                        except discord.HTTPException:
-                            if not await _drop_legacy_feed(channel, msg_id, guild_id_str, day_key):
-                                raise
-                            msg_id = None
 
                 if not msg_id:
                     # Initial post: only after alert_dt and not yet sent today.

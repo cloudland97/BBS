@@ -23,6 +23,9 @@ _ics_flight = SingleFlight()
 _ics_last_good: dict[str, tuple[float, bytes]] = {}
 _ICS_LAST_GOOD_MAX_AGE = 24 * 3600
 _ICS_TIMEOUT = aiohttp.ClientTimeout(total=40)
+# The margin must exceed the D-1 reminder's lead plus the TTL, or a moved session is alerted late.
+_F1_IDLE_MARGIN = timedelta(days=3)
+_F1_IDLE_TTL_S = 6 * 3600
 # Parsed-event memo keyed by payload hash. Bounded: a feed that stamps a generation
 # time on every export would otherwise add an entry per fetch, forever.
 _ICS_PARSED_MAX = 32
@@ -109,8 +112,14 @@ async def _fetch_ics_uncached(url: str) -> bytes:
         _ics_last_good[url] = (time.monotonic(), data)
     else:
         record_failure(label, after_s=5 * 60, detail=detail)
-    _ics_cache.set(url, data)
+    idle_f1 = label.startswith("F1") and timed and not _has_event_within(data, _F1_IDLE_MARGIN)
+    _ics_cache.set(url, data, ttl=_F1_IDLE_TTL_S if idle_f1 else None)
     return data
+
+
+def _has_event_within(ics_bytes: bytes, margin: timedelta) -> bool:
+    now = datetime.now(KST)
+    return any(abs(e["start_kst"] - now) <= margin for e in parse_events(ics_bytes))
 
 
 def parse_events(ics_bytes: bytes) -> list:

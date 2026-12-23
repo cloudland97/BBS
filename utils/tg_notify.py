@@ -277,7 +277,7 @@ class TelegramLogHandler(logging.Handler):
                 and not _reconnect_persistent()
             ):
                 return
-        except Exception:
+        except Exception:  # noqa: S110 - logging from inside a log handler would recurse
             pass
         fire_and_forget(self._handle(record), "tg_error_forward")
 

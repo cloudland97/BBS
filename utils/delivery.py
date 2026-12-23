@@ -128,6 +128,9 @@ _DM_RETRY_AFTER_SEC = 7 * 24 * 3600
 
 # uid -> (consecutive 403 count, time of the last 403 as aware UTC)
 _forbidden_cache: dict[int, tuple[int, datetime]] | None = None
+# After a failed load, nobody counts as blocked until this monotonic time; then the load is retried.
+_FORBIDDEN_RELOAD_S = 60.0
+_forbidden_retry_at = 0.0
 
 
 def _parse_sqlite_utc(value: str) -> datetime:
@@ -136,9 +139,11 @@ def _parse_sqlite_utc(value: str) -> datetime:
 
 
 def _ensure_forbidden_cache() -> dict[int, tuple[int, datetime]]:
-    """Load the Forbidden counters from SQLite on first call."""
-    global _forbidden_cache
+    """Load the Forbidden counters from SQLite on first call; a failed load is never cached."""
+    global _forbidden_cache, _forbidden_retry_at
     if _forbidden_cache is None:
+        if time.monotonic() < _forbidden_retry_at:
+            return {}
         loaded: dict[int, tuple[int, datetime]] = {}
         try:
             with get_db() as conn:
@@ -155,6 +160,8 @@ def _ensure_forbidden_cache() -> dict[int, tuple[int, datetime]]:
                 loaded[row["user_id"]] = (row["forbidden_count"], stamp)
         except Exception as e:
             logger.warning("dm_failures load failed: %s %s", type(e).__name__, e)
+            _forbidden_retry_at = time.monotonic() + _FORBIDDEN_RELOAD_S
+            return {}
         _forbidden_cache = loaded
     return _forbidden_cache
 
@@ -208,9 +215,14 @@ def _sync_clear_forbidden(uid: int) -> None:
         conn.execute("DELETE FROM dm_failures WHERE user_id = ?", (uid,))
 
 
+def _may_have_streak(uid: int) -> bool:
+    """False only when a loaded cache has no streak; after a failed load a stored row may still exist."""
+    return _ensure_forbidden_cache().get(uid) is not None or _forbidden_cache is None
+
+
 def reset_dm_block(uid: int) -> None:
     """Drop any stored Forbidden streak for *uid* (re-subscribe skips the weekly retry delay)."""
-    if _ensure_forbidden_cache().get(uid) is None:
+    if not _may_have_streak(uid):
         return
     try:
         _sync_clear_forbidden(uid)
@@ -220,8 +232,13 @@ def reset_dm_block(uid: int) -> None:
 
 async def _note_dm_success(uid: int) -> None:
     """Clear a stored Forbidden streak, doing no DB work in the common case."""
-    if _ensure_forbidden_cache().get(uid) is not None:
+    if not _may_have_streak(uid):
+        return
+    try:
         await asyncio.to_thread(_sync_clear_forbidden, uid)
+    except Exception as e:
+        # The DM is out: raising here would count it as a failed send.
+        logger.warning("dm streak clear failed for %s: %s %s", uid, type(e).__name__, e)
 
 
 async def _note_dm_forbidden(uid: int, label: str) -> None:
@@ -321,7 +338,8 @@ def _write_fanout_marker(path: Path, state: dict) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(state), encoding="utf-8")
-        os.replace(tmp, path)
+        # save_json would sleep on a locked file, and this runs on the event loop mid-fan-out.
+        os.replace(tmp, path)  # noqa: TID251
     except Exception as e:
         logger.warning("fanout marker write failed: %s %s", type(e).__name__, e)
 

@@ -2,18 +2,25 @@
 concrete for JSON state files (matchcentre_fetch, market_kis, failure_alert) and test patching."""
 
 import json
+import logging
 import os
 import tempfile
 
+logger = logging.getLogger(__name__)
+
 
 def load_json(path: str, default=None):
-    """Read a JSON file and return its contents. Returns default on any error."""
+    """Read a JSON file; default when it is missing, default plus a WARNING when it is unreadable."""
     if default is None:
         default = {}
     try:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
-    except Exception:
+    except FileNotFoundError:
+        return default
+    except Exception as e:
+        # Type only: the file may hold a token and some decode errors quote the raw bytes.
+        logger.warning("%s unreadable (%s); using default", path, type(e).__name__)
         return default
 
 
@@ -27,7 +34,7 @@ def save_json(path: str, data):
         tmp_path = tmp.name
     for attempt in range(5):
         try:
-            os.replace(tmp_path, path)
+            os.replace(tmp_path, path)  # noqa: TID251 - this is the shared writer
             break
         except PermissionError:
             if attempt == 4:
@@ -39,16 +46,7 @@ def save_json(path: str, data):
 
 from utils.db_storage import (
     ensure_db,
-    load_state,
-    save_state,
-    load_lineup_state,
-    save_lineup_state,
-    load_result_state,
-    save_result_state,
-    load_market_notified,
-    save_market_notified,
-    cleanup_market_notified,
-    cleanup_old_state,
+    prune_dated_notification_keys,
     make_key,
     add_subscriber,
     remove_subscriber,
@@ -60,8 +58,3 @@ from utils.db_storage import (
     set_guild_feed_message,
     get_guild_feed_message,
 )
-
-
-def ensure_json_files():
-    """Initialize the SQLite database (the name predates the move off JSON files)."""
-    ensure_db()

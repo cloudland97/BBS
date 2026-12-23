@@ -16,6 +16,7 @@ from pathlib import Path
 import aiohttp
 
 from utils.http_session import T_NORMAL, get_json_with_retry, get_session
+from utils.storage import save_json
 
 logger = logging.getLogger(__name__)
 
@@ -118,10 +119,7 @@ def _rebuild(blob: bytes, tag: str, year: int) -> int:
             con.close()
     if cards:
         CARDS_PATH.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path = CARDS_PATH.with_suffix(".json.tmp")
-        with open(tmp_path, "w", encoding="utf-8") as f:
-            json.dump({"tag": tag, "year": year, "cards": cards}, f, ensure_ascii=False, indent=1)
-        os.replace(tmp_path, CARDS_PATH)
+        save_json(str(CARDS_PATH), {"tag": tag, "year": year, "cards": cards})
     return len(cards)
 
 

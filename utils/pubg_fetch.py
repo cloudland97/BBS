@@ -248,7 +248,8 @@ async def fetch_pubg_season_stats(account_id: str, api_key: str) -> dict | None:
 
 
 def get_pubg_subscribers() -> list:
-    """One entry per (user, account) row: user_id, account_id, nickname, season_snapshot."""
+    """One entry per (user, account) row: user_id, account_id, nickname, season_snapshot.
+    A row with a corrupt snapshot is left out: read as empty, it would re-send reported matches."""
     with get_db() as conn:
         rows = conn.execute(
             "SELECT user_id, account_id, nickname, season_snapshot_json FROM pubg_subscribers"
@@ -257,8 +258,16 @@ def get_pubg_subscribers() -> list:
     for row in rows:
         try:
             snapshot = json.loads(row["season_snapshot_json"])
-        except Exception:
-            snapshot = {}
+            if not isinstance(snapshot, dict):
+                raise ValueError(f"snapshot is {type(snapshot).__name__}, not a dict")
+        except (TypeError, ValueError) as e:
+            logger.error(
+                "PUBG snapshot unreadable, subscriber skipped (uid=%s account=%s): %s",
+                row["user_id"],
+                row["account_id"],
+                e,
+            )
+            continue
         result.append(
             {
                 "user_id": str(row["user_id"]),
@@ -273,21 +282,9 @@ def get_pubg_subscribers() -> list:
 def get_pubg_subscription(uid: int) -> dict | None:
     with get_db() as conn:
         row = conn.execute(
-            "SELECT account_id, nickname, season_snapshot_json"
-            " FROM pubg_subscribers WHERE user_id = ?",
-            (uid,),
+            "SELECT account_id, nickname FROM pubg_subscribers WHERE user_id = ?", (uid,)
         ).fetchone()
-    if not row:
-        return None
-    try:
-        snapshot = json.loads(row["season_snapshot_json"])
-    except Exception:
-        snapshot = {}
-    return {
-        "account_id": row["account_id"],
-        "nickname": row["nickname"],
-        "season_snapshot": snapshot,
-    }
+    return dict(row) if row else None
 
 
 def add_pubg_subscription(uid: int, account_id: str, nickname: str) -> bool:

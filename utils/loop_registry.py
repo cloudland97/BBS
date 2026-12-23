@@ -1,5 +1,6 @@
 """Central registry of all bot loops — single source of truth for interval, criticality, and description."""
 
+import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from datetime import time as dt_time
@@ -16,6 +17,8 @@ from config import (
     PUBG_ALERT_HOUR,
     PUBG_ALERT_MINUTE,
 )
+
+logger = logging.getLogger(__name__)
 
 Criticality = Literal["low", "medium", "high"]
 
@@ -393,6 +396,8 @@ def running_loop_ids() -> set[str]:
         try:
             if is_running is not None and is_running():
                 ids.add(entry.definition.id)
-        except Exception:
-            continue
+        except Exception as e:
+            logger.warning(
+                "is_running failed for %s: %s %s", entry.definition.id, type(e).__name__, e
+            )
     return ids

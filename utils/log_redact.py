@@ -57,7 +57,7 @@ class SecretRedactingFilter(logging.Filter):
         if record.exc_info and not record.exc_text:
             try:
                 record.exc_text = _EXC_FORMATTER.formatException(record.exc_info)
-            except Exception:
+            except Exception:  # noqa: S110 - logging from inside a log filter would recurse
                 pass
         if record.exc_text:
             record.exc_text = _scrub(record.exc_text, self._secrets)

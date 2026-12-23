@@ -45,7 +45,7 @@ def log_block(hook: str, payload: dict, summary: str) -> None:
         }
         with GUARD_LOG.open("a", encoding="utf-8", newline="\n") as f:
             f.write(json.dumps(entry, ensure_ascii=False) + "\n")
-    except Exception:
+    except Exception:  # noqa: S110 - a failed audit line must not change the hook's verdict
         pass
 
 

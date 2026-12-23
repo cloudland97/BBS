@@ -33,31 +33,6 @@ def _load_category(category: str) -> dict:
     return {row["state_key"]: True for row in rows}
 
 
-def _save_category(category: str, state: dict) -> None:
-    """Sync the stored keys for *category* to *state*: only the delta is added/removed, so surviving rows keep their original created_at."""
-    keys = {k for k, v in state.items() if v}
-    with get_db() as conn:
-        existing = {
-            row["state_key"]
-            for row in conn.execute(
-                "SELECT state_key FROM notification_state WHERE category = ?",
-                (category,),
-            ).fetchall()
-        }
-        stale = existing - keys
-        if stale:
-            conn.executemany(
-                "DELETE FROM notification_state WHERE category = ? AND state_key = ?",
-                [(category, k) for k in stale],
-            )
-        fresh = keys - existing
-        if fresh:
-            conn.executemany(
-                "INSERT OR IGNORE INTO notification_state (category, state_key) VALUES (?, ?)",
-                [(category, k) for k in fresh],
-            )
-
-
 def make_subscriber_crud(table: str):
     """Build the add/remove/is/get quartet for a `(user_id)` subscriber table.
 
@@ -160,66 +135,45 @@ def notification_keys_with_prefix(category: str, prefix: str, limit: int = 200) 
     return [row["state_key"] for row in rows]
 
 
-def load_state() -> dict:
-    return _load_category("notify")
+def _event_key_expired(key: str, cutoff: datetime) -> bool:
+    """True when the ISO timestamp inside *key* is at or before *cutoff*; keys without one never expire."""
+    m = _ISO_RE.search(key)
+    if not m:
+        return False
+    try:
+        dt = datetime.fromisoformat(m.group())
+    except ValueError:
+        return False
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt <= cutoff
 
 
-def save_state(s: dict) -> None:
-    _save_category("notify", s)
+def prune_dated_notification_keys() -> int:
+    """Delete match keys 7+ days past kickoff and market day keys over 2 days old; return the count.
 
-
-def load_lineup_state() -> dict:
-    return _load_category("lineup")
-
-
-def save_lineup_state(s: dict) -> None:
-    _save_category("lineup", s)
-
-
-def load_result_state() -> dict:
-    return _load_category("result")
-
-
-def save_result_state(s: dict) -> None:
-    _save_category("result", s)
-
-
-def load_market_notified() -> dict:
-    return _load_category("market")
-
-
-def save_market_notified(data: dict) -> None:
-    _save_category("market", data)
-
-
-def cleanup_market_notified(data: dict, days: int = 2) -> dict:
-    """Remove date-prefixed market notify keys older than `days` days.
-
-    Non-date keys (rate_*/REER) are left to the age-based pruner."""
+    Undated keys (rate_*, REER) stay: dropping one would re-send its alert."""
     from config import KST
 
-    cutoff = (datetime.now(KST) - timedelta(days=days)).strftime("%Y-%m-%d")
-    return {k: v for k, v in data.items() if not _DATE_PREFIX_RE.match(k) or k[:10] >= cutoff}
-
-
-def cleanup_old_state(state: dict, days: int = 7) -> dict:
-    """Remove state entries whose key contains an ISO timestamp older than `days` days."""
-    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
-    result = {}
-    for k, v in state.items():
-        m = _ISO_RE.search(k)
-        if not m:
-            result[k] = v
-            continue
-        try:
-            dt = datetime.fromisoformat(m.group())
-            if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=timezone.utc)
-            if dt > cutoff:
-                result[k] = v
-        except ValueError:
-            result[k] = v
-    return result
+    event_cutoff = datetime.now(timezone.utc) - timedelta(days=7)
+    day_cutoff = (datetime.now(KST) - timedelta(days=2)).strftime("%Y-%m-%d")
+    expired = [
+        (category, key)
+        for category in ("notify", "lineup", "result")
+        for key in _load_category(category)
+        if _event_key_expired(key, event_cutoff)
+    ]
+    expired += [
+        ("market", key)
+        for key in _load_category("market")
+        if _DATE_PREFIX_RE.match(key) and key[:10] < day_cutoff
+    ]
+    if expired:
+        with get_db() as conn:
+            conn.executemany(
+                "DELETE FROM notification_state WHERE category = ? AND state_key = ?", expired
+            )
+    return len(expired)
 
 
 def make_key(source: str, uid: str, start_iso: str, kind: str) -> str:

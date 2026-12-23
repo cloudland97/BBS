@@ -97,6 +97,7 @@ def _us_half_days(year: int) -> frozenset:
 def _extra_closures() -> frozenset:
     """KRX+US one-off closures from env MARKET_EXTRA_CLOSURES (ISO dates, comma-separated; read once)."""
     out: set[date] = set()
+    bad: list[str] = []
     for tok in os.environ.get("MARKET_EXTRA_CLOSURES", "").split(","):
         tok = tok.strip()
         if not tok:
@@ -104,7 +105,10 @@ def _extra_closures() -> frozenset:
         try:
             out.add(date.fromisoformat(tok))
         except ValueError:
-            continue
+            bad.append(tok)
+    if bad:
+        # One record: Telegram drops repeats within 5 min. An ignored date sends alerts on a closed day.
+        logger.error("MARKET_EXTRA_CLOSURES: not YYYY-MM-DD, closures ignored: %s", ", ".join(bad))
     return frozenset(out)
 
 

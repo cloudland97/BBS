@@ -18,23 +18,14 @@ from utils.loop_registry import (
 from collections import defaultdict
 
 from utils import (
-    cleanup_market_notified,
-    cleanup_old_state,
-    ensure_json_files,
+    ensure_db,
     extract_opponent,
     f1_session_short,
     fetch_ics_bytes_cached,
     FeedView,
     find_next_event,
-    load_lineup_state,
-    load_market_notified,
-    load_result_state,
-    load_state,
     parse_events,
-    save_lineup_state,
-    save_market_notified,
-    save_result_state,
-    save_state,
+    prune_dated_notification_keys,
 )
 from utils.cards import Card
 from utils.delivery import send_dms as _delivery_send_dms
@@ -292,14 +283,8 @@ def _step_lockdown_restore():
 
 
 def _step_state_init():
-    ensure_json_files()
-    for load_fn, save_fn in [
-        (load_state, save_state),
-        (load_lineup_state, save_lineup_state),
-        (load_result_state, save_result_state),
-    ]:
-        save_fn(cleanup_old_state(load_fn()))
-    save_market_notified(cleanup_market_notified(load_market_notified()))
+    ensure_db()
+    prune_dated_notification_keys()
 
 
 def _step_dedup_cleanup():

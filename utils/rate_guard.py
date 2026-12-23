@@ -3,6 +3,7 @@ interaction_check paths. Window is in memory; bans and 48h strikes are in SQLite
 
 import asyncio
 import logging
+import time
 from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
 
@@ -17,18 +18,36 @@ logger = logging.getLogger(__name__)
 _user_cmd_times: dict[int, deque] = defaultdict(lambda: deque(maxlen=20))
 # uid -> ban expiry (mirrored in the temp_bans table so restarts keep it)
 _temp_banned: dict[int, datetime] = {}
+# Monotonic time of the last failed ban load; None once a load succeeded.
+_ban_load_failed_at: float | None = None
+_BAN_RELOAD_S = 60.0
 
 
 def init_temp_bans() -> None:
-    """Load active temp bans from DB into memory on startup."""
+    """Load active temp bans from DB into memory; a failure is retried from check_user_rate."""
+    global _ban_load_failed_at
     try:
         from utils.database import load_temp_bans
 
-        _temp_banned.update(load_temp_bans())
+        for uid, expires_at in load_temp_bans().items():
+            # A ban issued while the load was failing is newer than its stored row.
+            _temp_banned.setdefault(uid, expires_at)
+        _ban_load_failed_at = None
         if _temp_banned:
             logger.info("loaded %d active temp ban(s) from DB", len(_temp_banned))
     except Exception as e:
+        _ban_load_failed_at = time.monotonic()
         logger.warning("failed to load temp bans from DB: %s", e)
+
+
+def _retry_ban_load() -> None:
+    """Re-run a failed ban load in the background, at most once per _BAN_RELOAD_S."""
+    global _ban_load_failed_at
+    now = time.monotonic()
+    if _ban_load_failed_at is None or now - _ban_load_failed_at < _BAN_RELOAD_S:
+        return
+    _ban_load_failed_at = now
+    fire_and_forget(asyncio.to_thread(init_temp_bans), "init_temp_bans")
 
 
 async def _reply(interaction, msg: str) -> None:
@@ -48,6 +67,7 @@ async def check_user_rate(interaction, count: bool = True) -> bool:
     Both entry points share one window; ``count=False`` (local-only edit) checks the ban only."""
     uid = interaction.user.id
     now = datetime.now(timezone.utc)
+    _retry_ban_load()
 
     if uid in _temp_banned:
         remaining = (_temp_banned[uid] - now).total_seconds()

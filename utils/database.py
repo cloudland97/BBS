@@ -282,7 +282,7 @@ def backup_db(dst: Path) -> None:
             out.close()
     finally:
         src.close()
-    os.replace(tmp, dst)
+    os.replace(tmp, dst)  # noqa: TID251 - a database file, not JSON
 
 
 def get_connection() -> sqlite3.Connection:

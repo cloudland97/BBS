@@ -39,7 +39,7 @@
 
 | 테이블 | 내용 |
 |--------|------|
-| `notification_state` | 모든 알림 발송 기록 (category, state_key, `created_at`) — 일자 키 카테고리(daily/ark 등)는 7일, 이벤트 키 카테고리는 180일(기동 시 + 매시 `loops/maintenance._prune_usage_logs`), `lockdown`·`treasury`·`market`·`bluearchive`·`tarkov`·`epic`·`disaster`는 프루닝 예외(영구 보존, 근거는 `utils/database._PRUNE_EXEMPT_CATEGORIES` 주석). `market`의 일자 키는 기동 시 `cleanup_market_notified`(2일)가 따로 정리. `ops` 카테고리는 운영 알림 dedupe 키(기동 자가진단 `restart_storm:{YYYY-MM-DD-HH}`, `missed_notice:{YYYY-MM-DD}:{label}`, 배포 표식 `deploy_at:{ISO}`, KOR 선수 한글명 누락 `kor_name_missing:{player id}`, 매시 유지보수 `loop_down:{YYYY-MM-DD}:{loop id}`, `bridge_down:{YYYY-MM-DD}`) |
+| `notification_state` | 모든 알림 발송 기록 (category, state_key, `created_at`) — 일자 키 카테고리(daily/ark 등)는 7일, 이벤트 키 카테고리는 180일(기동 시 + 매시 `loops/maintenance._prune_usage_logs`), `lockdown`·`treasury`·`market`·`bluearchive`·`tarkov`·`epic`·`disaster`는 프루닝 예외(영구 보존, 근거는 `utils/database._PRUNE_EXEMPT_CATEGORIES` 주석). `market`의 일자 키는 기동 시 `prune_dated_notification_keys`(2일)가 따로 정리. `ops` 카테고리는 운영 알림 dedupe 키(기동 자가진단 `restart_storm:{YYYY-MM-DD-HH}`, `missed_notice:{YYYY-MM-DD}:{label}`, 배포 표식 `deploy_at:{ISO}`, KOR 선수 한글명 누락 `kor_name_missing:{player id}`, 매시 유지보수 `loop_down:{YYYY-MM-DD}:{loop id}`, `bridge_down:{YYYY-MM-DD}`) |
 | `user_dm` | 유저 DM 수신 전체 로그 (자동 응답 없음, 아카이브 용도) |
 | `command_usage` | 명령어 사용 통계 — 90일 보존(`cleanup_usage_logs`) |
 | `ban_strikes` | 레이트리밋 밴 이력 (48h 창) — 재범 에스컬레이션 5분→1시간→24시간 판정 근거 |

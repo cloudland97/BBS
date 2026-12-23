@@ -73,23 +73,35 @@ def set_morning_intl(user_id: int, keys: list[str]) -> bool:
     return cur.rowcount > 0
 
 
-def get_morning_cities(user_id: int) -> list:
-    """Return list of subscribed city display names for the user."""
+def _parse_cities(raw: str) -> list:
+    """Decode a stored city list; ValueError when it is not one, so no writer treats it as empty."""
+    cities = json.loads(raw)
+    if not isinstance(cities, list):
+        raise ValueError(f"cities is {type(cities).__name__}, not a list")
+    return cities
+
+
+def _read_cities(user_id: int) -> list:
+    """Stored cities, [] when there is no row; raises ValueError on a corrupt row."""
     with get_db() as conn:
         row = conn.execute(
             "SELECT cities FROM morning_subscribers WHERE user_id = ?", (user_id,)
         ).fetchone()
-    if not row:
-        return []
+    return _parse_cities(row["cities"]) if row else []
+
+
+def get_morning_cities(user_id: int) -> list:
+    """Subscribed city display names for the user; for display only, as a corrupt row reads as []."""
     try:
-        return json.loads(row["cities"])
-    except Exception as e:
+        return _read_cities(user_id)
+    except ValueError as e:
         logger.error("Failed to parse morning cities JSON for user %s: %s", user_id, e)
         return []
 
 
 def add_morning_city(user_id: int, display_name: str) -> None:
-    cities = get_morning_cities(user_id)
+    """Add one city; raises on a corrupt row instead of overwriting it."""
+    cities = _read_cities(user_id)
     if display_name not in cities:
         cities.append(display_name)
     cities_json = json.dumps(cities, ensure_ascii=False)
@@ -102,7 +114,8 @@ def add_morning_city(user_id: int, display_name: str) -> None:
 
 
 def remove_morning_city(user_id: int, display_name: str) -> None:
-    cities = get_morning_cities(user_id)
+    """Remove one city (the row goes with the last one); raises on a corrupt row."""
+    cities = _read_cities(user_id)
     if display_name in cities:
         cities.remove(display_name)
     if not cities:
@@ -130,8 +143,8 @@ def get_all_morning_subscribers() -> dict:
     result = {}
     for row in rows:
         try:
-            cities = json.loads(row["cities"])
-        except Exception as e:
+            cities = _parse_cities(row["cities"])
+        except ValueError as e:
             logger.error("Failed to parse morning cities JSON for user %s: %s", row["user_id"], e)
             cities = []
         if cities:

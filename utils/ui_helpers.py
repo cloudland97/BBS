@@ -71,8 +71,8 @@ async def _interaction_gate(
             asyncio.to_thread(record_command_usage, interaction.user.id, usage_label[:30]),
             "record_command_usage",
         )
-    except Exception:
-        pass
+    except Exception as e:
+        logger.warning("command usage not recorded: %s %s", type(e).__name__, e)
 
     return True
 

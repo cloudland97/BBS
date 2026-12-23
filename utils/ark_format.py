@@ -163,8 +163,8 @@ def _aggregate_tickers(holdings: dict, by_etf: dict, dates: list) -> dict[str, d
     return ticker_info
 
 
-def _top_rows(combined: dict, ticker_info: dict, limit: int = 40) -> list[tuple[str, dict]]:
-    ranked = sorted(combined.items(), key=lambda item: item[1]["rank"])[:limit]
+def _top_rows(combined: dict, ticker_info: dict) -> list[tuple[str, dict]]:
+    ranked = sorted(combined.items(), key=lambda item: item[1]["rank"])[:ARK_TOP_ROWS]
     return [(ticker, ticker_info.get(ticker, _blank_ticker())) for ticker, _ in ranked]
 
 
@@ -348,17 +348,14 @@ def ark_card(data: dict, traded_only: bool = False) -> Card:
     traded = [row for row in rows if row[4] != "-"] if traded_only else []
     if traded:
         body = traded
-        top_label = f"📊 Top {len(all_sorted)} ({_t('ark_top_traded').format(k=len(traded))})"
+        scope = _t("ark_top_traded").format(k=len(traded))
     else:
         body = rows
-        shown = min(len(body), ARK_TOP_ROWS)
-        top_label = f"📊 Top {shown} ({_t('ark_top_holdings').format(n=len(combined))})"
+        scope = _t("ark_top_holdings").format(n=len(combined))
 
     sections = [s for s in (_day_trades_section(d, by_etf, trade_prices) for d in dates) if s]
-    top = f"{heading(top_label)}\n```\n{_table([header, *body[:ARK_TOP_ROWS]])}\n```"
-    if traded and len(body) > ARK_TOP_ROWS:
-        top += "\n-# " + _t("card_more_n").format(n=len(body) - ARK_TOP_ROWS)
-    sections.append(top)
+    top_label = heading(f"📊 Top {len(rows)} ({scope})")
+    sections.append(f"{top_label}\n```\n{_table([header, *body])}\n```")
 
     try:
         latest = _date.fromisoformat(dates[0])

@@ -26,34 +26,29 @@
 
 ## 데이터·값
 
-- **금리 속보 결정일**(dedupe 키는 [LOOPS.md](LOOPS.md) `rate_alert_loop`): BOK 결정일은 차트 마지막 점(오늘)이 아니라 현재 금리 구간의 첫 점, Fed 결정일도 최신 성명일이 아니라 현재 금리를 처음 실은 성명일. 새 값이 마지막 기록 금리와 다른데 결정일이 30일 넘게 지났으면 잘못 읽은 행으로 보고 버린다(`market_rates._accept_rate`).
-- **Yahoo 등락률**: 기준은 시세 날짜보다 앞선 마지막 일봉 종가, `=F`는 근월물 계약 값 — 상세는 [DATA_SOURCES.md](DATA_SOURCES.md) CoinGecko / Yahoo Finance 행.
-- **data.go.kr(KMA·특일)**: 간헐 타임아웃이 흔함(2일간 79회). 키 만료로 오인하지 말 것 — 직접 GET으로 확인.
+- **금리 속보 결정일**: BOK 결정일은 차트 마지막 점(오늘)이 아니라 현재 금리 구간의 첫 점, Fed 결정일도 최신 성명일이 아니라 현재 금리를 처음 실은 성명일. 새 값이 마지막 기록 금리와 다른데 결정일이 30일 넘게 지났으면 잘못 읽은 행으로 보고 버린다(`market_rates._accept_rate`).
 - **선수 한글 이름표**(`utils/pl_names_ko.json`, 토트넘 우선 `spurs_names_ko.json`): 기준은 ESPN 리그 등록 명단(25인 + U21 등록, 2026-12-20 618명). 여름·겨울 이적시장 마감 뒤 등록 기간이 끝나면 `scripts/pl_roster_new_names.py`로 빠진 선수를 뽑아 한국 통용 표기(성·이름 중 더 많이 불리는 쪽)로 추가한다. 등록 밖 아카데미 유스가 벤치에 들면 영어로 나오는 것은 의도다(운영자 확정 2026-12-20).
 
 ## Claude Code 훅
 
-`scripts/hooks/`의 셋은 user 설정(`~/.claude/settings.json`)에 절대 경로로 걸려 있다(2026-12-20 — 프로젝트 설정에 걸면 하위 폴더에서 연 세션에서 통째로 꺼진다). 그래서 이 PC의 모든 세션(BBS-SCV 포함)에서 돈다. 셋 다 시스템 `py -X utf8`로 돌고 **stdlib-only**, 내부 오류는 stderr에 한 줄 남기고 exit 0(fail-open). 차단할 때마다 `C:\DEV\.claude\guard_log.jsonl`에 한 줄 남긴다(규칙 은퇴·오탐 판정의 근거). 다른 PC에서 개발 세션을 열려면 그 PC의 user 설정에 같은 등록이 필요하다.
+`scripts/hooks/`의 셋은 user 설정(`~/.claude/settings.json`)에 절대 경로로 걸려 이 PC의 모든 세션에서 돈다. 다른 PC는 따로 등록해야 한다. **stdlib-only**이고 내부 오류는 통과시킨다(fail-open). 차단 기록은 `C:\DEV\.claude\guard_log.jsonl`.
 
-- `block_shell_writes.py` — PreToolUse Bash. `.md`·`.py`·`i18n.json`에 대한 리다이렉트·`open(...,'w')`·`write_text`·`sed -i`·`tee`를 차단. heredoc이 이스케이프 한 겹을 벗기고 CRLF를 뒤집는 사고의 기계 가드. `git commit` heredoc 본문(커밋 메시지)은 스캔에서 뺀다.
-- `block_korean_comments.py` — PreToolUse Edit|Write. `.py`의 주석·독스트링·logger 호출에 한글이 있으면 차단(`tokenize`, 조각이면 정규식 폴백). 문자열 리터럴은 통과.
-- `check_py_syntax.py` — PostToolUse Edit|Write. 저장된 `.py`를 `.venv` 인터프리터(봇과 같은 버전)로 `compile`, 실패면 stderr를 Claude에 돌려준다. 인터프리터는 고친 파일에서 가장 가까운 조상 폴더의 `.venv`(BBS 3.14, BBS-SCV 3.11), 없으면 훅을 돌린 `py`, 둘 다 못 돌리면 통과.
-- 오탐이면 우회하지 말 것 — 명령을 쪼개 다시 돌리고 `tests/test_hooks.py`에 PASS 케이스를 추가한 뒤 정규식을 좁힌다. 훅 판정 함수는 `check(payload)`로 순수하게 분리돼 있어 그 테스트가 직접 부른다.
+- `block_shell_writes.py` — 셸로 `.md`·`.py`·`i18n.json`을 쓰는 명령 차단(heredoc이 이스케이프와 줄끝을 조용히 망가뜨린다).
+- `block_korean_comments.py` — `.py`의 주석·독스트링·logger 한글 차단. 문자열은 통과.
+- `check_py_syntax.py` — 저장된 `.py`를 가장 가까운 `.venv`로 컴파일해 오류를 돌려준다.
+- 오탐이면 우회하지 말고 `tests/test_hooks.py`에 PASS 케이스를 추가한 뒤 정규식을 좁힌다.
 
 ## 테스트
 
 - 테스트에서 실 DB는 `tests/conftest.py` autouse 가드가, `bss.env` 로드는 같은 파일의 dotenv 스텁이 막는다. `_startup`을 실행하는 테스트는 `tg_notify._send`를 스텁해야 한다 — 안 하면 실제 텔레그램으로 알림이 나간다(이쪽은 전역 가드가 없다).
-- i18n: `utils/i18n.json`은 한국어 한 벌뿐이다. 실사용자는 한국어뿐.
 - **실 DB는 `utils/database._guard_live_db`가 지킨다** — `bot.py`/alembic/`run_tests.py` 외 프로세스의 접근을 거부한다(우회 `BBS_ALLOW_LIVE_DB=1`). 재현은 pytest 안에서, 또는 `DB_PATH`를 임시 파일로 돌려서.
 - **DB 가드는 실패 알림을 못 막는다.** `logs/*.py` 같은 일회용 렌더·시뮬 스크립트는 `utils.failure_alert`의 `record_failure`·`record_success`·`_save_state`를 루프 모듈 import 전에 스텁한다 — 안 하면 실 `data/failure_alert_state.json`에 기록되고 운영자에게 가짜 실패·회복 알림이 나간다.
 
 ## 비밀
 
 - 로컬 `backup/pre-squash-full-history` 브랜치(양 레포)는 스쿼시 전 전체 이력 — **절대 push 금지**(제3자 PII·개인 수집기 포함). `git push --all` 쓰지 말 것.
-
 - SCV 로깅 필터가 `bot<TOKEN>` 상시 마스킹.
-- DB 백업(자동 일일 백업 + USB 미러)은 [RECOVERY.md](RECOVERY.md) "백업이 만들어지는 시점".
 
 ## 의존성
 
-- `requirements.txt`는 직접 의존성만 고정하고, 전이 의존성까지 전부는 `requirements.lock`(pip freeze)이 `-c`로 묶는다(`run.bat`·`rebuild_venv.bat`). 패키지를 올리면 lock도 다시 뽑을 것. CI도 같은 lock으로 설치한다. 갱신 점검은 10세션마다 뜨는 규칙 점검(`~/.claude/hooks/rule_review_due.py`)이 세션 시작 때 같이 알린다 — dependabot은 PR이 병합 없이 닫히기만 해 2026-07-26 이후 멈춰 있어서 설정을 지웠다(2026-12-20). 올릴 때는 운영 venv가 아니라 임시 venv에서 전체 테스트를 먼저 돌리고, 봇을 멈춘 뒤 운영 venv에 설치한다(도는 중에는 `.pyd`가 잠겨 있다).
+- `requirements.txt`는 직접 의존성만 고정하고, 전이 의존성까지 전부는 `requirements.lock`(pip freeze)이 `-c`로 묶는다(`run.bat`·`rebuild_venv.bat`). 패키지를 올리면 lock도 다시 뽑을 것. 갱신 점검은 10세션마다 규칙 점검이 같이 알린다. 올릴 때는 운영 venv가 아니라 임시 venv에서 전체 테스트를 먼저 돌리고, 봇을 멈춘 뒤 운영 venv에 설치한다(도는 중에는 `.pyd`가 잠겨 있다).

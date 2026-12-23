@@ -3,7 +3,7 @@
 ## 문서 지도
 
 - 파일 구조·`utils/` 접미사 규칙 → [docs/PATTERNS.md](docs/PATTERNS.md) "파일 구조" | DB 복구·백업 → [docs/RECOVERY.md](docs/RECOVERY.md)
-- 기능별 파일 맵, 자동 루프 → [docs/LOOPS.md](docs/LOOPS.md)
+- 자동 루프 → [docs/LOOPS.md](docs/LOOPS.md)
 - 데이터 소스 → [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md)
 - DB 스키마 → [docs/SCHEMA.md](docs/SCHEMA.md) | 설계 결정 → [docs/DECISIONS.md](docs/DECISIONS.md) | 구현 패턴 → [docs/PATTERNS.md](docs/PATTERNS.md)
 - 운영 함정(런처·감시자·Discord 확인·값 함정·테스트 가드) → [docs/OPS.md](docs/OPS.md)
@@ -32,9 +32,7 @@
 ## Coding Convention
 
 - **주석·독스트링·logger 메시지는 영어로만 쓴다**(CP949 깨짐 사고). 가드: `scripts/hooks/block_korean_comments.py` — 문자열 리터럴은 통과.
-- **주석은 코드가 말 못 하는 외부 사실·불변조건만 적는다. 공개 함수 독스트링 ≤3줄, private 헬퍼 ≤1줄 또는 생략.** 같은 근거는 정식 위치 한 곳에만 쓰고 나머지는 그 함수 이름을 가리키는 한 줄로.
-  - 주석이 변경 이력이 되면 안 된다 — "예전엔 X였다", 사건 경위, 리뷰어 대화는 git blame과 docs가 갖고 있다. 반대로 **외부 사실로서의 날짜는 적는다**(상류 API가 바뀐 시점, 수치를 검증한 날, 테스트 픽스처 날짜). 감사 ID는 원 분석을 가리키는 괄호 앵커 한 개까지 허용.
-  - Reason: 실제 구속력은 길이 상한이고, 금지 목록은 그 증상이다.
+- **주석·독스트링은 기본이 없음이다**(운영자는 읽지 않는다, 2026-12-23). 상류 API의 함정이나, 지우면 오발송·누락으로 이어질 불변조건만 3줄 안으로 적는다. 이름·코드·git 이력으로 알 수 있으면 쓰지 않는다. docs도 같은 기준이다.
 - **신규 사용자 노출 문자열은 `i18n.json`에 `"key": "한글"`로 추가하고 `_t()`로 표시.**
   - Reason: 한글이 소스 파일 밖 데이터 한 곳에 모여 있어야 CP949 사고 표면이 안 생긴다. `_t()`는 누락 시 키 이름을 반환하고 WARNING을 남긴다. 절차: [docs/PATTERNS.md](docs/PATTERNS.md) "i18n 키 추가 절차".
 - **런타임은 Python 3.14**(`.venv`·CI, 2026-12-17 3.11에서 전환). 저장된 `.py`는 `scripts/hooks/check_py_syntax.py`(PostToolUse Edit|Write)가 `.venv` 인터프리터로 `compile`해 되돌려준다 — 파싱 안 되는 파일은 `run.bat` 아래서 무한 재시작이 된다.

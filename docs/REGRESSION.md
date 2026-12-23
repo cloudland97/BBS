@@ -1,23 +1,4 @@
-# BBS Regression Verification Guide
-
-루프·경기 알림·스크래핑처럼 라이브로만 확인되는 변경의 점검 목록. 자동 게이트(ruff·pytest·문법)는 [CLAUDE.md](../CLAUDE.md) "작업 경계·품질 게이트"와 pre-push 훅이 돌린다.
-
----
-
-## Regression 체크리스트
-
-### 수동 검증 (루프 관련 변경 시)
-- [ ] 봇 재시작 후 로그에 에러 없음
-- [ ] 해당 루프 첫 실행 로그 확인
-- [ ] DB notification_state 중복 없음
-- [ ] 실경기/실이벤트 발생 시 알림 정상 수신
-
-### 스포츠 루프 전용 체크 (경기 전)
-- [ ] 라인업: `pulselive lineup collected` 로그 확인, `matchcentre`는 폴백 시에만
-
-한 소스가 두 기능을 먹이면 장애 반경이 곱해진다 — 대체 소스는 실측으로만 판정.
-
----
+# 복구·감사 판정 기록
 
 ## 인코딩 손상 복구
 

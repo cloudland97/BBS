@@ -265,7 +265,7 @@ async def _report_missing_ko_names() -> None:
             for pid, name in sorted(pop_missing_espn_names())
             if not has_notification_key("ops", f"kor_name_missing:{pid}")
         ]
-        # Mark only after Telegram accepted it, so an outage re-reports on the next render.
+        # Mark only once it is delivered or queued, so a refused one is reported again.
         if new and await notify_missing_ko_names(new):
             for pid, _ in new:
                 mark_notification_sent("ops", f"kor_name_missing:{pid}")

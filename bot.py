@@ -305,8 +305,10 @@ def _step_dedup_cleanup():
 
 def _step_http_warmup():
     from utils.http_session import get_session
+    from utils.tg_notify import resume_outbox
 
     get_session()
+    resume_outbox()
     logger.info("aiohttp session warmed up")
 
 

@@ -390,7 +390,7 @@ async def _report_missing_ark_names(tickers: list[str]) -> None:
             for t in unknown_ark_tickers(tickers)
             if not has_notification_key("ops", f"ark_name_missing:{t}")
         ]
-        # Mark only after Telegram accepted it, so an outage re-reports on the next send.
+        # Mark only once it is delivered or queued, so a refused one is reported again.
         if new and await notify_missing_ark_names(new):
             for t in new:
                 mark_notification_sent("ops", f"ark_name_missing:{t}")

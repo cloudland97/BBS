@@ -510,5 +510,7 @@
   "tg_bridge_killed": "브리지가 멈춰 있어 프로세스를 종료했습니다. 감시 배치가 다시 띄웁니다.",
   "tg_detail_meeting_list_empty": "config.py 회의 일정에 남은 날짜가 없음. 다음 해 일정을 넣어야 함",
   "tg_upstream_recovered": "✅ <b>외부 데이터 복구</b>\n소스: <code>{source}</code>\n시각: {time}",
-  "tg_offline_summary": "📴 <b>PC 인터넷 끊김</b> {start}~{end} KST\n그동안 텔레그램 알림 {n}건을 못 보냈습니다."
+  "tg_outbox_header": "📴 <b>바로 보내지 못해 밀린 알림 {n}건</b>",
+  "tg_outbox_dropped": "너무 많아 {n}건은 버렸습니다. 로그에는 남아 있습니다.",
+  "tg_outbox_refused": "(텔레그램이 내용을 거절해 보내지 못한 알림입니다. 로그를 확인하세요.)"
 }

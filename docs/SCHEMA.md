@@ -68,6 +68,7 @@
 | `data/matchcentre_gameid.json` | YinzCam gameId 지속 저장 — **런타임에 읽음** |
 | `data/bot.lock` | 봇 프로세스 단일 인스턴스 락 (`utils/single_instance.py`) |
 | `data/failure_alert_state.json` | 외부 API 연속 실패 스트릭 상태 (`utils/failure_alert.py`) — **런타임에 읽음**, 재시작 간 스트릭 보존 |
+| `data/telegram_outbox.json` | 바로 보내지 못한 운영자 텔레그램 알림 대기열 (`utils/tg_notify.py`, 최대 50건) — **런타임에 읽음**, 1분마다 재시도 |
 | `logs/watchdog.lock` | `run.bat` 감시 프로세스 단일 인스턴스 락 (중복 감시자가 서로의 봇을 죽이는 크래시 루프 방지) |
 
 ## Alembic

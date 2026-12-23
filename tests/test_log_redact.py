@@ -47,7 +47,7 @@ class TestTracebackIsRedacted:
 
         sent = []
 
-        async def _capture(text):
+        async def _capture(text, **_kw):
             sent.append(text)
             return True
 

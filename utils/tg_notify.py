@@ -45,68 +45,161 @@ if _TG_TOKEN:
     register_secret(_TG_TOKEN)
 
 
-# Network-level send failures (host offline) since the last delivered message.
-_offline_since: float | None = None
-_offline_last: float | None = None
-_offline_missed = 0
-# Failures must span this long: one timeout followed by hours of quiet is not an outage.
-_OFFLINE_REPORT_MIN_S = 180
+# Alerts Telegram could not take, oldest first: {"at": epoch, "text": redacted HTML, "log": bool}.
+# Kept on disk too, so a restart during the outage does not lose them.
+_OUTBOX_PATH = str(Path(__file__).parent.parent / "data" / "telegram_outbox.json")
+_OUTBOX_MAX = 50
+_OUTBOX_RETRY_S = 60
+_OUTBOX_BATCH_CHARS = 3500  # Telegram's limit is 4096 per message
+_outbox: list[dict] = []
+_outbox_dropped = 0
+_outbox_loaded = False
+_outbox_flushing = False
+_outbox_task: asyncio.Task | None = None
 
 
-def _offline_reportable() -> bool:
-    return (
-        _offline_since is not None
-        and _offline_last is not None
-        and _offline_last - _offline_since >= _OFFLINE_REPORT_MIN_S
-    )
-
-
-async def _send(text: str, preview: bool = True) -> bool:
-    """Send to Telegram; True when delivered, never raises. After an outage a summary line goes first."""
-    global _offline_since, _offline_last, _offline_missed
+async def _send(text: str, preview: bool = True, log: bool = False) -> bool:
+    """Send to Telegram, never raises; True when delivered or queued for when the network is back.
+    log marks a forwarded log line: the file still has it, so a full outbox drops those first."""
     if not _TG_TOKEN or not _TG_CHAT_ID:
         return False
-    if _offline_reportable():
-        await _send_offline_summary()
+    at = time.time()
+    _load_outbox()
+    if _outbox:
+        # Behind the older ones, so a recovery notice never overtakes its alert.
+        _enqueue(text, at, log)
+        await _flush_outbox()
+        return True
     result = await _post(text, preview)
     if result is None:
-        now = time.time()
-        if _offline_since is None:
-            _offline_since = now
-        _offline_last = now
-        _offline_missed += 1
-        return False
-    if result and _offline_since is not None and not _offline_reportable():
-        # Too short to report; a reportable one waits for its (failed) summary to be retried.
-        _offline_since, _offline_last, _offline_missed = None, None, 0
+        _enqueue(text, at, log)
+        return True
     return result
 
 
-async def _send_offline_summary() -> None:
-    """Post the outage summary directly (never via _send); on failure the state waits for the next send."""
-    global _offline_since, _offline_last, _offline_missed
+def resume_outbox() -> None:
+    """Deliver alerts a previous process left queued; call once at startup."""
+    if not _TG_TOKEN or not _TG_CHAT_ID:
+        return
+    _load_outbox()
+    if _outbox:
+        _start_drain()
+
+
+def _load_outbox() -> None:
+    global _outbox_loaded, _outbox_dropped
+    if _outbox_loaded:
+        return
+    _outbox_loaded = True
+    try:
+        from utils.storage import load_json
+
+        data = load_json(_OUTBOX_PATH, {})
+        _outbox.extend(
+            {"at": float(i["at"]), "text": str(i["text"]), "log": bool(i.get("log"))}
+            for i in data.get("items", [])
+        )
+        _outbox_dropped = int(data.get("dropped", 0))
+    except Exception as e:
+        logger.warning("tg_notify: outbox load failed: %s", type(e).__name__)
+
+
+def _save_outbox() -> None:
+    try:
+        from utils.storage import save_json
+
+        save_json(_OUTBOX_PATH, {"items": _outbox, "dropped": _outbox_dropped})
+    except Exception as e:
+        logger.warning("tg_notify: outbox save failed: %s", type(e).__name__)
+
+
+def _enqueue(text: str, at: float, log: bool) -> None:
+    global _outbox_dropped
+    _outbox.append({"at": at, "text": redact(text), "log": log})
+    # Concurrent sends can fail out of order.
+    _outbox.sort(key=lambda item: item["at"])
+    # Not while a batch is in flight: it may be delivering the very item dropped here.
+    while len(_outbox) > _OUTBOX_MAX and not _outbox_flushing:
+        _outbox.pop(next((i for i, item in enumerate(_outbox) if item["log"]), 0))
+        _outbox_dropped += 1
+    _save_outbox()
+    _start_drain()
+
+
+def _start_drain() -> None:
+    global _outbox_task
+    if _outbox_task is None or _outbox_task.done():
+        _outbox_task = fire_and_forget(_drain_outbox(), "tg_outbox_drain")
+
+
+async def _drain_outbox() -> None:
+    while _outbox:
+        await asyncio.sleep(_OUTBOX_RETRY_S)
+        await _flush_outbox()
+
+
+async def _flush_outbox() -> None:
+    """Post queued alerts in order, several per message; stop when Telegram cannot take one now."""
+    global _outbox_flushing, _outbox_dropped
+    from utils.i18n import t as _t
+
+    if _outbox_flushing:
+        return
+    _outbox_flushing = True
+    alone = False
+    try:
+        while _outbox:
+            dropped = _outbox_dropped
+            batch, text = _next_batch(dropped, alone)
+            result = await _post(text, preview=False)
+            if result is None:
+                return
+            if result:
+                logger.info("tg_notify: %d queued alerts delivered", len(batch))
+                _outbox_dropped -= dropped
+            elif len(batch) > 1:
+                # Refused for the content of one of them: go one by one to find it.
+                alone = True
+                continue
+            else:
+                logger.warning("tg_notify: a queued alert was refused, discarded")
+                note = _t("tg_outbox_refused")
+                if batch[0]["text"] != note:
+                    batch[0]["text"] = note
+                    _save_outbox()
+                    continue
+            # By identity: a concurrent sender may have queued more meanwhile.
+            done = {id(item) for item in batch}
+            _outbox[:] = [item for item in _outbox if id(item) not in done]
+            _save_outbox()
+    finally:
+        _outbox_flushing = False
+
+
+def _next_batch(dropped: int, alone: bool) -> tuple[list[dict], str]:
+    """The oldest alerts that fit one message (only the first if alone), and that message."""
     from config import KST
     from utils.i18n import t as _t
 
-    # Claim the state before awaiting so concurrent senders do not post it twice.
-    since, last, missed = _offline_since, _offline_last, _offline_missed
-    _offline_since, _offline_last, _offline_missed = None, None, 0
-    start = datetime.fromtimestamp(since, KST)
-    end = datetime.fromtimestamp(last, KST)
-    start_fmt = "%m-%d %H:%M" if start.date() != end.date() else "%H:%M"
-    text = _t("tg_offline_summary").format(
-        start=start.strftime(start_fmt), end=end.strftime("%H:%M"), n=missed
-    )
-    if await _post(text, True):
-        logger.info("tg_notify: offline summary sent (%d missed)", missed)
-        return
-    _offline_since = since if _offline_since is None else min(since, _offline_since)
-    _offline_last = last if _offline_last is None else max(last, _offline_last)
-    _offline_missed += missed
+    batch: list[dict] = []
+    parts: list[str] = []
+    size = 0
+    for item in _outbox:
+        when = datetime.fromtimestamp(item["at"], KST).strftime("%m-%d %H:%M")
+        part = f"🕒 {when}\n{item['text']}"
+        if batch and (alone or size + len(part) > _OUTBOX_BATCH_CHARS):
+            break
+        batch.append(item)
+        parts.append(part)
+        size += len(part) + 2
+    head = _t("tg_outbox_header").format(n=len(batch))
+    if dropped:
+        head += "\n" + _t("tg_outbox_dropped").format(n=dropped)
+    return batch, "\n\n".join([head, *parts])
 
 
 async def _post(text: str, preview: bool) -> bool | None:
-    """POST one message; True delivered, False rejected by Telegram, None on a network-level error."""
+    """POST one message; True delivered, False refused for its content, None when a later try may work."""
     # Escaped marker: a raw "<redacted>" tag makes Telegram reject the HTML message.
     text = redact(text).replace("<redacted>", "&lt;redacted&gt;")
     try:
@@ -122,7 +215,7 @@ async def _post(text: str, preview: bool) -> bool | None:
             status = resp.status
         if status != 400:
             logger.warning("tg_notify: send failed status=%s", status)
-            return False
+            return None
         # 400 means Telegram rejected the markup, not the message. An operator
         # alert is worth more unformatted than not at all, so retry as plain text.
         plain = html.unescape(re.sub(r"<[^>]+>", "", text))[:4000]
@@ -133,7 +226,7 @@ async def _post(text: str, preview: bool) -> bool | None:
             if resp2.status == 200:
                 return True
             logger.warning("tg_notify: send failed status=400, plain retry status=%s", resp2.status)
-            return False
+            return False if resp2.status == 400 else None
     except Exception as e:
         # Log the exception type only, not str(e): the request URL embeds the
         # bot token, and some exception types stringify the full URL.
@@ -238,8 +331,8 @@ _error_last_sent: dict[str, datetime] = {}
 _error_suppressed: dict[str, int] = defaultdict(int)
 
 
-# Discord reconnect ERRORs come in bursts during host network outages (the outage summary covers
-# those); only a reconnect run that keeps going this long is forwarded, once per run.
+# Discord reconnect ERRORs come in bursts during host network outages and would fill the outbox;
+# only a reconnect run that keeps going this long is forwarded, once per run.
 _RECONNECT_FORWARD_AFTER_S = 30 * 60
 _RECONNECT_RUN_GAP_S = 10 * 60
 _reconnect_run: dict[str, float] = {}
@@ -328,4 +421,4 @@ class TelegramLogHandler(logging.Handler):
             f"{suppressed_note}\n"
             f"{now_kst.strftime('%H:%M:%S KST')}"
         )
-        await _send(text)
+        await _send(text, log=True)

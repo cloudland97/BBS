@@ -311,12 +311,16 @@ def _clear_result_caches():
 
 @pytest.fixture(autouse=True)
 def _isolate_failure_alert_state(tmp_path, monkeypatch):
-    """Keep the upstream-failure counters out of the repo's data/ directory.
+    """Keep the upstream-failure counters and the Telegram outbox out of the repo's data/ directory.
 
     Any test that drives a loop reaches record_failure, which persists to
     data/failure_alert_state.json - a real file the bot reads on startup.
     """
-    from utils import failure_alert
+    from utils import failure_alert, tg_notify
+
+    monkeypatch.setattr(tg_notify, "_OUTBOX_PATH", str(tmp_path / "telegram_outbox.json"))
+    monkeypatch.setattr(tg_notify, "_outbox", [])
+    monkeypatch.setattr(tg_notify, "_outbox_loaded", False)
 
     monkeypatch.setattr(failure_alert, "_STATE_PATH", str(tmp_path / "failure_alert_state.json"))
     monkeypatch.setattr(failure_alert, "_loaded", False)

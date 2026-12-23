@@ -66,6 +66,27 @@ class TestSendMarkupFallback:
         assert session.posts[1]["text"] == "ERROR\nboom"
 
 
+def test_alerts_raised_offline_survive_a_restart_and_arrive_in_order(wired, monkeypatch):
+    """They used to be dropped: only their count reached the operator."""
+    import utils.http_session as hs
+
+    def _offline():
+        raise OSError("network unreachable")
+
+    wired([])
+    monkeypatch.setattr(hs, "get_session", _offline)
+    assert asyncio.run(tg._send("first")) is True
+
+    monkeypatch.setattr(tg, "_outbox", [])
+    monkeypatch.setattr(tg, "_outbox_loaded", False)
+    session = wired([200])
+    assert asyncio.run(tg._send("second")) is True
+    assert len(session.posts) == 1
+    text = session.posts[0]["text"]
+    assert 0 < text.index("first") < text.index("second")
+    assert tg._outbox == []
+
+
 class TestErrorForwardEscaping:
     def _record(self, msg, exc_info=None):
         return logging.LogRecord(

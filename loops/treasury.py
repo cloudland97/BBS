@@ -1,9 +1,11 @@
 """Treasury alert loop: polls SEC EDGAR for new Strategy BTC purchase/sale 8-Ks."""
 
 import logging
+from datetime import datetime, timedelta
 
 from discord.ext import tasks
 
+from config import ET
 from loops.context import LoopContext, deliver_or_release
 from utils.db_storage import clear_notification_sent, mark_notification_sent
 from utils.decorators import loop_error_handler
@@ -11,6 +13,7 @@ from utils.tasks import fire_and_forget
 from utils.treasury_sec import (
     check_new_purchases,
     get_treasury_subscribers,
+    last_check_ok,
     purchase_card,
     filings_store_due,
     warm_filings_store,
@@ -21,6 +24,8 @@ from utils.treasury_fetch import fetch_treasury_data
 logger = logging.getLogger(__name__)
 
 _ctx: "LoopContext | None" = None
+# Start of the last poll that read EDGAR cleanly and left no send to retry.
+_clean_poll_at: datetime | None = None
 
 
 def setup(ctx: "LoopContext") -> None:
@@ -32,15 +37,34 @@ def setup(ctx: "LoopContext") -> None:
     register(treasury_loop, get_definition("treasury_loop"))
 
 
+def _nothing_new_possible(now_et: datetime) -> bool:
+    """True off EDGAR hours (weekdays 06:00-22:00 ET, 23:00 for late listings) once a clean poll ran after them."""
+    if now_et.weekday() < 5 and 6 <= now_et.hour < 23:
+        return False
+    closed = now_et.replace(hour=23, minute=0, second=0, microsecond=0)
+    if closed > now_et:
+        closed -= timedelta(days=1)
+    while closed.weekday() >= 5:
+        closed -= timedelta(days=1)
+    return _clean_poll_at is not None and _clean_poll_at >= closed
+
+
 @tasks.loop(minutes=30)
 @loop_error_handler("treasury_loop")
 async def treasury_loop():
+    global _clean_poll_at
     if _ctx is None:
+        return
+    now = datetime.now(ET)
+    if _nothing_new_possible(now):
+        fire_and_forget(_warm_stores(False), "treasury_warm")  # panel clicks read the stores
         return
 
     purchases = await check_new_purchases()
     try:
-        await _send_purchases(purchases)
+        retry = await _send_purchases(purchases)
+        if last_check_ok() and not retry:
+            _clean_poll_at = now
     finally:
         # Scheduled even if a send raised: its claims are already marked, so no later tick reports it.
         fire_and_forget(_warm_stores(bool(purchases)), "treasury_warm")
@@ -57,9 +81,10 @@ async def _warm_stores(new_filing: bool) -> None:
         logger.warning("treasury holdings warm failed: %s %s", type(e).__name__, e)
 
 
-async def _send_purchases(purchases: list[dict]) -> None:
+async def _send_purchases(purchases: list[dict]) -> bool:
+    """True when a released send needs another poll to retry it."""
     if not purchases:
-        return
+        return False
 
     uids = get_treasury_subscribers()
     if not uids:
@@ -67,8 +92,9 @@ async def _send_purchases(purchases: list[dict]) -> None:
         for purchase in purchases:
             for key in purchase["_claim_keys"]:
                 mark_notification_sent("treasury", key)
-        return
+        return False
 
+    retry = False
     for purchase in purchases:
         _p = purchase
         dedup_key, alerted_key = purchase["_claim_keys"]
@@ -88,6 +114,7 @@ async def _send_purchases(purchases: list[dict]) -> None:
         )
         if result.status == "released":
             clear_notification_sent("treasury", alerted_key)
+            retry = True
         if result.status == "sent":
             logger.info(
                 "treasury alert sent: %s %s (%s) -> %d users",
@@ -105,3 +132,4 @@ async def _send_purchases(purchases: list[dict]) -> None:
                 result.status,
                 result.delivered,
             )
+    return retry

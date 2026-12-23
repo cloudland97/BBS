@@ -21,8 +21,12 @@ _SWITCH_GRACE = timedelta(minutes=30)
 _REMIND_WINDOW = timedelta(hours=24)
 _REMIND_MIN_LEFT = timedelta(minutes=30)
 _REMIND_MIN_SPAN = timedelta(hours=48)
+# Free games switch on the hour, so only the first two 10-min ticks of each hour poll.
+_POLL_MINUTES = 20
 
 _ctx: "LoopContext | None" = None
+# Poll on any tick: the first after boot, and while a fetch, switch or send is unfinished.
+_recheck = True
 
 
 def setup(ctx: "LoopContext") -> None:
@@ -38,10 +42,10 @@ def _game_key(game: dict) -> str:
     return f"{game['id']}:{game['start'].isoformat()}"
 
 
-async def _remind_ending(games: list[dict]) -> None:
-    """One DM for weekly free games ending within 24 h; each game is claimed once."""
+async def _remind_ending(games: list[dict]) -> bool:
+    """One DM for weekly free games ending within 24 h, each claimed once; True when it needs a retry."""
     if _ctx is None:
-        return
+        return False
     now = datetime.now(timezone.utc)
     due = [
         g
@@ -51,11 +55,11 @@ async def _remind_ending(games: list[dict]) -> None:
     ]
     claimed_games = [g for g in due if mark_notification_sent(_CATEGORY, "remind:" + _game_key(g))]
     if not claimed_games:
-        return
+        return False
     keys = ["remind:" + _game_key(g) for g in claimed_games]
     uids = get_epic_subscribers()
     if not uids:
-        return
+        return False
     result = await deliver_or_release(
         _ctx,
         category=_CATEGORY,
@@ -71,21 +75,31 @@ async def _remind_ending(games: list[dict]) -> None:
     if result.status == "released":
         for key in keys:
             clear_notification_sent(_CATEGORY, key)
-    elif result.status == "sent":
+        return True
+    if result.status == "sent":
         logger.info(
             "epic reminder sent: %d games -> %d users", len(claimed_games), result.delivered
         )
+    return False
 
 
 @tasks.loop(seconds=600)
 @loop_error_handler("epic_free_loop")
 async def epic_free_loop():
+    global _recheck
     if _ctx is None:
         return
+    if not _recheck and datetime.now(timezone.utc).minute >= _POLL_MINUTES:
+        return
+    _recheck = True
+    _recheck = await _check_free_games()
 
+
+async def _check_free_games() -> bool:
+    """One poll; True when the next tick must poll again instead of waiting for the next hour."""
     fetched = await fetch_epic_free_games()
     if fetched is None:
-        return
+        return True
     games, upcoming = fetched
 
     seen = _load_category(_CATEGORY)
@@ -94,17 +108,17 @@ async def epic_free_loop():
         for game in games:
             mark_notification_sent(_CATEGORY, _game_key(game))
         logger.info("epic free loop seeded %d free games (no alerts)", len(games))
-        return
+        return False
 
-    await _remind_ending(games)
+    retry = await _remind_ending(games)
 
-    fresh = [g for g in games if _game_key(g) not in seen]
-    if not fresh:
-        return
     # Epic flips the weekly games one by one; wait for every due game so the switch is one DM.
     now = datetime.now(timezone.utc)
     if any(u["start"] <= now < u["start"] + _SWITCH_GRACE for u in upcoming):
-        return
+        return True
+    fresh = [g for g in games if _game_key(g) not in seen]
+    if not fresh:
+        return retry
     if len(fresh) > _BURST_MAX:
         for game in fresh:
             mark_notification_sent(_CATEGORY, _game_key(game))
@@ -115,16 +129,16 @@ async def epic_free_loop():
             after_s=0,
             detail=f"{len(fresh)} new free games in one tick; reseeded without DMs",
         )
-        return
+        return retry
 
     claimed_games = [g for g in fresh if mark_notification_sent(_CATEGORY, _game_key(g))]
     if not claimed_games:
-        return
+        return retry
     claimed = [_game_key(g) for g in claimed_games]
     later = [u for u in upcoming if u["start"] > now]
     uids = get_epic_subscribers()
     if not uids:
-        return
+        return retry
     result = await deliver_or_release(
         _ctx,
         category=_CATEGORY,
@@ -140,5 +154,7 @@ async def epic_free_loop():
     if result.status == "released":
         for key in claimed:
             clear_notification_sent(_CATEGORY, key)
-    elif result.status == "sent":
+        return True
+    if result.status == "sent":
         logger.info("epic free sent: %d games -> %d users", len(claimed), result.delivered)
+    return retry

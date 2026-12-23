@@ -459,7 +459,7 @@ class TestPinHistoryToQuote:
 
     def test_left_alone_when_not_same_session_or_not_kis(self):
         for sym, h, q in (
-            ("^KS11", self._hist(18), self._quote(18, (8, 30), prior_close=True)),
+            ("^KS11", self._hist(18), self._quote(18, (8, 30), prior_close=True, time=None)),
             ("^KS11", self._hist(18), None),
             ("GC=F", self._hist(18), self._quote(18, (15, 32))),
         ):

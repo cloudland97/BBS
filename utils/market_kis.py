@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 import aiohttp
@@ -279,9 +279,59 @@ async def fetch_investor_trends() -> dict:
     return result
 
 
+# Polled only from just before the 09:00 open to 17:00: the close is 15:30, or 16:30 on the
+# one-hour-late CSAT day. Outside it, one successful fetch is kept until the next open.
+_KRX_POLL_START = time(8, 50)
+_KRX_POLL_END = time(17, 0)
+# {"quotes", "until": next poll start, "session": date of the closed session, None = an earlier day}
+_kis_held: dict | None = None
+
+
+def _next_poll_start(now: datetime) -> datetime:
+    """The next weekday's poll start after *now*; holidays poll too, in case the calendar is wrong."""
+    day = now.date()
+    if now.time() >= _KRX_POLL_START:
+        day += timedelta(days=1)
+    while day.weekday() >= 5:
+        day += timedelta(days=1)
+    return datetime.combine(day, _KRX_POLL_START, tzinfo=KST)
+
+
 async def fetch_kis_indices() -> dict[str, MarketQuote]:
-    """KIS OpenAPI — KOSPI/KOSDAQ real-time index. {'^KS11': {price, change_pct}, ...}
-    Returns empty dict on failure -> YF fallback used."""
+    """KOSPI/KOSDAQ quotes: live during the KRX session, the kept last close outside it.
+    {'^KS11': {price, change_pct}, ...}; empty dict on failure -> YF fallback used."""
+    from utils.market_calendar import is_krx_trading_day
+
+    global _kis_held
+    now = datetime.now(KST)
+    weekday = now.weekday() < 5
+    if weekday and _KRX_POLL_START <= now.time() < _KRX_POLL_END:
+        _kis_held = None
+        return await _fetch_live_indices()
+
+    held = _kis_held
+    if held is None or now >= held["until"]:
+        quotes = await _fetch_live_indices()
+        if len(quotes) < len(_KIS_TARGETS):
+            return quotes  # not kept: the next call retries
+        closed_today = weekday and now.time() >= _KRX_POLL_END
+        held = _kis_held = {
+            "quotes": quotes,
+            "until": _next_poll_start(now),
+            "session": now.date() if closed_today else None,
+        }
+    # Before today's open the kept move is the last session's; on a closed day the date shows it.
+    pre_open = is_krx_trading_day(now.date()) and held["session"] != now.date()
+    return {
+        sym: {**q, "prior_close": True} if pre_open else {**q} for sym, q in held["quotes"].items()
+    }
+
+
+_KIS_TARGETS = (("0001", "^KS11"), ("1001", "^KQ11"))
+
+
+async def _fetch_live_indices() -> dict[str, MarketQuote]:
+    """KIS OpenAPI quotes for _KIS_TARGETS; a failed symbol is left out."""
     from utils.failure_alert import record_failure, record_success
 
     token = await _fetch_kis_token()
@@ -298,7 +348,6 @@ async def fetch_kis_indices() -> dict[str, MarketQuote]:
         "tr_id": "FHPUP02100000",
         "content-type": "application/json; charset=utf-8",
     }
-    targets = [("0001", "^KS11"), ("1001", "^KQ11")]
     result: dict[str, MarketQuote] = {}
 
     async def _fetch_one(session: aiohttp.ClientSession, iscd: str, yf_sym: str):
@@ -340,12 +389,12 @@ async def fetch_kis_indices() -> dict[str, MarketQuote]:
 
     try:
         session = get_session()
-        await asyncio.gather(*[_fetch_one(session, iscd, sym) for iscd, sym in targets])
+        await asyncio.gather(*[_fetch_one(session, iscd, sym) for iscd, sym in _KIS_TARGETS])
     except Exception as e:
         logger.warning("KIS index session failed: %s %s", type(e).__name__, e)
-    if len(result) == len(targets):
+    if len(result) == len(_KIS_TARGETS):
         record_success("KIS index")
     else:
-        missing = ",".join(sym for _, sym in targets if sym not in result)
+        missing = ",".join(sym for _, sym in _KIS_TARGETS if sym not in result)
         record_failure("KIS index", after_s=20 * 60, detail=f"no quote for {missing}")
     return result

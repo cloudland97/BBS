@@ -12,6 +12,7 @@ from utils.treasury_edgar_fetch import (
     invalidate_filings_store,
     get_last_filing_date,
     check_new_purchases,
+    last_check_ok,
 )
 from utils.treasury_edgar_format import (
     holdings_card,
@@ -29,6 +30,7 @@ __all__ = [
     "invalidate_filings_store",
     "get_last_filing_date",
     "check_new_purchases",
+    "last_check_ok",
     "purchase_card",
     "holdings_card",
 ]

@@ -416,8 +416,10 @@ def pin_history_to_quote(
     """End a KIS index chart at the card's price: overwrite the last bar of the same session, or append a point when the quote's session is newer.
     Right after the KOSPI close Yahoo's bar still holds a pre-auction tick (2026-12-18: 5,117.82 vs close 5,150.48).
     """
-    if symbol not in _KIS_PINNED_SYMBOLS or not quote or quote.get("prior_close"):
+    if symbol not in _KIS_PINNED_SYMBOLS or not quote:
         return
+    if quote.get("prior_close") and not quote.get("time"):
+        return  # session unknown
     price = quote.get("price")
     ts, closes = history.get("timestamps"), history.get("closes")
     if not price or not ts or not closes:

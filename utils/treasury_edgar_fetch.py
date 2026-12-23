@@ -54,6 +54,7 @@ def _edgar_source(what: str) -> str:
 
 # fetch_recent_filings diffs it: a skipped 8-K must not cache an older one as newest.
 _sec_failure_count = 0
+_last_check_ok = False
 
 
 def _rec_edgar_failure(what: str, detail: str) -> None:
@@ -688,8 +689,11 @@ async def get_last_filing_date(company_key: str) -> str | None:
 async def check_new_purchases() -> list[dict]:
     """Poll EDGAR for new BTC purchase 8-Ks not yet sent; returns purchase_card() dicts with
     company_key, name, symbol, flag, coin, date, accession, cik_num, primary_doc, parsed (dict|None)."""
+    global _last_check_ok
     session = _get_session()
     results: list[dict] = []
+    failures_before = _sec_failure_count
+    had_error = False
 
     for company_key, cfg in COMPANIES.items():
         try:
@@ -703,6 +707,13 @@ async def check_new_purchases() -> list[dict]:
             )
             results.extend(company_results)
         except Exception as e:
+            had_error = True
             logger.error("treasury check failed (%s): %s %s", company_key, type(e).__name__, e)
 
+    _last_check_ok = not had_error and _sec_failure_count == failures_before
     return results
+
+
+def last_check_ok() -> bool:
+    """False when the last check_new_purchases missed an EDGAR response, so a filing may be unseen."""
+    return _last_check_ok

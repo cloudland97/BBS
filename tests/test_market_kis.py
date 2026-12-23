@@ -83,7 +83,7 @@ class TestIndexChangePctParsing:
             patch.object(mk, "_fetch_kis_token", _token),
             patch.object(mk, "get_session", lambda: session),
         ):
-            return asyncio.run(mk.fetch_kis_indices())
+            return asyncio.run(mk._fetch_live_indices())
 
     def test_a_present_change_field_is_parsed(self):
         result = self._indices({"bstp_nmix_prpr": "2,500.10", "bstp_nmix_prdy_ctrt": "-1.25"})

@@ -17,7 +17,7 @@
 | `feed_loop` (10분) | 채널 Daily Feed 카드를 제자리 편집 | 최초 발송은 확실히 안 올라간 때만 재시도(중복 게시 방지) |
 | `pubg_daily_loop` | 10:00 전날 전적 DM | 새 경기가 있을 때만 |
 | `treasury_loop` (30분) | Strategy BTC 공시 DM | 총보유량 연쇄가 안 맞으면 보내지 않고 텔레그램. EDGAR 접수 시간 밖에는 마감 뒤 조회가 한 번 깨끗이 끝나면 쉰다 |
-| `bluearchive_loop` / `booth_loop` / `tarkov_news_loop` / `tarkov_status_loop` | 새 글·무료 에셋·서버 상태 DM | 첫 실행은 무음 시드. 한 번에 너무 많으면 재시드하고 텔레그램. Booth는 48시간 빈 피드도 장애로 본다 |
+| `bluearchive_loop` / `booth_loop` / `tarkov_news_loop` / `tarkov_status_loop` / `tarkov_promo_loop` | 새 글·무료 에셋·서버 상태·프로모코드 DM | 첫 실행은 무음 시드. 한 번에 너무 많으면 재시드하고 텔레그램. Booth는 48시간 빈 피드도 장애로 본다 |
 | `epic_free_loop` | 무료 게임 교체·종료 임박 DM | 매시 0~19분에만 폴링. 예고 없이 뜬 무료 게임은 최대 50분쯤 늦을 수 있다 |
 | `disaster_loop` (10분) | 인명피해급 재난을 봉봉뉴스 구독자에게 DM | 24시간 안 같은 지진(2시간·300km)은 한 번만. GDACS는 타임아웃이 잦아 170분 지속돼야 알린다 |
 | `wal_checkpoint_loop` (1시간) | DB 정리·일일 백업·루프와 SCV 브리지 감시 | 브리지가 60분 멈추면 종료시켜 `start_bot.bat`이 다시 띄우게 한다 |

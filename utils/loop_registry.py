@@ -193,6 +193,12 @@ LOOP_REGISTRY: list[LoopDefinition] = [
         description="Escape from Tarkov status-page maintenance/outage message polling for subscriber DMs (5 min interval)",
     ),
     LoopDefinition(
+        id="tarkov_promo_loop",
+        interval_sec=300,
+        criticality="low",
+        description="Escape from Tarkov Telegram channel and promo code polling for subscriber DMs (5 min interval)",
+    ),
+    LoopDefinition(
         id="epic_free_loop",
         interval_sec=600,
         criticality="low",

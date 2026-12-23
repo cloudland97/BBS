@@ -53,10 +53,10 @@ def test_page_is_parsed_and_duplicates_of_other_alerts_are_dropped():
 def tarkov(monkeypatch):
     import loops.tarkov as mod
 
-    async def _no_news():
-        return []
+    async def _no_codes():
+        return None
 
-    monkeypatch.setattr(mod, "fetch_tarkov_news", _no_news)
+    monkeypatch.setattr(mod, "fetch_tarkov_codes", _no_codes)
     monkeypatch.setattr(mod, "get_tarkov_subscribers", lambda: [1])
     monkeypatch.setattr(mod, "_ctx", LoopCtx())
     return mod
@@ -70,10 +70,10 @@ def test_existing_posts_stay_silent_and_a_new_one_goes_out_once(tarkov, monkeypa
         return parse_telegram_posts(_page(*posts))
 
     monkeypatch.setattr(tarkov, "fetch_tarkov_telegram", _fetch)
-    asyncio.run(tarkov.tarkov_news_loop())
+    asyncio.run(tarkov.tarkov_promo_loop())
     assert tarkov._ctx.sent == []
 
     posts.append((2, _NEWS, now))
-    asyncio.run(tarkov.tarkov_news_loop())
-    asyncio.run(tarkov.tarkov_news_loop())
+    asyncio.run(tarkov.tarkov_promo_loop())
+    asyncio.run(tarkov.tarkov_promo_loop())
     assert [label for _uids, _card, label in tarkov._ctx.sent] == ["tarkov telegram tg:2"]

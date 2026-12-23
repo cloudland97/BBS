@@ -8,6 +8,8 @@ from utils.db_storage import _load_category, mark_notification_sent
 from utils.decorators import loop_error_handler
 from utils.failure_alert import record_failure
 from utils.tarkov_fetch import (
+    fetch_tarkov_code_notes,
+    fetch_tarkov_codes,
     fetch_tarkov_news,
     fetch_tarkov_status_messages,
     fetch_tarkov_telegram,
@@ -15,6 +17,7 @@ from utils.tarkov_fetch import (
 )
 from utils.tarkov_format import (
     classify_news,
+    format_tarkov_code,
     format_tarkov_news,
     format_tarkov_status,
     format_tarkov_telegram,
@@ -31,6 +34,8 @@ _STATUS_BURST_MAX = 5
 _STATUS_MAX_AGE = timedelta(hours=24)
 _STATUS_SEED_KEY = "status:seeded"
 _TELEGRAM_SEED_KEY = "tg:seeded"
+_CODE_SEED_KEY = "code:seeded"
+_CODE_MAX_AGE = timedelta(days=3)
 
 _ctx: "LoopContext | None" = None
 
@@ -43,6 +48,7 @@ def setup(ctx: "LoopContext") -> None:
 
     register(tarkov_news_loop, get_definition("tarkov_news_loop"))
     register(tarkov_status_loop, get_definition("tarkov_status_loop"))
+    register(tarkov_promo_loop, get_definition("tarkov_promo_loop"))
 
 
 def _news_keys(item: dict) -> tuple[str, ...]:
@@ -61,7 +67,77 @@ async def tarkov_news_loop():
     if _ctx is None:
         return
     await _check_site_news()
-    await _check_telegram()
+
+
+@tasks.loop(seconds=300)
+@loop_error_handler("tarkov_promo_loop")
+async def tarkov_promo_loop():
+    if _ctx is None:
+        return
+    try:
+        await _check_telegram()
+    except Exception:
+        await _check_promo_codes()
+        raise
+    await _check_promo_codes()
+
+
+def _code_key(entry: dict) -> str:
+    return f"code:{entry['code'].upper()}"
+
+
+async def _check_promo_codes() -> None:
+    entries = await fetch_tarkov_codes()
+    if not entries:
+        return
+    working = [e for e in entries if e["status"] == "working"]
+
+    seen = _load_category(_CATEGORY)
+    if _CODE_SEED_KEY not in seen:
+        for entry in working:
+            mark_notification_sent(_CATEGORY, _code_key(entry))
+        mark_notification_sent(_CATEGORY, _CODE_SEED_KEY)
+        logger.info("tarkov codes seeded %d working codes (no alerts)", len(working))
+        return
+
+    uids = get_tarkov_subscribers()
+    cutoff = datetime.now(timezone.utc).date() - _CODE_MAX_AGE
+    fresh = []
+    for entry in working:
+        key = _code_key(entry)
+        if key in seen:
+            continue
+        too_old = entry["added"] is not None and entry["added"] < cutoff
+        if uids and not too_old:
+            fresh.append(entry)
+            continue
+        mark_notification_sent(_CATEGORY, key)
+        logger.info("tarkov %s skipped: %s", key, "too old" if too_old else "no subscribers")
+    if len(fresh) > _BURST_MAX:
+        for entry in fresh:
+            mark_notification_sent(_CATEGORY, _code_key(entry))
+        record_failure(
+            "Tarkov codes burst",
+            after_s=0,
+            detail=f"{len(fresh)} new codes in one poll; reseeded without DMs",
+        )
+        return
+
+    notes = await fetch_tarkov_code_notes() if any(e["note_key"] for e in fresh) else {}
+    for entry in fresh:
+        key = _code_key(entry)
+        result = await deliver_or_release(
+            _ctx,
+            category=_CATEGORY,
+            key=key,
+            uids=uids,
+            builder=lambda e=entry: format_tarkov_code(e, notes),
+            label=f"tarkov {key}",
+            source="tarkov",
+            give_up_after_s=60 * 60,
+        )
+        if result.status == "sent":
+            logger.info("tarkov %s sent -> %d users", key, result.delivered)
 
 
 async def _check_telegram() -> None:

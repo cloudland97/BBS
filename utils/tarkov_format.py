@@ -2,6 +2,8 @@ import logging
 import re
 from datetime import datetime, timedelta, timezone
 
+import discord
+
 from config import KST
 from utils.cards import ACCENT_PANEL, Card, heading
 from utils.i18n import t as _t
@@ -19,6 +21,8 @@ _TAG_RES = (
 
 _NEWS_TAG = "tarkov_tag_news"
 _TELEGRAM_TEXT_MAX = 1200
+_CODE_REWARD_MAX = 150
+_CODE_MODE_COUNT = 3
 _ARENA_RE = re.compile(r"#TarkovArena|Tarkov: Arena|\bMINICUP\b|\bGROUP [A-Z]\b|SniperPoint", re.I)
 _SERVER_WORK_RE = re.compile(
     r"technical update|maintenance on|technical maintenance|installation of (?:patch|update)", re.I
@@ -105,6 +109,43 @@ def format_tarkov_telegram(post: dict) -> Card:
         _kst(post["ts"]),
         [f"{text}\n{link}"],
         summary=f"{title} · {first_line[:120]}",
+    )
+
+
+def _code_reward(entry: dict, notes: dict[str, str]) -> str:
+    text = re.sub(r"https?://\S+", "", notes.get(entry["note_key"] or "", ""))
+    text = " ".join(text.split())
+    if len(text) > _CODE_REWARD_MAX:
+        text = text[: _CODE_REWARD_MAX - 1].rstrip() + "…"
+    if not text:
+        return ""
+    return discord.utils.escape_mentions(discord.utils.escape_markdown(text))
+
+
+def format_tarkov_code(entry: dict, notes: dict[str, str]) -> Card:
+    code, modes = entry["code"], entry["modes"]
+    reward = _code_reward(entry, notes)
+    title = _t("tarkov_code_title")
+    lines = [f"```\n{code}\n```"]
+    if len(modes) == _CODE_MODE_COUNT:
+        lines.append(_t("tarkov_code_all_modes"))
+    elif modes:
+        names = " · ".join(_t("tarkov_code_mode_" + m) for m in modes)
+        lines.append(_t("tarkov_code_only").format(modes=names))
+    else:
+        lines.append(_t("tarkov_code_mode_unknown"))
+    if reward:
+        lines.append(_t("tarkov_code_reward").format(reward=reward))
+    else:
+        lines.append(_t("tarkov_code_reward_unknown"))
+    lines.append(_t("tarkov_code_hint"))
+    lines.append(f"-# \U0001f517 [{_t('tarkov_code_link')}](https://tarkovcodes.pages.dev/#{code})")
+    return Card(
+        ACCENT_PANEL,
+        title,
+        "",
+        ["\n".join(lines)],
+        summary=f"{title} · {code}" + (f" · {reward}" if reward else ""),
     )
 
 

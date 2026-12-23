@@ -1,7 +1,7 @@
 import html
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 import aiohttp
 
@@ -27,7 +27,13 @@ _HEADERS = {
     ),
     "Accept": "application/json, text/plain, */*",
 }
+_CODES_API = "https://api.github.com/repos/Wilsman/tarkovcodes/contents/src"
+_CODES_HEADERS = {**_HEADERS, "Accept": "application/vnd.github.raw+json"}
 _TIMEOUT = aiohttp.ClientTimeout(total=15, connect=10)
+
+_CODE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{2,39}")
+_CODE_MODES = ("pvp", "pvps", "pve")
+_CODE_MODE_CONSTANTS = {"ALL_MODES": _CODE_MODES, "PVE_ONLY": ("pve",)}
 
 _news_cache = TTLCache(ttl=300)
 
@@ -174,6 +180,89 @@ async def fetch_tarkov_telegram() -> list[dict] | None:
         return None
     record_success("Tarkov Telegram")
     return posts
+
+
+def _code_field(block: str, name: str) -> str | None:
+    match = re.search(rf"\b{name}\s*:\s*(['\"])(.*?)\1", block)
+    return match.group(2) if match else None
+
+
+def _code_modes(block: str) -> tuple[str, ...]:
+    match = re.search(r"\bmodes\s*:\s*(\w+|\[[^\]]*\])", block)
+    value = match.group(1) if match else ""
+    if not value.startswith("["):
+        return _CODE_MODE_CONSTANTS.get(value, ())
+    names = {part.strip().strip("'\"") for part in value[1:-1].split(",")} - {""}
+    return tuple(m for m in _CODE_MODES if m in names) if names <= set(_CODE_MODES) else ()
+
+
+def _code_entry(block: str) -> dict | None:
+    code, status = _code_field(block, "code"), _code_field(block, "status")
+    if code is None or not _CODE_RE.fullmatch(code) or status not in ("working", "expired"):
+        return None
+    try:
+        added = date.fromisoformat(_code_field(block, "added") or "")
+    except ValueError:
+        added = None
+    return {
+        "code": code,
+        "status": status,
+        "modes": _code_modes(block),
+        "added": added,
+        "note_key": _code_field(block, "noteKey"),
+    }
+
+
+def parse_promo_codes(source: str) -> tuple[list[dict], int]:
+    section = re.search(r"^export const codes\b.*?^\];\s*$", source, re.S | re.M)
+    if section is None:
+        return [], 0
+    text = re.sub(r"/\*.*?\*/", "", section.group(0), flags=re.S)
+    text = re.sub(r"(^|\s)//.*$", "", text, flags=re.M)
+    entries = [e for e in map(_code_entry, re.findall(r"\{[^{}]*\}", text)) if e]
+    return entries, len(re.findall(r"\bcode\s*:", text)) - len(entries)
+
+
+async def fetch_tarkov_codes() -> list[dict] | None:
+    from utils.failure_alert import record_failure, record_success
+
+    entries, unparsed = [], 0
+    try:
+        async with get_session().get(
+            f"{_CODES_API}/codes.ts", headers=_CODES_HEADERS, timeout=_TIMEOUT
+        ) as r:
+            r.raise_for_status()
+            entries, unparsed = parse_promo_codes(await r.text())
+        detail = "" if entries else "no readable codes in codes.ts"
+    except Exception as e:
+        detail = type(e).__name__
+    if detail:
+        logger.warning("tarkov codes fetch failed: %s", detail)
+        record_failure("Tarkov codes", after_s=6 * 3600, detail=detail)
+        return None
+    record_success("Tarkov codes")
+    if unparsed:
+        detail = f"{unparsed} unreadable entries in codes.ts, a new code may be missing"
+        record_failure("Tarkov codes format", after_s=0, detail=detail)
+    else:
+        record_success("Tarkov codes format")
+    return entries
+
+
+async def fetch_tarkov_code_notes() -> dict[str, str]:
+    data = await get_json_with_retry(
+        f"{_CODES_API}/i18n/en.json",
+        headers=_CODES_HEADERS,
+        source="Tarkov code notes",
+        attempts=1,
+        backoff=0,
+        timeout=_TIMEOUT,
+    )
+    notes = data.get("codeNotes") if isinstance(data, dict) else None
+    if not isinstance(notes, dict):
+        logger.warning("tarkov code notes unavailable")
+        return {}
+    return {k: v for k, v in notes.items() if isinstance(k, str) and isinstance(v, str)}
 
 
 async def fetch_tarkov_status_messages() -> list[dict] | None:

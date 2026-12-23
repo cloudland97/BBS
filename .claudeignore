@@ -1,0 +1,5 @@
+tests/
+scripts/
+docs/
+data/
+.venv/

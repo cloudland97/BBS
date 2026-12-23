@@ -1,0 +1,26 @@
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.8
+    hooks:
+      - id: ruff
+        verbose: true
+      - id: ruff-format
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: detect-private-key
+      - id: check-added-large-files
+        args: [--maxkb=500]
+  # Local gate. Runs on push, not on every commit, so committing stays fast
+  # while nothing reaches the public repo untested.
+  - repo: local
+    hooks:
+      - id: pytest
+        name: pytest (full suite)
+        # `py` launcher, not `python`: on the bot host `python` on PATH is the
+        # Microsoft Store stub, which prints "Python" and fails every push.
+        # run_tests.py itself re-execs pytest under .venv.
+        entry: py scripts/run_tests.py
+        language: system
+        pass_filenames: false
+        stages: [pre-push]

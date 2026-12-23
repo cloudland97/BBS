@@ -1,0 +1,316 @@
+"""Unit tests for utils/treasury_sec.py parser behavior."""
+
+import sys
+import os
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from utils.treasury_sec import (
+    _parse_strategy_btc,
+)
+
+
+class TestParseStrategyBtc:
+    def test_parses_current_table_style_8k(self):
+        text = (
+            "BTC Update On May 11, 2026, Strategy announced updates with respect to its "
+            "bitcoin holdings: During Period May 4, 2026 to May 10, 2026 As of May 10, 2026 "
+            "BTC Acquired (1) Aggregate Purchase Price (in millions) (2) Average Purchase Price (2) "
+            "Aggregate BTC Holdings Aggregate Purchase Price (in billions) (2) Average Purchase Price (2) "
+            "535 $ 43.0 $ 80,340 818,869 $ 61.86 $ 75,540 "
+            "(1) The bitcoin purchases were made using proceeds from the sale of shares under the ATM. "
+            "(2) Aggregate and average purchase prices are inclusive of fees and expenses. "
+            "Item 7.01 Regulation FD Disclosure."
+        )
+
+        parsed = _parse_strategy_btc(text)
+
+        assert parsed == {
+            "acquired": 535,
+            "avg_price": 80340.0,
+            "total_held": 818869,
+            "total_avg_price": 75540.0,
+        }
+
+    def test_parses_multi_block_btc_updates_and_selects_latest_non_empty_block(self):
+        text = (
+            "BTC Updates On April 6, 2026, Strategy announced updates with respect to its bitcoin "
+            "holdings during the periods and as of the dates indicated below: "
+            "During Period March 30, 2026 to March 31, 2026 As of March 31, 2026 "
+            "BTC Acquired (1) Aggregate Purchase Price (in millions) (2) Average Purchase Price (2) "
+            "Aggregate BTC Holdings Aggregate Purchase Price (in billions) (2) Average Purchase Price (2) "
+            "- $ - $ - 762,099 $ 57.69 $ 75,694 "
+            "During Period April 1, 2026 to April 5, 2026 As of April 5, 2026 "
+            "BTC Acquired (1) Aggregate Purchase Price (in millions) (2) Average Purchase Price (2) "
+            "Aggregate BTC Holdings Aggregate Purchase Price (in billions) (2) Average Purchase Price (2) "
+            "4,871 $ 329.9 $ 67,718 766,970 $ 58.02 $ 75,644 "
+            "(1) The bitcoin purchases were made using proceeds from the sale of shares under Strategy's ATM. "
+            "(2) Aggregate and average purchase prices are inclusive of fees and expenses. "
+            "Q1 2026 Financial Update"
+        )
+
+        parsed = _parse_strategy_btc(text)
+
+        assert parsed == {
+            "acquired": 4871,
+            "avg_price": 67718.0,
+            "total_held": 766970,
+            "total_avg_price": 75644.0,
+        }
+
+    def test_parses_compressed_single_line_block(self):
+        text = (
+            "BTC Update On March 9, 2026, Strategy announced updates with respect to its bitcoin holdings: "
+            "During Period March 2, 2026 to March 8, 2026 As of March 8, 2026 "
+            "BTC Acquired (1) Aggregate Purchase Price (in billions) (2) Average Purchase Price (2) "
+            "Aggregate BTC Holdings Aggregate Purchase Price (in billions) (2) Average Purchase Price (2) "
+            "17,994 $1.28 $70,946 738,731 $56.04 $75,862 "
+            "(1) The bitcoin purchases were made using proceeds from the sale of shares under the ATM. "
+            "(2) Aggregate and average purchase prices are inclusive of fees and expenses. "
+            "Item 7.01 Regulation FD Disclosure."
+        )
+
+        parsed = _parse_strategy_btc(text)
+
+        assert parsed == {
+            "acquired": 17994,
+            "avg_price": 70946.0,
+            "total_held": 738731,
+            "total_avg_price": 75862.0,
+        }
+
+    def test_parses_purchased_header_and_stops_before_repurchase_table(self):
+        # 8-K 2026-10-19 (0001193125-26-424688): "BTC Purchased" replaced "BTC Acquired".
+        text = (
+            "BTC Update On October 19, 2026, Strategy announced updates with respect to its bitcoin "
+            "holdings: During Period October 12, 2026 to October 18, 2026 As of October 18, 2026 "
+            "BTC Purchased (1) Aggregate Purchase Price (in millions) (2) Average Purchase Price (2) "
+            "Aggregate BTC Holdings Aggregate Purchase Price (in billions) (2) Average Purchase Price (2) "
+            "267 $ 22.1 $ 82,900 848,517 $ 64.02 $ 75,446 (1) The bitcoin purchases were made using "
+            "$22.0 million in net proceeds. Repurchase Program Updates During Period October 12, 2026 "
+            "to October 18, 2026 Security Shares Repurchased Aggregate Purchase Price (in millions) "
+            "STRF Stock (1) - $ - Item 7.01"
+        )
+        assert _parse_strategy_btc(text) == {
+            "acquired": 267,
+            "avg_price": 82900.0,
+            "total_held": 848517,
+            "total_avg_price": 75446.0,
+        }
+
+    def test_parses_split_columns_and_sold_header(self):
+        # 8-K 2026-10-05 (flow and holdings split around "As of") and 2026-08-10 ("BTC Sold").
+        split = (
+            "BTC Update During Period September 28, 2026 to September 30, 2026 BTC Acquired (1) "
+            "Aggregate Purchase Price (in millions) (2) Average Purchase Price (2) - - - As of "
+            "September 30, 2026 Aggregate BTC Holdings Aggregate Purchase Price (in billions) (2) "
+            "Average Purchase Price (2) 847,666 $63.95 $75,436.6 During Period October 1, 2026 to "
+            "October 4, 2026* BTC Acquired (1) Aggregate Purchase Price (in millions) (2) Average "
+            "Purchase Price (2) 334 $28.7 $85,838.8 As of October 4, 2026* Aggregate BTC Holdings "
+            "Aggregate Purchase Price (in billions) (2) Average Purchase Price (2) 848,000 $63.97 "
+            "$75,440.7 *Bitcoin activity is presented as of 4:00 p.m. Item 7.01"
+        )
+        assert _parse_strategy_btc(split) == {
+            "acquired": 334,
+            "avg_price": 85838.8,
+            "total_held": 848000,
+            "total_avg_price": 75440.7,
+        }
+        sold = (
+            "BTC Update During Period August 3, 2026 to August 9, 2026 As of August 9, 2026 "
+            "BTC Sold (1) Aggregate Sale Price (in millions) (2) Average Sale Price (2) "
+            "Aggregate BTC Holdings Aggregate Purchase Price (in billions) (2) Average Purchase "
+            "Price (2) 1,690 $108.6 $64,262 840,447 $63.36 $75,385 (1) The net proceeds. Item 7.01"
+        )
+        assert _parse_strategy_btc(sold) == {
+            "acquired": -1690,
+            "avg_price": 64262.0,
+            "total_held": 840447,
+            "total_avg_price": 75385.0,
+            "is_sale": True,
+        }
+
+
+# ── Audit F-13: EDGAR polling filing-date cutoff ─────────────────────────────
+
+import asyncio  # noqa: E402
+from datetime import date, timedelta  # noqa: E402
+from unittest.mock import patch  # noqa: E402
+
+import utils.treasury_edgar_fetch as tef  # noqa: E402
+from utils.db_storage import mark_notification_sent  # noqa: E402
+
+
+def _submissions(entries):
+    return {
+        "filings": {
+            "recent": {
+                "form": [e["form"] for e in entries],
+                "accessionNumber": [e["acc"] for e in entries],
+                "filingDate": [e["date"] for e in entries],
+                "items": [e["items"] for e in entries],
+                "primaryDocument": [e.get("doc", "d.htm") for e in entries],
+            }
+        }
+    }
+
+
+def _entry(acc, days_ago, items="8.01"):
+    return {
+        "form": "8-K",
+        "acc": acc,
+        "date": (date.today() - timedelta(days=days_ago)).isoformat(),
+        "items": items,
+    }
+
+
+_PARSED = {"acquired": 100, "avg_price": 1.0, "total_held": 2, "total_avg_price": 3.0}
+
+
+class _EdgarHarness:
+    """Drives _iter_company_filings with every network call stubbed out."""
+
+    def __init__(self, entries, text="BTC Update body", parsed=_PARSED):
+        self.entries = entries
+        self.text = text
+        self.parsed = parsed
+        self.fetched_docs = []
+
+    async def _subs(self, session, cik, cache):
+        return _submissions(self.entries)
+
+    async def _text(self, session, cik_num, acc_nodash, filename):
+        self.fetched_docs.append(acc_nodash)
+        return self.text
+
+    async def _index(self, session, cik_num, acc_nodash):
+        return []
+
+    def run(self, **kwargs):
+        cfg = tef.COMPANIES["strategy"]
+
+        async def _go():
+            return await tef._iter_company_filings("strategy", cfg, None, **kwargs)
+
+        with (
+            patch.object(tef, "_fetch_submissions", self._subs),
+            patch.object(tef, "_fetch_text", self._text),
+            patch.object(tef, "_fetch_filing_index", self._index),
+            patch.object(tef, "_parse_strategy_btc", lambda t: self.parsed if t else None),
+        ):
+            return asyncio.run(_go())
+
+
+class TestFilingDateCutoff:
+    def test_old_filings_are_skipped_when_a_cutoff_is_set(self):
+        harness = _EdgarHarness([_entry("0001-25-000001", days_ago=400)])
+        assert harness.run(dedup=False, max_age_days=tef._NOTIFY_MAX_FILING_AGE_DAYS) == []
+        assert harness.fetched_docs == []
+
+
+class TestIndexFetchFailureRetries:
+    """A failed filing-index fetch was read as an empty index, so the 8-K was marked
+    unparsed for good and its EX-99 BTC update never alerted."""
+
+    def test_failed_index_leaves_filing_unmarked_and_next_poll_alerts_once(self):
+        entries = [_entry("0001-25-000002", days_ago=1)]
+        index_ok = iter([False, True])
+
+        async def _subs(session, cik, cache):
+            return _submissions(entries)
+
+        async def _sec_get(session, url, *, timeout, what, text=False, schema_ok=None):
+            if what == "index":
+                return {"directory": {"item": [{"name": "ex99-1.htm"}]}} if next(index_ok) else None
+            return "BTC Update body" if url.endswith("ex99-1.htm") else "Item 8.01 Other Events"
+
+        with (
+            patch.object(tef, "_get_session", lambda: None),
+            patch.object(tef, "_fetch_submissions", _subs),
+            patch.object(tef, "_sec_get", _sec_get),
+            patch.object(tef, "_parse_strategy_btc", lambda t: _PARSED if "BTC" in t else None),
+        ):
+            assert asyncio.run(tef.check_new_purchases()) == []
+            first = asyncio.run(tef.check_new_purchases())
+            assert [p["accession"] for p in first] == ["0001-25-000002"]
+            for key in first[0]["_claim_keys"]:
+                mark_notification_sent("treasury", key)
+            assert asyncio.run(tef.check_new_purchases()) == []
+
+
+class TestTreasuryClaimKeys:
+    """The fetch used to mark an 8-K sent before the DM went out, so one failed send
+    dropped the filing for good. The loop now claims the keys at send time."""
+
+    _PARSED = {
+        "10": {"acquired": 10, "avg_price": 1.0, "total_held": 200_000},
+        "11": {"acquired": 100, "avg_price": 1.0, "total_held": 200_100},
+        "12": {"acquired": 10, "avg_price": 1.0, "total_held": 200_000},
+    }
+
+    def _patches(self, entries):
+        async def _subs(session, cik, cache):
+            return _submissions(entries)
+
+        async def _text(session, cik_num, acc_nodash, filename):
+            return "BTC Update " + acc_nodash[-2:]
+
+        async def _index(session, cik_num, acc_nodash):
+            return []
+
+        return (
+            patch.object(tef, "_get_session", lambda: None),
+            patch.object(tef, "_fetch_submissions", _subs),
+            patch.object(tef, "_fetch_text", _text),
+            patch.object(tef, "_fetch_filing_index", _index),
+            patch.object(tef, "_parse_strategy_btc", lambda t: self._PARSED[t.split()[-1]]),
+        )
+
+    def test_failed_send_is_retried_and_sent_exactly_once(self, monkeypatch):
+        import loops.treasury as treasury_loop
+        from tests.fakes import LoopCtx
+
+        class _FlakyCtx(LoopCtx):
+            fail = True
+
+            async def send_dms(self, uids, msg, label, source=None):
+                if self.fail:
+                    raise RuntimeError("discord down")
+                return await super().send_dms(uids, msg, label, source)
+
+        ctx = _FlakyCtx()
+        monkeypatch.setattr(treasury_loop, "_ctx", ctx)
+        monkeypatch.setattr(treasury_loop, "get_treasury_subscribers", lambda: [1])
+        monkeypatch.setattr(treasury_loop, "purchase_card", lambda p: p["accession"])
+        entries = [_entry("0001-25-000011", days_ago=1), _entry("0001-25-000010", days_ago=2)]
+        run = treasury_loop.treasury_loop.coro
+        p = self._patches(entries)
+        with p[0], p[1], p[2], p[3], p[4]:
+            asyncio.run(run())
+            assert ctx.sent == []
+            ctx.fail = False
+            asyncio.run(run())
+            asyncio.run(run())
+        assert [m for _u, m, _l in ctx.sent] == ["0001-25-000010", "0001-25-000011"]
+
+    def test_crash_after_claim_keeps_chain_and_restatement_check_intact(self):
+        def _poll(entries):
+            p = self._patches(entries)
+            with p[0], p[1], p[2], p[3], p[4]:
+                return asyncio.run(tef.check_new_purchases())
+
+        a = _entry("0001-25-000010", days_ago=3)
+        b = _entry("0001-25-000011", days_ago=2)
+        amend = {**_entry("0001-25-000012", days_ago=1), "form": "8-K/A"}
+
+        first = _poll([a])
+        assert [x["accession"] for x in first] == ["0001-25-000010"]
+        for key in first[0]["_claim_keys"]:  # claimed, then the process died before sending
+            mark_notification_sent("treasury", key)
+
+        second = _poll([b, a])
+        assert [x["accession"] for x in second] == ["0001-25-000011"]
+        for key in second[0]["_claim_keys"]:
+            mark_notification_sent("treasury", key)
+
+        assert _poll([amend, b, a]) == []

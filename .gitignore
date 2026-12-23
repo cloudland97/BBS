@@ -1,0 +1,38 @@
+bss.env
+*.env
+
+# 런타임 상태 파일 (개인정보 포함, repo에 올리지 않음)
+data/
+!data/.gitkeep
+kis_token.json
+matchcentre_gameid.json
+.cursorignore
+
+# 로그
+*.log
+logs/
+
+# OMC plugin runtime
+.omc/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.venv-311/
+.venv-pykrx/
+.venv_ft/
+unsloth_compiled_cache/
+
+# llama.cpp build (large binary)
+tools/llama.cpp/
+
+# DB runtime files (data/ above already ignores bbs.db and these sidecars —
+# kept explicit in case data/ is ever scoped down)
+data/bbs.db-wal
+data/bbs.db-shm
+
+# Internal agent-session notes (local only, not part of the public project)
+docs/CODE_REVIEW.md
+docs/TOKEN_WORKFLOWS.md
+.claude/process_*.md

@@ -1,0 +1,585 @@
+{
+ "header": {
+  "league": {
+   "name": "International Friendly",
+   "slug": "fifa.friendly"
+  },
+  "competitions": [
+   {
+    "status": {
+     "type": {
+      "state": "in",
+      "name": "STATUS_HALFTIME"
+     }
+    },
+    "competitors": [
+     {
+      "homeAway": "home",
+      "score": "1",
+      "team": {
+       "id": "655",
+       "displayName": "Saudi Arabia"
+      }
+     },
+     {
+      "homeAway": "away",
+      "score": "0",
+      "team": {
+       "id": "451",
+       "displayName": "South Korea"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ "keyEvents": [
+  {
+   "id": "55199358",
+   "type": {
+    "type": "kickoff",
+    "text": "Kickoff"
+   },
+   "period": {
+    "number": 1
+   },
+   "clock": {
+    "value": 0.0,
+    "displayValue": ""
+   },
+   "scoringPlay": false
+  },
+  {
+   "id": "55200049",
+   "type": {
+    "type": "yellow-card",
+    "text": "Yellow Card"
+   },
+   "period": {
+    "number": 1
+   },
+   "clock": {
+    "value": 1499.0,
+    "displayValue": "25'"
+   },
+   "scoringPlay": false,
+   "team": {
+    "id": "451",
+    "displayName": "South Korea"
+   },
+   "participants": [
+    {
+     "athlete": {
+      "displayName": "Cho Hyun-taek"
+     }
+    }
+   ]
+  },
+  {
+   "id": "55200735",
+   "type": {
+    "type": "goal",
+    "text": "Goal"
+   },
+   "period": {
+    "number": 1
+   },
+   "clock": {
+    "value": 2700.0,
+    "displayValue": "45'+1'"
+   },
+   "scoringPlay": true,
+   "team": {
+    "id": "655",
+    "displayName": "Saudi Arabia"
+   },
+   "participants": [
+    {
+     "athlete": {
+      "displayName": "Marwan Al-Sahafi"
+     }
+    },
+    {
+     "athlete": {
+      "displayName": "Abdullah Al-Hamdan"
+     }
+    }
+   ]
+  },
+  {
+   "id": "55200775",
+   "type": {
+    "type": "halftime",
+    "text": "Halftime"
+   },
+   "period": {
+    "number": 1
+   },
+   "clock": {
+    "value": 2700.0,
+    "displayValue": "45'+3'"
+   },
+   "scoringPlay": false
+  },
+  {
+   "id": "55200980",
+   "type": {
+    "type": "substitution",
+    "text": "Substitution"
+   },
+   "period": {
+    "number": 2
+   },
+   "clock": {
+    "value": 2700.0,
+    "displayValue": "45'"
+   },
+   "scoringPlay": false,
+   "team": {
+    "id": "451",
+    "displayName": "South Korea"
+   },
+   "participants": [
+    {
+     "athlete": {
+      "displayName": "Lee Myung-Jae"
+     }
+    },
+    {
+     "athlete": {
+      "displayName": "Cho Hyun-taek"
+     }
+    }
+   ]
+  },
+  {
+   "id": "55200982",
+   "type": {
+    "type": "start-2nd-half",
+    "text": "Start 2nd Half"
+   },
+   "period": {
+    "number": 2
+   },
+   "clock": {
+    "value": 2700.0,
+    "displayValue": "45'"
+   },
+   "scoringPlay": false
+  }
+ ],
+ "rosters": [
+  {
+   "homeAway": "home",
+   "formation": "4-4-2",
+   "team": {
+    "id": "655",
+    "displayName": "Saudi Arabia"
+   },
+   "roster": [
+    {
+     "starter": true,
+     "jersey": "21",
+     "formationPlace": "1",
+     "athlete": {
+      "displayName": "Mohammed Al-Owais"
+     }
+    },
+    {
+     "starter": true,
+     "jersey": "5",
+     "formationPlace": "6",
+     "athlete": {
+      "displayName": "Hassan Al-Tambakti"
+     }
+    },
+    {
+     "starter": true,
+     "jersey": "4",
+     "formationPlace": "5",
+     "athlete": {
+      "displayName": "Abdulelah Al-Amri"
+     }
+    },
+    {
+     "starter": true,
+     "jersey": "24",
+     "formationPlace": "3",
+     "athlete": {
+      "displayName": "Moteb Al-Harbi"
+     }
+    },
+    {
+     "starter": true,
+     "jersey": "2",
+     "formationPlace": "2",
+     "athlete": {
+      "displayName": "Mohammed Abu Al-Shamat"
+     }
+    },
+    {
+     "starter": true,
+     "jersey": "6",
+     "formationPlace": "8",
+     "athlete": {
+      "displayName": "Nasser Al-Dawsari"
+     }
+    },
+    {
+     "starter": true,
+     "jersey": "15",
+     "formationPlace": "4",
+     "athlete": {
+      "displayName": "Abdullah Al-Khaibari"
+     }
+    },
+    {
+     "starter": true,
+     "jersey": "8",
+     "formationPlace": "11",
+     "athlete": {
+      "displayName": "Marwan Al-Sahafi"
+     }
+    },
+    {
+     "starter": true,
+     "jersey": "18",
+     "formationPlace": "7",
+     "athlete": {
+      "displayName": "Mohammed Al-Qahtani"
+     }
+    },
+    {
+     "starter": true,
+     "jersey": "23",
+     "formationPlace": "9",
+     "athlete": {
+      "displayName": "Mohamed Kanno"
+     }
+    },
+    {
+     "starter": true,
+     "jersey": "19",
+     "formationPlace": "10",
+     "athlete": {
+      "displayName": "Abdullah Al-Hamdan"
+     }
+    },
+    {
+     "starter": false,
+     "jersey": "10",
+     "formationPlace": "0",
+     "athlete": {
+      "displayName": "Mukhtar Ali"
+     }
+    },
+    {
+     "starter": false,
+     "jersey": "31",
+     "formationPlace": "0",
+     "athlete": {
+      "displayName": "Abdi Faris"
+     }
+    },
+    {
+     "starter": false,
+     "jersey": "22",
+     "formationPlace": "0",
+     "athlete": {
+      "displayName": "Abdulquddus Atiah"
+     }
+    },
+    {
+     "starter": false,
+     "jersey": "1",
+     "formationPlace": "0",
+     "athlete": {
+      "displayName": "Hamed Al-Shanqiti"
+     }
+    },
+    {
+     "starter": false,
+     "jersey": "20",
+     "formationPlace": "0",
+     "athlete": {
+      "displayName": "Sultan Mandash"
+     }
+    },
+    {
+     "starter": false,
+     "jersey": "11",
+     "formationPlace": "0",
+     "athlete": {
+      "displayName": "Abdullah Al-Salem"
+     }
+    },
+    {
+     "starter": false,
+     "jersey": "28",
+     "formationPlace": "0",
+     "athlete": {
+      "displayName": "Abdulmalik Al Oyayari"
+     }
+    },
+    {
+     "starter": false,
+     "jersey": "12",
+     "formationPlace": "0",
+     "athlete": {
+      "displayName": "Saud Abdulhamid"
+     }
+    },
+    {
+     "starter": false,
+     "jersey": "30",
+     "formationPlace": "0",
+     "athlete": {
+      "displayName": "Sultan Tanker"
+     }
+    },
+    {
+     "starter": false,
+     "jersey": "27",
+     "formationPlace": "0",
+     "athlete": {
+      "displayName": "Ahmed Al Ghamdi"
+     }
+    },
+    {
+     "starter": false,
+     "jersey": "7",
+     "formationPlace": "0",
+     "athlete": {
+      "displayName": "Musab Al-Juwayr"
+     }
+    },
+    {
+     "starter": false,
+     "jersey": "3",
+     "formationPlace": "0",
+     "athlete": {
+      "displayName": "Ali Lajami"
+     }
+    }
+   ]
+  },
+  {
+   "homeAway": "away",
+   "formation": "4-2-3-1",
+   "team": {
+    "id": "451",
+    "displayName": "South Korea"
+   },
+   "roster": [
+    {
+     "starter": true,
+     "jersey": "1",
+     "formationPlace": "1",
+     "athlete": {
+      "displayName": "Kim Seung-Gyu"
+     }
+    },
+    {
+     "starter": true,
+     "jersey": "4",
+     "formationPlace": "6",
+     "athlete": {
+      "displayName": "Kim Min-Jae"
+     }
+    },
+    {
+     "starter": true,
+     "jersey": "3",
+     "formationPlace": "5",
+     "athlete": {
+      "displayName": "Lee Han-Beom"
+     }
+    },
+    {
+     "starter": true,
+     "jersey": "26",
+     "formationPlace": "3",
+     "athlete": {
+      "displayName": "Cho Hyun-taek"
+     }
+    },
+    {
+     "starter": true,
+     "jersey": "22",
+     "formationPlace": "2",
+     "athlete": {
+      "displayName": "Seol Young-Woo"
+     }
+    },
+    {
+     "starter": true,
+     "jersey": "7",
+     "formationPlace": "10",
+     "athlete": {
+      "displayName": "Son Heung-Min"
+     }
+    },
+    {
+     "starter": true,
+     "jersey": "6",
+     "formationPlace": "4",
+     "athlete": {
+      "displayName": "Hwang In-Beom"
+     }
+    },
+    {
+     "starter": true,
+     "jersey": "16",
+     "formationPlace": "8",
+     "athlete": {
+      "displayName": "Park Jin-Seop"
+     }
+    },
+    {
+     "starter": true,
+     "jersey": "18",
+     "formationPlace": "9",
+     "athlete": {
+      "displayName": "Oh Hyeon-Gyu"
+     }
+    },
+    {
+     "starter": true,
+     "jersey": "11",
+     "formationPlace": "11",
+     "athlete": {
+      "displayName": "Hwang Hee-Chan"
+     }
+    },
+    {
+     "starter": true,
+     "jersey": "19",
+     "formationPlace": "7",
+     "athlete": {
+      "displayName": "Lee Kang-In"
+     }
+    },
+    {
+     "starter": false,
+     "jersey": "10",
+     "formationPlace": "0",
+     "athlete": {
+      "displayName": "Lee Jae-Sung"
+     }
+    },
+    {
+     "starter": false,
+     "jersey": "24",
+     "formationPlace": "0",
+     "athlete": {
+      "displayName": "Park Tae-Jun"
+     }
+    },
+    {
+     "starter": false,
+     "jersey": "9",
+     "formationPlace": "0",
+     "athlete": {
+      "displayName": "Oh Se-Hun"
+     }
+    },
+    {
+     "starter": false,
+     "jersey": "25",
+     "formationPlace": "0",
+     "athlete": {
+      "displayName": "Son Jeong-Beom"
+     }
+    },
+    {
+     "starter": false,
+     "jersey": "17",
+     "formationPlace": "0",
+     "athlete": {
+      "displayName": "Song Min-Kyu"
+     }
+    },
+    {
+     "starter": false,
+     "jersey": "14",
+     "formationPlace": "0",
+     "athlete": {
+      "displayName": "Lee Dong-Gyeong"
+     }
+    },
+    {
+     "starter": false,
+     "jersey": "13",
+     "formationPlace": "0",
+     "athlete": {
+      "displayName": "Jeong Woo-Yeong"
+     }
+    },
+    {
+     "starter": false,
+     "jersey": "8",
+     "formationPlace": "0",
+     "athlete": {
+      "displayName": "Kim Bong-Soo"
+     }
+    },
+    {
+     "starter": false,
+     "jersey": "23",
+     "formationPlace": "0",
+     "athlete": {
+      "displayName": "Eom Ji-Sung"
+     }
+    },
+    {
+     "starter": false,
+     "jersey": "12",
+     "formationPlace": "0",
+     "athlete": {
+      "displayName": "Song Bum-Keun"
+     }
+    },
+    {
+     "starter": false,
+     "jersey": "2",
+     "formationPlace": "0",
+     "athlete": {
+      "displayName": "Lee Myung-Jae"
+     }
+    },
+    {
+     "starter": false,
+     "jersey": "20",
+     "formationPlace": "0",
+     "athlete": {
+      "displayName": "Shin Min-Ha"
+     }
+    },
+    {
+     "starter": false,
+     "jersey": "5",
+     "formationPlace": "0",
+     "athlete": {
+      "displayName": "Kim Ji-Soo"
+     }
+    },
+    {
+     "starter": false,
+     "jersey": "15",
+     "formationPlace": "0",
+     "athlete": {
+      "displayName": "Jun Choi"
+     }
+    },
+    {
+     "starter": false,
+     "jersey": "21",
+     "formationPlace": "0",
+     "athlete": {
+      "displayName": "Jo Hyeon-Woo"
+     }
+    }
+   ]
+  }
+ ]
+}

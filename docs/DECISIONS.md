@@ -1,0 +1,66 @@
+# BBS 주요 설계 결정
+
+신규 기능 추가 시 기존 결정과 충돌하지 않도록 반드시 확인할 것.
+
+---
+
+- result "종료" 판단: `match["status"] == "FINISHED"`
+- 순위 조회: PL 등 리그 대회만 지원 (`LEAGUE_COMPETITION_CODES`)
+- FA Cup / League Cup: API 미지원 가능 → 라인업/결과 없을 수 있음
+- ARK 더보기 (`market_views.ArkMoreView`): D-2부터 하루씩 페이지네이션
+- ARK 보유종목 테이블 헤더: 번호/티커/평단/보유/매매가(`ark_format` `_top_rows`). AUM 총액과 비중 컬럼은 없다
+- ARK 거래 표시: 동일 ticker 여러 ETF 거래 합산 (`_format_day_trades` — (ticker, direction) 기준 병합), ETF별 방향 표시 제거
+- 시황 구독 모드: `market_subscribers` 테이블에 `"all"` | `"kr"` | `"us"` 저장 (`"all"`은 kr+us 모두 수신)
+- 시황 구독 영역 DM: 환영 DM 발송 여부는 누른 카테고리(kr/us)가 꺼져 있었는지만 본다(`commands_subscribe._SubscribeToggleView._turn_on`은 꺼져 있을 때만 도달, `_welcome_due`가 하루 1회로 막음) (전체 market 구독 여부 아님)
+- 시황 구독 영역 DM: kr/us 구분 없이 전체 시황 1회 발송 (코스피·나스닥 지수를 함께 보는 설계 의도)
+- 시황 증시 섹션: NASDAQ·KOSPI (KOSDAQ·NIKKEI 제거)
+- 시황 환율 섹션: USD/JPY/EUR/CNH 4통화(`EXRATE_SPEC`), /KRW·₩ 표시 제거, 날짜를 헤더 옆으로
+- 시황 원자재·코인: `MARKET_COMMODITY_ASSETS` 순서(WTI·금·은·BTC) 고정, USDT·시총·(USD) 제거
+- 시황 기준금리: 이모지 제거, 동결은 ─ 화살표로 통일
+- 시황 카드 섹션 순서는 기준금리 → 환율 → 증시 → 원자재, 지수명은 영어 약칭(KOSPI·NASDAQ), 제목은 `📊 M.D 시황`. 등락 점(🟢/🔴)은 유지한다(운영자 확정)
+- 시황 등락률(`change_pct`)을 소스가 안 주면 `None`(N/A 표시, 0.00% 금지) — KIS 경로 포함. KIS가 등락률을 못 주면 그 심볼의 yfinance 등락률을 유지하고, 가격은 KIS가 이긴다
+- 금리 스크레이프 실패 폴백 튜플에는 회의일을 넣지 않는다 — 파싱 안 한 회의에서 동결이 확정된 것처럼 보이므로. 카드 금리 줄(`market_format._card_rate_row`)은 2-튜플이면 `(지연)` 태그
+- 아침 브리핑: AQICN(한국 PM2.5/PM10 — 2026-12-17 에어코리아 폐기 후 단독, 해외 4개국 AQI+PM2.5) + 기상청 단기예보(최고/최저기온·강수) + Open-Meteo(해외 날씨) + 천문연 특일정보
+- 아침 브리핑 도시: 내 도시 / 국내 주요 도시 서울 종로·부산(`KR_MAJOR_CITIES`, 기상청+AQICN, 내 도시와 겹치면 생략) / 세계 도시 10곳 중 사용자 선택(`INTL_CITIES`, `morning_subscribers.intl_cities`, 기본 교토·칭다오, Open-Meteo+AQICN, 강수확률 미표시; 이우·광저우는 AQICN 관측소 없음). 채널 Daily Feed는 교토·칭다오 고정 (2026-11-10)
+- `/bbs` 날씨 버튼: 아침 브리핑 즉시 조회, 미구독자는 서울 종로 기본
+- 아침 브리핑 도시: CITY_LIST(`utils/morning_subscribers.py`, 표시명→관측소 키+nx/ny), 키워드 검색 후 Select 선택
+- 아침 브리핑 발송: 08:30 KST 고정 (`MORNING_ALERT_HOUR`/`MINUTE`, 알림 시간 선택 기능 제거됨)
+- 아침 브리핑 NYSE 휴장일: Nager.Date에 없는 NYSE 휴장일(Good Friday 등)은 `get_us_holiday_name`으로 보완
+- 아침 브리핑 키 없으면 해당 섹션 skip (RuntimeError 없음)
+- 시황 카드는 스파크라인 없음: 추이는 카드의 차트 버튼(`fetch_yf_history`)으로 본다
+- 화면은 `utils/cards.py`의 `Card` 하나로 그린다. 명령·패널 응답은 Components V2 카드(`card_layout`, 색 막대 컨테이너), 구독 DM은 요약 한 줄(`content`) + 임베드(`card_embed`)다. V2 메시지는 `content`를 못 싣고 휴대폰 푸시 미리보기가 빈칸으로 뜬다(2026-11-02 폰 실측) — 알림은 잠금화면에서 읽혀야 해서 DM만 임베드로 갈랐다
+- 봇 임베드가 붙은 메시지는 Discord가 URL 미리보기를 펼치지 않는다. 미리보기가 필요한 링크(Booth)는 `Card.links`로 받아 무음(`silent=True`) 후속 메시지로 따로 보낸다
+- 구독 알림 DM마다 봇이 🔕 반응을 달고, 수신자가 누르면 그 구독만 즉시 끈다(운영자 확정 2026-11-10; 재구독은 /bbdm). 환영·도움말·운영 DM에는 달지 않는다
+- 일일 피드(공개 채널)는 한국어 V2 카드 한 장을 길드별로 제자리 편집한다(운영자 확정 2026-12-20) — 문자열은 `i18n.json`의 `feed_*`
+- 코드에서 참조되지 않는 `i18n.json` 키는 지우지 않는다(운영자 확정 2026-09-12) — 연결을 끊은 기능의 문자열이라 재연결 시 쓴다. 폐기가 확정된 기능의 키만 예외
+- PUBG 일일 DM은 새 경기가 있을 때만 간다(게임 안 한 날은 조용히 skip). 'DM 알림 전부 끄기'는 저장된 닉네임도 지운다
+- DB 연결: thread-local 싱글턴 (`database.py`, PRAGMA 최초 1회만), `close_db()` on shutdown
+- 루프 헬스 기록: `loop_error_handler` 데코레이터에 통합 (개별 루프 함수에 보일러플레이트 없음)
+- `loop_health.run_count`는 쓰기 전용이지만 유지한다 — 제거엔 마이그레이션이 필요한데 얻는 것은 정수 컬럼 하나다
+- 알림 상태: notify/lineup/result 모두 `INSERT OR IGNORE ... rowcount` 패턴 (load-dict/save-dict 패턴 제거)
+- 전체 구독 해제(Unsubscribe All): 확인 단계 없이 원클릭 해제 (의도된 동작, 변경 금지)
+- View 권한 체크: `utils/ui_helpers.py`의 `owner_check(interaction, owner_id, silent=False)` 사용. 새 View 콜백에 직접 if 체크 복붙 금지
+- PUBG 에러 응답: `utils/pubg.py`의 `handle_pubg_error(interaction, error_type)` 사용
+- Rate limiter: 슬라이딩 윈도우 + 밴 래더 상태는 `utils/rate_guard.py`에 있고, 슬래시(`commands._interaction_check`)와 컴포넌트(`ui_helpers._interaction_gate`) 양쪽이 그 `check_user_rate`를 부른다
+- 밴 에스컬레이션: 48h 내 재범 횟수로 5분→1시간→24시간 (`guardian.ban_duration_for_strikes` + `ban_strikes` 테이블). 밴 발생은 매번 텔레그램 알림
+- 거절 안내(레이트리밋·guardian) 전송 실패와 게이트(`ui_helpers._interaction_gate`) 자체 예외는 WARNING으로 남긴다 — 게이트는 fail-open이라 그 로그가 유일한 흔적이다
+- Discord 인텐트: `message_content`(특권)는 현재 코드가 안 쓴다 — `on_message`가 길드 메시지를 즉시 버리고, DM 본문은 이 인텐트 없이도 전달된다. 그럼에도 켜둔 이유는 끄는 이득이 공개 초대 시점에만 생기고, 검증에 실제 DM 수신이 필요하기 때문(코드 추론만으로 확인 불가). 공개 초대·verification 검토 시 함께 재평가할 것
+- `bot.py`는 임포트만으로 부작용(로깅 설정, 봇 로그인, 단일 인스턴스 락)이 없어야 한다 — 부팅 절차는 전부 `main()` 안, `if __name__ == "__main__":` 가드 뒤에서만 호출
+- 상류 장애 알림: `utils/failure_alert.py` — 소스별 연속 실패가 `after_s`초(벽시계, 2회 이상 실패 필요 — `after_s=0`이면 1회) 지속되면 텔레그램 1회 알림(장애가 24시간 넘게 이어지면 하루 한 번 '장애 계속' 재알림 (tg_upstream_still_failing)) + 복구 알림 후 재무장(기본은 첫 성공; 플래핑하는 폴링 소스는 `record_success(recover_after_s=N)`으로 N초 이상 성공이 이어진 뒤 복구, 시작 시각은 상태 파일에 저장). 임계가 호출 횟수가 아니라 시간이라 루프 간격을 바꿔도 알림 시점이 변하지 않는다. 루프 본문 예외는 `loop_error_handler`가 `Loop <name>`으로 보고(창·일일·high 루프는 즉시, 그 외 600초 미만 틱 루프는 10분 지속 시). 외부 소스 전반에 배선 (신규 소스는 record_failure/record_success 2줄). Reason: Nexon API 개편·cathiesark 폐업이 3일간 무알림 잠행한 사고(2026-08-21)
+- 상류가 200을 주는데 못 읽으면(형식 변경) `record_failure`로 텔레그램 — 조용한 날(경기 없음·휴장·무거래·0-0)은 울리지 않게 조건을 건다. 텔레그램으로 나가는 detail·본문은 `utils/log_redact.redact`를 거친다(aiohttp 예외가 API 키 든 URL을 담는다)
+- treasury 카테고리의 `notification_state` 프루닝 예외와 EDGAR 120일 filingDate 컷오프(`_NOTIFY_MAX_FILING_AGE_DAYS`)는 둘 다 필요 — 프루닝 예외만으로는 신규 배포·DB 복구 때 옛 8-K 재발송을 못 막는다
+- 라인업 체인은 Pulselive → YinzCam 둘뿐이다(`utils/lineup_chain.fetch_lineup_any`, 양 팀 11명 게이트도 여기 — `/bbs`와 DM이 같은 라인업을 보게). 둘 다 구단 파이프라인이라 독립 집계사(SofaScore) 없이 남는 동시 장애 구멍은 알고 감수한다 — 킥오프+5분 `record_failure("Spurs lineup")`가 드러낸다
+- 경기 종료는 `/v2` `period`가 아니라 `resultType`으로 판정한다 — 근거는 [DATA_SOURCES.md](DATA_SOURCES.md) Pulselive 행
+- WAL checkpoint: `wal_checkpoint_loop` (loops/maintenance.py, 1h 간격), `TRUNCATE` 모드
+- 캐시 패턴: `TTLCache` (단일 값) / `TTLKeyCache` (키별 TTL) — 모든 인메모리 캐시는 `cache.py`의 두 클래스 중 하나를 사용. 수동 `(data, monotonic_ts)` tuple 패턴 금지
+- 루프 등록: 각 `loops/*.py`의 `setup()` 내에서 `register(loop_obj, get_definition(id))` 호출 — bot.py에 하드코딩 금지. 새 루프 추가 시 `loop_registry.py`의 `LOOP_REGISTRY`에 `LoopDefinition` 추가 후 해당 모듈 `setup()`에서 등록
+- HTTP 세션: **`http_session.get_session()`으로 공유 세션만 사용, 직접 `aiohttp.ClientSession()` 생성 금지** (위반 0곳 — 직접 생성은 `http_session.py` 안의 팩토리 한 곳뿐). Cloudflare 우회가 필요한 stockcircle만 `curl_cffi` 예외.
+- fetch 모듈은 `get_session()` 위에서 요청을 직접 쓴다 — 소스별 정책(비-200을 재시도로 볼지, 429 대기, 세마포어, per-item 격리)이 제각각이라 공용 래퍼가 맞지 않는다
+- DB 마이그레이션: Alembic. `alembic/env.py`의 `target_metadata = None`이라 autogenerate는 빈 리비전만 만든다 — 리비전은 `op.execute`로 손으로 쓰고, 부팅(`bot._step_alembic`)이 `upgrade head`를 돈다
+- thread-pool DB 연결: `asyncio.to_thread`로 도는 DB 쓰기(`record_loop_run` 등)는 thread-local 커넥션을 만들고 프로세스 종료 시까지 유지한다 (풀 크기만큼 상한, 누수 아님). `close_db()`는 셧다운 시 bot.py에서 1회 호출
+- Open-Meteo timezone: `Asia/Shanghai`는 2026-11-10 실측 정상(칭다오). `Asia/Seoul`·`Asia/Hong_Kong`은 과거 미지원 기록 — 새 도시는 같은 오프셋의 지원 tz로. 지원하지 않는 timezone은 400 에러 JSON 반환 → `raise_for_status()` 없으면 조용히 None 처리됨
+- morning_fetch.py API 함수 `raise_for_status()` 필수: `fetch_aqicn` / `fetch_openmeteo` / `_kma_fetch_base` 모두 적용. 없으면 4xx 에러가 `daily={}` 등으로 파싱되어 로그 없이 None 반환 — 원인 추적 불가
+- 블루 아카이브 소스로 X(@KR_BlueArchive) 대신 넥슨 공식포럼(board 1039)을 쓴다: X 무료 읽기 경로가 실질적으로 막혀 있고(Nitter는 실계정+세션 토큰, 스크래핑은 밴 위험) 같은 오프라인·프로모 공지를 포럼이 더 안정적으로 준다. 포럼은 JS 렌더라 정적 HTML엔 글이 없고 `/api/v1/board/{id}/threads` XHR이 실제 소스 — 헤더 게이트는 `utils/bluearchive_fetch.py` `_HEADERS` 주석 참조
+- ark_loop 20:00 KST: arkfunds.io가 US 장 마감 후 수 시간 뒤 갱신해서 더 이르면 전일 데이터가 최신으로 나온다(일정은 [LOOPS.md](LOOPS.md))
+- ark_loop 캐시 강제 초기화: `_ark_loop_body` 진입 시 `_ark_trades_cache.clear()` 호출. `/bbs` 패널 ARK 버튼 호출로 오전에 stale 데이터가 캐시되면 루프 실행 시 그대로 사용됨 — 루프는 항상 신선한 데이터 fetch 필요
+- 부팅 시 daily-loop 캐치업 대상은 ark_loop 하나로 한정(`missed_daily_loops`, `utils/loop_registry.py` + `bot.py` "daily catch-up" 스텝): ark는 상류 거래일자 기준으로 dedupe(`mark_notification_sent("ark", latest_trade_date)`)해 늦게 돌아도 같은 날짜는 재전송되지 않으므로 늦게 도는 것이 맞는 것이다. market 등 나머지 정시 알림 루프는 발송 내용 자체가 그 시각(장 시가/종가 등)에 묶여 있어 캐치업 대상에서 의도적으로 제외 — 늦게 보내면 내용이 그 시각의 사실과 어긋남(morning은 루프 안 자체 캐치업 — [LOOPS.md](LOOPS.md)). pubg_daily도 제외: 마지막으로 알린 경기 시각(`last_match_at`)으로 dedupe하고 "최근 경기가 오늘/어제" 가드가 있어, 창을 놓친 날의 경기는 다음 날 창이 집는다. 알려진 한계: `loop_error_handler`는 본문 실행 전에 heartbeat를 기록하므로, 캐치업 본문이 실패해도 `last_run`은 갱신되어 BBS-SCV staleness 모니터가 하루 더 조용해진다 — 모든 루프가 공유하는 heartbeat 동작이다

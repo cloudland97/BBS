@@ -11,6 +11,8 @@ from utils import (
     format_ark_extended_message,
     generate_market_chart,
 )
+from utils.ark_fetch import fetch_ark_ranking
+from utils.ark_format import ark_ranking_card
 from utils.cache import SingleFlight
 from utils.delivery import send_long as _send_long
 from utils.i18n import t as _t
@@ -256,7 +258,18 @@ async def _send_ark_page(interaction: discord.Interaction, user_id: int, page: i
             pass
 
 
-def _pager_row(user_id: int, label: str, send_page, page: int) -> discord.ui.ActionRow:
+async def _send_ark_ranking(interaction: discord.Interaction, user_id: int, page: int) -> None:
+    try:
+        await send_card(interaction.followup, ark_ranking_card(await fetch_ark_ranking()))
+    except Exception as e:
+        logger.error("ARK ranking error (user=%s): %s %s", user_id, type(e).__name__, e)
+        try:
+            await interaction.followup.send(_t("cmd_error"), ephemeral=True)
+        except (discord.NotFound, discord.HTTPException):
+            pass
+
+
+def _pager_button(user_id: int, label: str, send_page, page: int) -> discord.ui.Button:
     btn = discord.ui.Button(label=label, style=discord.ButtonStyle.secondary)
 
     async def callback(interaction: discord.Interaction):
@@ -280,16 +293,19 @@ def _pager_row(user_id: int, label: str, send_page, page: int) -> discord.ui.Act
         await send_page(interaction, user_id, page)
 
     btn.callback = callback
-    return discord.ui.ActionRow(btn)
+    return btn
 
 
 def treasury_more_row(user_id: int, page: int = 0) -> discord.ui.ActionRow:
     label = _t("tsy_more_btn") if page == 0 else _t("tsy_next_btn")
-    return _pager_row(user_id, label, _send_treasury_page, page)
+    return discord.ui.ActionRow(_pager_button(user_id, label, _send_treasury_page, page))
 
 
 def ark_more_row(user_id: int) -> discord.ui.ActionRow:
-    return _pager_row(user_id, _t("ark_more_btn"), _send_ark_page, 0)
+    return discord.ui.ActionRow(
+        _pager_button(user_id, _t("ark_ranking_btn"), _send_ark_ranking, 0),
+        _pager_button(user_id, _t("ark_more_btn"), _send_ark_page, 0),
+    )
 
 
 class TreasuryMoreView(BotView):

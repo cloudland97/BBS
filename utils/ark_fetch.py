@@ -533,6 +533,36 @@ async def fetch_ark_trades() -> dict:
         _ark_trades_lock.release()
 
 
+_ranking_flight = SingleFlight()
+_ranking_last: tuple[int, dict] | None = None
+
+
+async def fetch_ark_ranking() -> dict:
+    data = await fetch_ark_trades()
+    gen = _panel_gen
+    if _ranking_last is not None and _ranking_last[0] == gen:
+        return _ranking_last[1]
+
+    async def _run() -> dict:
+        global _ranking_last
+        combined = data.get("combined_holdings", {})
+        rest = tuple(t for t in combined if combined[t]["rank"] > ARK_TOP_ROWS)
+        prices, avg = await asyncio.gather(
+            _fetch_trade_prices({}, data.get("dates", []), rest),
+            _avg_costs(data.get("avg_costs", {}), rest, combined),
+        )
+        result = {
+            **data,
+            "trade_prices": data.get("trade_prices", {}) | prices,
+            "avg_costs": avg,
+        }
+        if gen == _panel_gen and result.get("dates"):
+            _ranking_last = (gen, result)
+        return result
+
+    return await _ranking_flight.run(gen, _run)
+
+
 _recent_tickers_cache = TTLKeyCache(_PANEL_TTL_S)
 _recent_tickers_flight = SingleFlight()
 
@@ -559,7 +589,10 @@ def stored_ark_recent_tickers(lookback_days: int = 30) -> list[tuple[str, str]] 
 
 async def warm_ark_panel_data() -> None:
     results = await asyncio.gather(
-        fetch_ark_recent_tickers(), fetch_ark_extended_trades(), return_exceptions=True
+        fetch_ark_recent_tickers(),
+        fetch_ark_extended_trades(),
+        fetch_ark_ranking(),
+        return_exceptions=True,
     )
     for r in results:
         if isinstance(r, Exception):

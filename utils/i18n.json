@@ -359,6 +359,8 @@
   "no_data": "⚠️ 데이터 없음",
   "lookup_fail": "⚠️ 조회 실패",
   "ark_more_btn": "📋 더보기 (D-2~)",
+  "ark_ranking_btn": "📊 전체 순위 보기",
+  "ark_ranking_title": "📊 ARK 전체 순위 ({n}개 종목)",
   "ark_next_btn": "▶ 다음",
   "pubg_add_btn": "닉네임 추가",
   "pubg_stats_btn": "📊 등록 현황",

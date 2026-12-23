@@ -1,11 +1,13 @@
 from datetime import date as _date
 
-from config import ARK_ETFS, ARK_TOP_ROWS
+from config import ARK_ETFS, ARK_PANEL_ROWS, ARK_TOP_ROWS
 from utils.ark_names import ark_name_ko
 from utils.cards import ACCENT_ARK, Card, heading
 from utils.formatters import abbrev_count
 from utils.i18n import t as _t
 from utils.market_format import _dw
+
+_RANKING_CHUNK = 60
 
 
 def _trade_emoji(direction: str) -> str:
@@ -163,11 +165,6 @@ def _aggregate_tickers(holdings: dict, by_etf: dict, dates: list) -> dict[str, d
     return ticker_info
 
 
-def _top_rows(combined: dict, ticker_info: dict) -> list[tuple[str, dict]]:
-    ranked = sorted(combined.items(), key=lambda item: item[1]["rank"])[:ARK_TOP_ROWS]
-    return [(ticker, ticker_info.get(ticker, _blank_ticker())) for ticker, _ in ranked]
-
-
 def ark_unavailable_card(body: str) -> Card:
     return Card(ACCENT_ARK, _t("ark_title").replace("**", ""), sections=[body])
 
@@ -295,6 +292,7 @@ def ark_weekly_card(
 
 
 def _table(rows: list[tuple[str, ...]]) -> str:
+    rows = [("#", "Tick", "Avg", "Held", "Trade", "Gain"), *rows]
     left_aligned = (1, 4)
     widths = [max(map(_dw, column)) for column in zip(*rows)]
     lines = []
@@ -304,30 +302,20 @@ def _table(rows: list[tuple[str, ...]]) -> str:
             pad = " " * (width - _dw(cell))
             cells.append(cell + pad if i in left_aligned else pad + cell)
         lines.append(" ".join(cells).rstrip())
-    return "\n".join(lines)
+    return "```\n" + "\n".join(lines) + "\n```"
 
 
-def ark_card(data: dict, traded_only: bool = False) -> Card:
-    dates = data.get("dates", [])
-    by_etf = data.get("by_etf", {})
-    holdings = data.get("holdings", {})
+def _ranking_rows(data: dict) -> list[tuple[str, ...]]:
+    dates = data["dates"]
     avg_costs = data.get("avg_costs", {})
     combined = data.get("combined_holdings", {})
     trade_prices = data.get("trade_prices", {})
+    ticker_info = _aggregate_tickers(data.get("holdings", {}), data.get("by_etf", {}), dates)
 
-    if data.get("failed"):
-        return ark_unavailable_card(_t("ark_source_down"))
-    if not dates:
-        return ark_unavailable_card(_t("ark_nodata"))
-
-    ticker_info = _aggregate_tickers(holdings, by_etf, dates)
-
-    all_sorted = _top_rows(combined, ticker_info)
-
-    def _row_cells(ticker: str, info: dict) -> tuple[str, ...]:
+    def _row_cells(ticker: str) -> tuple[str, ...]:
+        info = ticker_info.get(ticker, _blank_ticker())
         avg = avg_costs.get(ticker, 0.0)
-        rank = combined.get(ticker, {}).get("rank")
-        held = combined.get(ticker, {}).get("shares") or info.get("total_shares", 0) or 0
+        held = combined[ticker].get("shares") or info["total_shares"]
 
         avg_str = _fmt_avg(avg)
         held_str = _fmt_k(held) if held else "?"
@@ -341,21 +329,48 @@ def ark_card(data: dict, traded_only: bool = False) -> Card:
             sell_sh = sum(t.get("shares", 0) or 0 for t in recent if t.get("direction") == "SELL")
             price_str = f"{'🔴' if buy_sh >= sell_sh else '🔵'}{_fmt_px(price)}"
 
-        return "" if rank is None else str(rank), ticker, avg_str, held_str, price_str, gain_str
+        return str(combined[ticker]["rank"]), ticker, avg_str, held_str, price_str, gain_str
 
-    header = ("#", "Tick", "Avg", "Held", "Trade", "Gain")
-    rows = [_row_cells(ticker, info) for ticker, info in all_sorted]
-    traded = [row for row in rows if row[4] != "-"] if traded_only else []
-    if traded:
-        body = traded
-        scope = _t("ark_top_traded").format(k=len(traded))
+    return [_row_cells(ticker) for ticker in sorted(combined, key=lambda t: combined[t]["rank"])]
+
+
+def ark_ranking_card(data: dict) -> Card:
+    if data.get("failed"):
+        return ark_unavailable_card(_t("ark_source_down"))
+    if not data.get("dates") or not data.get("combined_holdings"):
+        return ark_unavailable_card(_t("ark_nodata"))
+    rows = _ranking_rows(data)
+    return Card(
+        ACCENT_ARK,
+        _t("ark_ranking_title").format(n=len(rows)),
+        subtitle="ARK Invest · " + data["dates"][0][5:],
+        sections=[
+            _table(rows[i : i + _RANKING_CHUNK]) for i in range(0, len(rows), _RANKING_CHUNK)
+        ],
+    )
+
+
+def ark_card(data: dict, traded_only: bool = False) -> Card:
+    dates = data.get("dates", [])
+    by_etf = data.get("by_etf", {})
+    trade_prices = data.get("trade_prices", {})
+
+    if data.get("failed"):
+        return ark_unavailable_card(_t("ark_source_down"))
+    if not dates:
+        return ark_unavailable_card(_t("ark_nodata"))
+
+    ranking = _ranking_rows(data)
+    rows = ranking[:ARK_TOP_ROWS]
+    body = [row for row in rows if row[4] != "-"] if traded_only else []
+    if body:
+        scope = _t("ark_top_traded").format(k=len(body))
     else:
-        body = rows
-        scope = _t("ark_top_holdings").format(n=len(combined))
+        body = rows = ranking[:ARK_PANEL_ROWS]
+        scope = _t("ark_top_holdings").format(n=len(ranking))
 
     sections = [s for s in (_day_trades_section(d, by_etf, trade_prices) for d in dates) if s]
-    top_label = heading(f"📊 Top {len(rows)} ({scope})")
-    sections.append(f"{top_label}\n```\n{_table([header, *body])}\n```")
+    sections.append(heading(f"📊 Top {len(rows)} ({scope})") + "\n" + _table(body))
 
     try:
         latest = _date.fromisoformat(dates[0])

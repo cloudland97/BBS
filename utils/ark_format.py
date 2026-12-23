@@ -50,7 +50,8 @@ def _merged_day_trades(
         merged.items(),
         key=lambda x: (
             0 if x[0][1] == "BUY" else 1,
-            -((x[1]["price"] or 0) * (x[1]["shares"] or 0)),
+            -((x[1]["price"] or 0) * x[1]["shares"]),
+            -x[1]["shares"],
         ),
     )
     return [(tkr, d, info["shares"], info["price"]) for (tkr, d), info in sorted_trades]

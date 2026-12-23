@@ -4,8 +4,9 @@ from datetime import datetime, timedelta
 
 import discord
 
-from config import ARK_ETFS, ET, KST
+from config import ET, KST
 
+from utils.ark_format import _merged_day_trades
 from utils.ark_names import ark_name_ko
 from utils.cards import ACCENT_PANEL, Card, card_container, heading
 from utils.contracts import CoinQuote, ExrateData, MarketQuote, MorningAir, MorningWeather
@@ -318,18 +319,11 @@ def _fmt_schedule(data, now: datetime) -> str:
     return "\n".join(text for start, text in sorted(lines) if start <= horizon)
 
 
-def _ark_latest(data) -> tuple[str | None, dict[tuple, int]]:
+def _ark_latest(data) -> tuple[str | None, list[tuple[str, str, int, float | None]]]:
     dates = (data or {}).get("dates") or []
     if not dates:
-        return None, {}
-    date = dates[0]
-    by_etf = data.get("by_etf", {})
-    merged: dict[tuple, int] = {}
-    for etf in ARK_ETFS:
-        for t in by_etf.get(etf, {}).get(date, []):
-            key = (t.get("ticker", "?"), t.get("direction", "?").upper())
-            merged[key] = merged.get(key, 0) + (t.get("shares", 0) or 0)
-    return date, merged
+        return None, []
+    return dates[0], _merged_day_trades(dates[0], data.get("by_etf", {}), data.get("trade_prices"))
 
 
 def _ark_md(iso: str) -> str:
@@ -359,9 +353,9 @@ def _fmt_ark(data) -> str:
 
     parts = []
     for direction, key, sign in (("BUY", "feed_ark_buy", "+"), ("SELL", "feed_ark_sell", "-")):
-        side = {k: v for k, v in merged.items() if k[1] == direction}
-        if side:
-            (ticker, _), shares = max(side.items(), key=lambda x: abs(x[1]))
+        top = next((row for row in merged if row[1] == direction), None)
+        if top:
+            ticker, _, shares, _ = top
             parts.append(f"{_t(key)} **{ark_name_ko(ticker)}** {sign}{abbrev_count(abs(shares))}")
     return " · ".join(parts)
 

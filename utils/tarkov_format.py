@@ -17,6 +17,19 @@ _TAG_RES = (
     (re.compile(r"\bevent\b", re.I), "tarkov_tag_event"),
 )
 
+_NEWS_TAG = "tarkov_tag_news"
+_TELEGRAM_TEXT_MAX = 1200
+_ARENA_RE = re.compile(r"#TarkovArena|Tarkov: Arena|\bMINICUP\b|\bGROUP [A-Z]\b|SniperPoint", re.I)
+_SERVER_WORK_RE = re.compile(
+    r"technical update|maintenance on|technical maintenance|installation of (?:patch|update)", re.I
+)
+_SITE_NEWS_LINKS = (
+    "escapefromtarkov.com/news/",
+    "escapefromtarkov.com/purchase",
+    "store.steampowered.com/",
+    "gift-card.tarkov.com",
+)
+
 _CLOCK_RE = re.compile(
     r"\b(\d{1,2}):(\d{2})(?:\s*(?:-|–|—|to)\s*(\d{1,2}):(\d{2}))?"
     r"\s*(MSK|UTC|GMT)(?:\s?([+-]\d{1,2})(?![\d:]))?(?![A-Za-z0-9]|[+-]\d)"
@@ -36,7 +49,7 @@ def classify_news(title: str, type_id: int | None) -> str | None:
     for pattern, key in _TAG_RES:
         if pattern.search(title):
             return key
-    return "tarkov_tag_news"
+    return _NEWS_TAG
 
 
 def _kst(ts: datetime) -> str:
@@ -59,6 +72,39 @@ def format_tarkov_news(item: dict) -> Card | None:
         _kst(item["ts"]),
         [section],
         summary=f"{title} · {item['title']}",
+    )
+
+
+def telegram_skip_reason(post: dict) -> str | None:
+    """Tuned on the 100 posts of 2026-11-05..12-22; a rule that misses lets a duplicate through, not a loss."""
+    text = post["text"]
+    if _ARENA_RE.search(text) and "#escapefromtarkov" not in text.lower():
+        return "arena"
+    if any(part in link for link in post["links"] for part in _SITE_NEWS_LINKS):
+        return "on the site news"
+    planned = "planning to" in text.lower()
+    if len(text) < 250 and _SERVER_WORK_RE.search(text) and not planned:
+        return "server status"
+    if _SURVEY_RE.search(text[:120]) or text.startswith("In this video"):
+        return "promo"
+    if len(re.sub(r"#\w+|https?://\S+", "", text).strip()) < 90 and not planned:
+        return "too short"
+    return None
+
+
+def format_tarkov_telegram(post: dict) -> Card:
+    text = post["text"]
+    title = _t("tarkov_news_title").format(tag=_t(classify_news(text[:200], None) or _NEWS_TAG))
+    first_line = text.partition("\n")[0]
+    if len(text) > _TELEGRAM_TEXT_MAX:
+        text = text[: _TELEGRAM_TEXT_MAX - 1].rstrip() + "…"
+    link = f"-# \U0001f517 [{_t('tarkov_telegram_link')}]({post['url']})"
+    return Card(
+        ACCENT_PANEL,
+        title,
+        _kst(post["ts"]),
+        [f"{text}\n{link}"],
+        summary=f"{title} · {first_line[:120]}",
     )
 
 

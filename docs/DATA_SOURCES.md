@@ -27,6 +27,7 @@ URL·파라미터·타임아웃은 각 fetch 모듈에 있다. 여기에는 상�
 | Nager.Date | 공휴일 | 휴장 판정에도 쓴다. 못 받으면 평일은 개장으로 본다 |
 | Nexon forum (board 1039) | 블루 아카이브 | 브라우저 XHR 헤더를 다 갖추지 않으면 500 |
 | escapefromtarkov.com / status | 타르코프 뉴스·서버 상태 | 뉴스는 Steam이 대체. `/api/services`는 잦게 흔들려 안 쓴다 |
+| t.me/s/escapefromtarkovEN | 타르코프 본편 소식 | 공개 웹페이지라 구조가 바뀌면 멈춘다(6시간이면 텔레그램). 아레나·사이트 뉴스와 겹치는 글·짧은 점검 글은 거른다. 니키타 개인 글은 X에만 있어 제외(X 무료 읽기는 429·robots 금지, 2026-12-23) |
 | Epic Games Store (비공식) | 무료 게임 | 할인율 0인 구간만 무료다. non-ipv4 호스트는 이 PC에서 DNS 실패 |
 | booth-signal feed | Booth 무료 에셋 | 기본 UA는 403. "지금 무료"의 스냅샷이라 빈 목록이 정상일 수 있다(3일 연속 0건으로 수집기가 죽은 적 있음, 2026-09-16) |
 | booth.pm 상품 JSON (비공식) | Booth 분류 | 404는 장애로 안 센다 |

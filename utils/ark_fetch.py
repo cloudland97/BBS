@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import math
 import time
 from datetime import datetime, timedelta
 
@@ -39,8 +40,8 @@ _ark_trades_lock = asyncio.Lock()
 _arkfunds_healthy: bool = True
 _arkfunds_last_check: float = 0.0
 _ARKFUNDS_CHECK_INTERVAL = 300
-_ARK_HISTORY_START = "2020-10-01"
-_STOCKCIRCLE_TICKERS = {"XYZ": "SQ"}
+_estimate_slots = asyncio.Semaphore(6)
+_OLD_TICKERS = {"XYZ": "SQ"}
 _ARKFUNDS_PING_URL = "https://arkfunds.io/api/v2/etf/profile?symbol=ARKK"
 
 
@@ -177,36 +178,45 @@ async def fetch_latest_closes(tickers: list[str]) -> dict[str, tuple[float, str]
 
 
 async def _estimate_avg_cost(ticker: str, held: int) -> float | None:
-    """Moving average cost at the close, None when the history cannot be complete.
-    Matches arktradetiming.com's combined page (2026-12-23); stockcircle averages all buys."""
+    """Moving average cost at the close; None when the trades (from 2020-09) sum to less than held."""
     session = _get_session()
-    trades_url = (
-        f"https://arkfunds.io/api/v2/stock/trades?symbol={ticker}&date_from=2014-01-01&limit=5000"
-    )
+    trades_url = "https://arkfunds.io/api/v2/stock/trades?date_from=2014-01-01&limit=5000&symbol="
     chart_url = (
         f"https://query2.finance.yahoo.com/v8/finance/chart/{ticker}"
         "?interval=1d&range=10y&events=split"
     )
     try:
-        async with session.get(trades_url, headers=YF_HEADERS, timeout=T_SLOW) as r:
-            r.raise_for_status()
-            rows = [t for t in (await r.json(content_type=None))["trades"] if t["fund"] in ARK_ETFS]
-        async with session.get(chart_url, headers=YF_HEADERS, timeout=T_SLOW) as r:
-            chart = (await r.json(content_type=None))["chart"]["result"][0]
-        if not rows or min(t["date"] for t in rows) <= _ARK_HISTORY_START:
-            return None
-        if chart.get("events", {}).get("splits"):
-            return None
+        async with _estimate_slots:
+            rows = []
+            for symbol in filter(None, (ticker, _OLD_TICKERS.get(ticker))):
+                async with session.get(
+                    trades_url + symbol, headers=YF_HEADERS, timeout=T_SLOW
+                ) as r:
+                    r.raise_for_status()
+                    rows += (await r.json(content_type=None))["trades"]
+            async with session.get(chart_url, headers=YF_HEADERS, timeout=T_SLOW) as r:
+                chart = (await r.json(content_type=None))["chart"]["result"][0]
+        rows = [t for t in rows if t["fund"] in ARK_ETFS]
+
+        def day_of(ts: int) -> str:
+            return datetime.fromtimestamp(ts, ET).date().isoformat()
+
         closes = {
-            datetime.fromtimestamp(ts, ET).date().isoformat(): close
+            day_of(ts): close
             for ts, close in zip(chart["timestamp"], chart["indicators"]["quote"][0]["close"])
             if close
         }
+        # Yahoo closes are split-adjusted, ARK share counts are not.
+        splits = [
+            (day_of(s["date"]), s["numerator"] / s["denominator"])
+            for s in chart.get("events", {}).get("splits", {}).values()
+        ]
         trades = [
             (t["date"], t["direction"].strip().upper() == "SELL", t["shares"] or 0) for t in rows
         ]
         net = cost = 0.0
         for day, is_sell, n in sorted(trades):
+            n *= math.prod(ratio for split_day, ratio in splits if day < split_day)
             if is_sell:
                 cost *= max(0.0, 1 - n / net) if net else 0.0
                 net = max(0.0, net - n)
@@ -219,16 +229,14 @@ async def _estimate_avg_cost(ticker: str, held: int) -> float | None:
         return None
 
 
-async def _avg_costs(known: dict, top: tuple[str, ...], combined: dict) -> tuple[dict, set[str]]:
+async def _avg_costs(known: dict, top: tuple[str, ...], combined: dict) -> dict[str, float]:
     avg = dict(known)
-    for ticker, listed_as in _STOCKCIRCLE_TICKERS.items():
+    for ticker, listed_as in _OLD_TICKERS.items():
         if listed_as in avg:
             avg.setdefault(ticker, avg[listed_as])
-    missing = [t for t in top if not avg.get(t)] if avg else []
-    held = [combined[t].get("shares", 0) for t in missing]
-    estimates = await asyncio.gather(*map(_estimate_avg_cost, missing, held))
-    estimated = {t: price for t, price in zip(missing, estimates) if price}
-    return avg | estimated, set(estimated)
+    held = [combined[t].get("shares", 0) for t in top]
+    estimates = await asyncio.gather(*map(_estimate_avg_cost, top, held))
+    return avg | {t: price for t, price in zip(top, estimates) if price}
 
 
 def _ark_shape_failure(key: str, etf: str) -> None:
@@ -505,11 +513,10 @@ async def fetch_ark_trades() -> dict:
                 )
         result["combined_holdings"] = combined
         top = tuple(sorted(combined, key=lambda t: combined[t]["rank"])[:ARK_TOP_ROWS])
-        result["trade_prices"], avg_costs = await asyncio.gather(
+        result["trade_prices"], result["avg_costs"] = await asyncio.gather(
             _fetch_trade_prices(result.get("by_etf", {}), result.get("dates", []), top),
             _avg_costs(sc.get("avg", {}), top, combined),
         )
-        result["avg_costs"], result["avg_estimated"] = avg_costs
         if result.get("dates"):
             _ark_trades_cache.set(result)
             _panel_gen += 1

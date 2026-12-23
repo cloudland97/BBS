@@ -11,6 +11,7 @@ _ABSENT_STATUSES = ("i", "d", "s")
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 _BACK_RE = re.compile(r"(?:Expected back|[Ss]uspended until) (\d{1,2}) ([A-Z][a-z]{2})")
 _REASONS = (
+    (re.compile(r"\binternational duty"), "absent_intl_duty"),
     (re.compile(r"\bhamstring"), "inj_hamstring"),
     (re.compile(r"\bachilles"), "inj_achilles"),
     (re.compile(r"\badductor"), "inj_adductor"),

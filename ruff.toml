@@ -2,7 +2,8 @@ exclude = [".venv", "__pycache__", "site-packages"]
 line-length = 100
 
 [lint]
-select = ["E", "F", "W"]
+# S110/S112: except Exception with a bare pass/continue. TID251: the banned calls listed below.
+select = ["E", "F", "W", "S110", "S112", "TID251"]
 # E501: line-too-long — handled by formatter / not enforced
 # F401 (unused import) is enforced; re-export hubs are exempted per file below.
 # E402: module-level-import-not-at-top — circular-import avoidance requires late imports
@@ -18,4 +19,8 @@ ignore = ["E501", "E402", "E701", "E702", "E731", "E741"]
 "utils/feed.py" = ["F401"]  # re-export layer
 "utils/storage.py" = ["F401"]  # re-export layer
 "utils/*.py" = ["E402"]  # circular-import avoidance requires late imports
-"tests/*.py" = ["E402"]  # conftest stubs must run before imports
+# E402: conftest stubs must run before imports
+"tests/*.py" = ["E402", "S110", "S112", "TID251"]
+
+[lint.flake8-tidy-imports.banned-api]
+"os.replace".msg = "Use utils.storage.save_json (atomic write with retry while Windows holds the file)."

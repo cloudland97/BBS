@@ -48,7 +48,13 @@ def test_category_json_maps_to_kind(monkeypatch):
     assert _kind_for(monkeypatch, cat("3D Environments / World")) == "world"
     assert _kind_for(monkeypatch, cat("3D Props")) == "world"
     assert _kind_for(monkeypatch, cat("3D Tools & Systems")) is None
+
+    # None is also the answer for an unmapped category, so check it was logged as a failure.
+    from utils import failure_alert
+
+    assert "Booth item category" not in failure_alert._streaks
     assert _kind_for(monkeypatch, {"unexpected": 1}) is None
+    assert "Booth item category" in failure_alert._streaks
 
 
 def test_released_audience_retry_never_resends_the_other(monkeypatch):

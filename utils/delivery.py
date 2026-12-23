@@ -409,21 +409,6 @@ def _count_gather_errors(results: list, label: str, failed_types: list[str]) -> 
             failed_types.append(type(r).__name__)
 
 
-def _record_fanout(label: str, source: str | None, total: int, failed_types: list[str]) -> None:
-    """Alert on a fan-out with non-403/404 failures; no retry (a timeout or 5xx may have delivered)."""
-    from utils.failure_alert import record_failure, record_success
-
-    # Per feature, so one feature's healthy sends cannot reset another's streak;
-    # labels carry per-event keys, so only their first word is stable.
-    key = f"DM delivery {source or label.split()[0]}"
-    if failed_types:
-        types = ", ".join(sorted(set(failed_types)))
-        detail = f"{label} {len(failed_types)}/{total} failed: {types}"
-        record_failure(key, after_s=10 * 60, detail=detail)
-    elif total:
-        record_success(key)
-
-
 async def send_dms(
     bot: discord.Client,
     uids: list[int],
@@ -561,7 +546,11 @@ async def _fan_out(
                 logger.warning("fanout marker delete failed (%s): %s", marker.name, e)
     logger.info("DM fan-out sent %d/%d (%s)", delivered, len(uids), label)
     _count_gather_errors(results, label, failed_types)
-    _record_fanout(label, source, len(uids), failed_types)
+    if failed_types:
+        # Not record_failure: the next subscriber's success would announce a false recovery.
+        # No retry either: a timeout or 5xx may have delivered.
+        types = ", ".join(sorted(set(failed_types)))
+        logger.error("DM fan-out %s: %d/%d failed: %s", label, len(failed_types), len(uids), types)
     if to_mark:
         try:
             await asyncio.to_thread(

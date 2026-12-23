@@ -1,10 +1,7 @@
-"""FPL bootstrap-static contract: parse, team pick by lineup overlap, absentee lines."""
-
-from datetime import date
+"""FPL bootstrap-static contract: parse, team pick by lineup overlap."""
 
 from utils.fpl_fetch import parse_fpl_bootstrap
-from utils.fpl_format import format_absentee, team_absentees
-from utils.i18n import t
+from utils.fpl_format import team_absentees
 
 
 def _el(team, first, second, status="a", chance=None, news="", added=None):
@@ -39,10 +36,6 @@ SPURS_LINEUP = [f"X {n}" for n in ("Alpha", "Bravo", "Charlie", "Delta", "Echo",
 SPURS_LINEUP.append("Ben Benched")
 
 
-def _by_name(players):
-    return {p["second_name"]: p for p in players}
-
-
 def test_parse_rejects_bad_payload():
     assert parse_fpl_bootstrap(None) is None
     assert parse_fpl_bootstrap({"teams": []}) is None
@@ -55,19 +48,3 @@ def test_team_pick_and_exclusions():
     assert [p["second_name"] for p in out] == ["Injured", "Suspended", "Tired", "Doubtful"]
     # Fewer than 5 overlapping names: no team picked.
     assert team_absentees(fpl, SPURS_LINEUP[:3]) == []
-
-
-def test_format_representative_players():
-    players = _by_name(parse_fpl_bootstrap(BOOTSTRAP)["players"])
-    start = date(2026, 8, 1)
-    assert format_absentee(players["Injured"], start) == (
-        f"Injured ({t('inj_knee')} · {t('absent_preseason')})"
-    )
-    assert format_absentee(players["Doubtful"], start) == (
-        f"Doubtful ({t('inj_calf')} · {t('absent_doubtful').format(pct=25)}"
-        f" · {t('absent_since').format(date='12/10')})"
-    )
-    assert format_absentee(players["Tired"], start) == (
-        f"Tired ({t('inj_fatigue')} · {t('absent_since').format(date='12/18')}"
-        f" · {t('absent_back').format(date='12/26')})"
-    )

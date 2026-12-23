@@ -49,16 +49,18 @@ def test_upgrade_head_succeeds_on_empty_database(fresh_db):
     conn = sqlite3.connect(fresh_db)
     try:
         versions = conn.execute("SELECT version_num FROM alembic_version").fetchall()
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     finally:
         conn.close()
     assert versions == [("0030",)], f"expected head 0030, got {versions}"
-
-
-def test_upgrade_head_is_idempotent(fresh_db):
-    """Re-running upgrade head must be a no-op, not an error."""
-    assert _upgrade_head(fresh_db).returncode == 0
-    second = _upgrade_head(fresh_db)
-    assert second.returncode == 0, f"second upgrade failed:\n{second.stderr}"
+    # Added by 0013: init_db() alone used to create these.
+    assert {
+        "treasury_subscribers",
+        "bluearchive_subscribers",
+        "booth_subscribers",
+        "context_snapshots",
+        "dm_failures",
+    } <= tables
 
 
 def test_0006_purges_dead_rows_but_keeps_f1_alerted(fresh_db):

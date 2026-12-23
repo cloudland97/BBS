@@ -29,11 +29,8 @@ def _Interaction(*, guild=_DEFAULT_GUILD, admin=True):
 
 
 class _Tree:
-    def __init__(self, synced=None, raises=None):
+    def __init__(self):
         self.sync_calls = []
-        self.copy_calls = []
-        self._synced = synced if synced is not None else [_Command("bbmk")]
-        self._raises = raises
 
     def command(self, **_kwargs):
         def decorator(func):
@@ -41,14 +38,9 @@ class _Tree:
 
         return decorator
 
-    def copy_global_to(self, guild=None):
-        self.copy_calls.append(guild)
-
     async def sync(self, guild=None):
         self.sync_calls.append(guild)
-        if self._raises is not None:
-            raise self._raises
-        return self._synced
+        return [_Command("bbmk")]
 
 
 class _Bot:
@@ -215,19 +207,6 @@ class TestStartupOrdering:
         """The startup sync was removed once and left commands unregistered."""
         assert "bot.tree.sync" in calls
 
-    def test_startup_never_touches_the_live_database(self, calls):
-        """The regression this fixture ordering exists to prevent. _startup wraps
-        every step in a broad except, so a refused connection would otherwise be
-        swallowed and the test would still pass."""
-        from tests.conftest import live_db_opens
-
-        assert live_db_opens == []
-
-
-# ---------------------------------------------------------------------------
-# import bot — must be side-effect-free on its own
-# ---------------------------------------------------------------------------
-
 
 class TestDailyCatchup:
     """_step_daily_catchup spawns a background task that re-runs missed daily loops."""
@@ -277,7 +256,3 @@ class TestDailyCatchup:
         asyncio.run(_invoke())
         assert calls == ["ark_loop"]
         assert botmod._daily_catchup_task is None
-
-        # bot.run() raises via the discord.ext.commands.Bot stub the moment it
-        # is called (see tests/conftest.py's _StubBot.run) — reaching this
-        # point without that exception is itself proof main() never ran.

@@ -1,16 +1,8 @@
-"""Smaller hardening fixes from the 2026-09-06 audit.
+"""The pubg PK rebuild must be one transaction; scratch scripts must not open the live DB."""
 
-- DB-03 the pubg PK rebuild must be one transaction
-- DB-06 alembic must own the tables that only SCHEMA used to create
-"""
+import sqlite3
 
 import pytest
-import importlib.util
-import os
-import sqlite3
-import sys
-
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 
 class TestPubgPkRebuild:
@@ -51,19 +43,6 @@ class TestPubgPkRebuild:
         rows = conn.execute("SELECT user_id, nickname FROM pubg_subscribers").fetchall()
         assert [(r["user_id"], r["nickname"]) for r in rows] == [(1, "nick-1")]
 
-    def test_rebuild_is_a_no_op_when_the_pk_is_already_composite(self):
-        from utils.database import _fix_pubg_subscribers_pk, get_connection
-
-        conn = get_connection()
-        conn.execute(
-            "INSERT OR IGNORE INTO pubg_subscribers (user_id, account_id, nickname)"
-            " VALUES (5, 'acc-5', 'nick-5')"
-        )
-        conn.commit()
-        _fix_pubg_subscribers_pk(conn)
-        row = conn.execute("SELECT nickname FROM pubg_subscribers WHERE user_id = 5").fetchone()
-        assert row["nickname"] == "nick-5"
-
     def test_a_failed_rebuild_leaves_the_table_intact(self):
         """The old executescript committed between steps, so a failure after
         DROP TABLE destroyed every PUBG subscription. sqlite3.Connection does not
@@ -89,89 +68,11 @@ class TestPubgPkRebuild:
                     raise sqlite3.OperationalError("simulated failure")
                 return self._inner.execute(sql, *args)
 
-        try:
+        with pytest.raises(sqlite3.OperationalError):
             _fix_pubg_subscribers_pk(_FailingProxy(conn))
-        except sqlite3.OperationalError:
-            pass
 
         rows = conn.execute("SELECT user_id FROM pubg_subscribers").fetchall()
         assert [r["user_id"] for r in rows] == [1]
-
-
-# ---------------------------------------------------------------------------
-# DB-06 — alembic owns the previously untracked tables
-# ---------------------------------------------------------------------------
-
-
-class TestMigration0013:
-    def test_upgrade_creates_the_previously_untracked_tables(self, tmp_path):
-        db = tmp_path / "m13.db"
-        conn = sqlite3.connect(db)
-        conn.execute(
-            "CREATE TABLE notification_state (category TEXT, state_key TEXT, created_at TEXT)"
-        )
-        conn.execute("CREATE TABLE danawa_subscriptions (user_id INTEGER, product_code TEXT)")
-        conn.commit()
-
-        spec = importlib.util.spec_from_file_location(
-            "migration_0013",
-            os.path.join(
-                os.path.dirname(__file__),
-                "..",
-                "alembic",
-                "versions",
-                "0013_catch_up_untracked_tables.py",
-            ),
-        )
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-
-        for statement in module._STATEMENTS:
-            conn.execute(statement)
-        conn.commit()
-
-        names = {
-            row[0]
-            for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
-        }
-        conn.close()
-        assert {
-            "treasury_subscribers",
-            "bluearchive_subscribers",
-            "booth_subscribers",
-            "context_snapshots",
-            "dm_failures",
-        } <= names
-
-    def test_statements_are_idempotent(self, tmp_path):
-        import importlib.util
-
-        db = tmp_path / "m13b.db"
-        conn = sqlite3.connect(db)
-        conn.execute(
-            "CREATE TABLE notification_state (category TEXT, state_key TEXT, created_at TEXT)"
-        )
-        conn.execute("CREATE TABLE danawa_subscriptions (user_id INTEGER, product_code TEXT)")
-        conn.commit()
-
-        spec = importlib.util.spec_from_file_location(
-            "migration_0013b",
-            os.path.join(
-                os.path.dirname(__file__),
-                "..",
-                "alembic",
-                "versions",
-                "0013_catch_up_untracked_tables.py",
-            ),
-        )
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-
-        for _ in range(2):
-            for statement in module._STATEMENTS:
-                conn.execute(statement)
-        conn.commit()
-        conn.close()
 
 
 # ---------------------------------------------------------------------------

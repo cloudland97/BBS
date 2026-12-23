@@ -283,6 +283,7 @@ async def market_loop():
                 from utils.market_fetch import pin_history_to_quote
 
                 history = await fetch_yf_history(chart_symbol, "1mo", "1d")
+                buf = None
                 if history:
                     pin_history_to_quote(
                         chart_symbol, history, (data.get("yf") or {}).get(chart_symbol)
@@ -290,21 +291,26 @@ async def market_loop():
                     buf = await asyncio.to_thread(
                         generate_market_chart, chart_label, history, "1mo"
                     )
-                    if buf is not None:
-                        file_bytes = buf.read()
-                        delivered = await _send_dms_file(
-                            _ctx.bot,
-                            uids,
-                            f"{chart_symbol.lstrip('^')}_1mo.png",
-                            file_bytes,
-                            "market_chart",
-                        )
-                        logger.info(
-                            "market close chart sent: %s -> %d/%d users",
-                            chart_symbol,
-                            delivered,
-                            len(uids),
-                        )
+                if buf is None:
+                    logger.error(
+                        "market close chart not sent (%s): %s",
+                        chart_symbol,
+                        "chart not drawn" if history else "no price history",
+                    )
+                    continue
+                delivered = await _send_dms_file(
+                    _ctx.bot,
+                    uids,
+                    f"{chart_symbol.lstrip('^')}_1mo.png",
+                    buf.read(),
+                    "market_chart",
+                )
+                logger.info(
+                    "market close chart sent: %s -> %d/%d users",
+                    chart_symbol,
+                    delivered,
+                    len(uids),
+                )
             except Exception as _chart_err:
                 logger.error(
                     "market close chart DM failed (%s): %s %s",

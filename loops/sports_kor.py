@@ -284,6 +284,7 @@ async def _kor_result_check() -> None:
     record_success("KOR result")
     now = datetime.now(KST)
     started = []
+    malformed = 0
     for ev in events:
         try:
             # A postponed or abandoned past fixture must not shadow the last finished match.
@@ -291,8 +292,16 @@ async def _kor_result_check() -> None:
                 continue
             ko = datetime.fromisoformat(ev["date"].replace("Z", "+00:00"))
             started.append((ko, str(ev["id"]), str(ev["league"]["slug"])))
-        except (TypeError, KeyError, ValueError):
-            continue
+        except (AttributeError, TypeError, KeyError, IndexError, ValueError):
+            malformed += 1
+    if malformed:
+        record_failure(
+            "KOR result schedule",
+            after_s=60 * 60,
+            detail=f"{malformed}/{len(events)} ESPN events unreadable",
+        )
+    else:
+        record_success("KOR result schedule")
     started = [s for s in started if s[0] <= now]
     if not started:
         return
@@ -310,7 +319,10 @@ async def _kor_result_check() -> None:
     record_success("KOR result summary")
     result = parse_espn_result(summary)
     if result is None:
+        # The schedule already lists the match as completed, so this is not "still playing".
+        record_failure("KOR result parse", after_s=60 * 60, detail=f"ESPN summary {event_id}")
         return
+    record_success("KOR result parse")
     extra_time = result["short"] in ("AET", "Pen")
     if now < kickoff + (_RESULT_SETTLED_AFTER_ET if extra_time else _RESULT_SETTLED_AFTER):
         return

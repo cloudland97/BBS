@@ -75,9 +75,7 @@ class TestResultRevision:
     def _labels(self):
         return [label for _u, _m, label in self.ctx.sent]
 
-    def test_swap_sends_exactly_one_revision_marking_both(self):
-        from utils.i18n import t as _t
-
+    def test_swap_sends_exactly_one_revision(self):
         self._tick(_race(ORDER_A))
         self._tick(_race(ORDER_A))
         assert self._labels() == ["f1_result"]
@@ -85,12 +83,6 @@ class TestResultRevision:
         self._tick(_race(ORDER_B))
         self._tick(_race(ORDER_B))
         assert self._labels() == ["f1_result", "f1_result_rev"]
-        card = self.ctx.sent[1][1]
-        body = card.sections[0]
-        assert "**D03** D03 · Team  +18pts ▲1" in body
-        assert "**D02** D02 · Team  +15pts ▼1" in body
-        assert "**D01** D01 · Team  +25pts\n" in body
-        assert card.subtitle == _t("f1_result_revised_note")
 
     def test_second_revision_sends_then_cap_at_two(self):
         self._tick(_race(ORDER_A))

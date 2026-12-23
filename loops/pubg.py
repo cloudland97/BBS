@@ -124,6 +124,7 @@ async def pubg_daily_loop():
 
             season_stats = await fetch_pubg_season_stats(account_id, PUBG_API_KEY)
             if not season_stats:
+                logger.error("PUBG daily DM skipped (uid=%s): season stats unavailable", uid)
                 return
 
             first_day = min(dt for dt, _ in new_matches).strftime("%m/%d")
@@ -143,7 +144,7 @@ async def pubg_daily_loop():
             try:
                 delivered = await _ctx.send_dms([uid], card, "pubg_daily", source="pubg")
             except Exception as e:
-                logger.warning("PUBG daily DM failed (uid=%s): %s %s", uid, type(e).__name__, e)
+                logger.error("PUBG daily DM failed (uid=%s): %s %s", uid, type(e).__name__, e)
                 return
             if not delivered:
                 logger.warning(
@@ -161,7 +162,7 @@ async def pubg_daily_loop():
             update_pubg_snapshot(uid, account_id, new_snapshot)
 
         except Exception as e:
-            logger.warning("PUBG daily loop error (uid=%s): %s %s", uid_str, type(e).__name__, e)
+            logger.error("PUBG daily loop error (uid=%s): %s %s", uid_str, type(e).__name__, e)
 
     # A subscriber takes up to 3 of the shared 9/min slots; starting only when 6 are free
     # leaves a panel lookup (3 calls) room to answer during the run.

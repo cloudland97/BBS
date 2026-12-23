@@ -15,11 +15,6 @@ def _fresh_filter(secrets):
     return f
 
 
-class TestVariants:
-    def test_secret_with_reserved_characters_gains_an_encoded_form(self):
-        assert lr._variants("a+b/c=") == ["a+b/c=", "a%2Bb%2Fc%3D"]
-
-
 class TestFilterMasksEncodedForm:
     def test_raw_secret_in_a_message_is_masked(self):
         f = _fresh_filter(lr._variants("s3cret+key/value="))
@@ -95,10 +90,14 @@ class TestRegisterSecret:
         lr._pending_secrets[:] = self._saved_pending
         lr._installed_filters[:] = self._saved_filters
 
-    def test_both_forms_are_remembered_for_later_filters(self):
+    def test_a_secret_registered_before_install_is_masked(self):
+        """bot.py's order: tg_notify registers the Telegram token, then install() runs."""
         lr.register_secret("token+with/chars=")
-        assert "token+with/chars=" in lr._pending_secrets
-        assert "token%2Bwith%2Fchars%3D" in lr._pending_secrets
+        handler = logging.NullHandler()
+        lr.install(handler)
+        record = _record("raw token+with/chars= url token%2Bwith%2Fchars%3D")
+        handler.filter(record)
+        assert record.getMessage() == "raw <redacted> url <redacted>"
 
     def test_an_installed_filter_picks_up_both_forms(self):
         f = _fresh_filter([])

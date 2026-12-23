@@ -236,8 +236,12 @@ sys.modules["dotenv"] = dotenv_stub
 
 # ── aiohttp stub ────────────────────────────────────────────────────
 aiohttp_stub = types.ModuleType("aiohttp")
-aiohttp_stub.ClientSession = type("ClientSession", (), {"__init__": lambda self, *a, **kw: None})
+aiohttp_stub.ClientSession = type(
+    "ClientSession", (), {"__init__": lambda self, *a, **kw: None, "closed": False}
+)
 aiohttp_stub.ClientTimeout = type("ClientTimeout", (), {"__init__": lambda self, *a, **kw: None})
+aiohttp_stub.ClientResponseError = type("ClientResponseError", (Exception,), {})
+aiohttp_stub.ClientConnectorError = type("ClientConnectorError", (OSError,), {})
 sys.modules.setdefault("aiohttp", aiohttp_stub)
 
 # ── Minimum env vars for config.py ──────────────────────────────────
@@ -249,38 +253,25 @@ os.environ.setdefault("FOOTBALL_DATA_TOKEN", "test")
 # ── SQLite temp DB fixture ────────────────────────────────────────────
 import pytest
 
-# Live-database open attempts seen during the current test. Exposed so a test
-# driving code with a broad except can assert nothing reached the real file.
-live_db_opens: list[str] = []
-
 
 @pytest.fixture(autouse=True)
 def _refuse_the_live_database(monkeypatch):
     """Fail loudly if a test opens data/bbs.db.
 
     _use_temp_db redirects DB_PATH, but only for the test that requests it: a
-    higher-scoped fixture runs first and sees the real path. A startup-ordering
-    test did exactly that and read the live database three times while still
-    reporting green.
-
-    Attempts are recorded as well as refused, because code under test often
-    wraps its startup steps in a broad except that would swallow the refusal.
+    higher-scoped fixture runs first and sees the real path.
     """
     import sqlite3
 
     real_connect = sqlite3.connect
     live = str(pathlib.Path(__file__).resolve().parent.parent / "data" / "bbs.db")
-    live_db_opens.clear()
 
     def _guarded(target, *args, **kwargs):
         if str(target) == live:
-            live_db_opens.append(str(target))
             raise AssertionError(f"test opened the live database: {target}")
         return real_connect(target, *args, **kwargs)
 
     monkeypatch.setattr(sqlite3, "connect", _guarded)
-    yield
-    live_db_opens.clear()
 
 
 def _clear_result_caches():

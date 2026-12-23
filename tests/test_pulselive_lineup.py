@@ -16,11 +16,15 @@ class TestFetchPulseliveLineupStarterCountGuard:
     def test_unpublished_lineup_returns_none(self):
         """Fewer than 11 starters per side means the team sheet is not published yet —
         sending it as fact to subscribers cannot be recalled."""
+        assert self._lineup(home_starters=10) is None
+        assert self._lineup(home_starters=11)["home_team"] == "Tottenham Hotspur"
+
+    def _lineup(self, home_starters):
         kickoff = datetime(2026, 9, 19, 20, 0, tzinfo=ZoneInfo("Asia/Seoul"))
         match_id = 2645244
         fake_lineups = {
             "home_team": {
-                "players": [{"id": i, "position": "Forward"} for i in range(10)],
+                "players": [{"id": i, "position": "Forward"} for i in range(home_starters)],
                 "formation": {"formation": "4-2-3-1", "lineup": [], "subs": []},
             },
             "away_team": {
@@ -41,14 +45,14 @@ class TestFetchPulseliveLineupStarterCountGuard:
 
         async def _run():
             with (
+                patch.object(pl, "get_session", lambda: None),
                 patch.object(pl, "_find_match_id", AsyncMock(return_value=match_id)),
                 patch.object(pl, "_fetch_lineups", AsyncMock(return_value=fake_lineups)),
                 patch.object(pl, "_fetch_envelope", AsyncMock(return_value=fake_envelope)),
             ):
                 return await pl.fetch_pulselive_lineup(kickoff)
 
-        result = asyncio.run(_run())
-        assert result is None
+        return asyncio.run(_run())
 
 
 class TestFetchPulseliveResultOwnGoal:

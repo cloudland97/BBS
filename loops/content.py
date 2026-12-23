@@ -6,6 +6,7 @@ import time
 from collections import defaultdict
 from datetime import datetime
 
+import aiohttp
 import discord
 
 from discord.ext import tasks
@@ -393,14 +394,22 @@ async def feed_loop():
                         return
                     if not mark_notification_sent("feed_daily", day_key):
                         return
+                    post_source = f"Feed post ({guild_id_str})"
                     try:
                         msg = await channel.send(view=view, silent=True)
-                    except (discord.Forbidden, discord.NotFound):
-                        # Definitely not posted: release the claim so the next tick retries.
-                        # A 5xx may have posted anyway, so it keeps the claim (no duplicate post).
+                    except (discord.Forbidden, discord.NotFound, aiohttp.ClientConnectorError):
+                        # Rejected or never connected: release the claim so the next tick retries.
                         clear_notification_sent("feed_daily", day_key)
                         raise
+                    except Exception as e:
+                        # May have posted anyway (5xx, timeout): the claim stays, so no duplicate
+                        # and no retry today.
+                        failure_alert.record_failure(
+                            post_source, after_s=0, detail=f"{type(e).__name__}: {e}"
+                        )
+                        raise
                     failure_alert.record_success(source)
+                    failure_alert.record_success(post_source)
                     set_guild_feed_message(int(guild_id_str), msg.id)
                     logger.info("feed_loop: sent new message %s in guild %s", msg.id, guild_id_str)
 

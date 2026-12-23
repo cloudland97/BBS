@@ -138,12 +138,9 @@ class FakeFollowup:
 
 
 class FakeResponse:
-    def __init__(self, *, with_defer=True):
+    def __init__(self):
         self.messages = []
         self.deferred = False
-        self.defer_calls = 0
-        if with_defer:
-            self.defer = self._defer
 
     def is_done(self):
         return self.deferred
@@ -151,17 +148,16 @@ class FakeResponse:
     async def send_message(self, content=None, **kwargs):
         self.messages.append(content)
 
-    async def _defer(self, **kwargs):
+    async def defer(self, **kwargs):
         self.deferred = True
-        self.defer_calls += 1
 
 
 class FakeInteraction:
     """Minimal discord.Interaction stand-in with .response/.followup."""
 
-    def __init__(self, *, uid=1, guild=None, admin=False, with_defer=True):
+    def __init__(self, *, uid=1, guild=None, admin=False):
         self.guild = guild
-        self.response = FakeResponse(with_defer=with_defer)
+        self.response = FakeResponse()
         self.followup = FakeFollowup()
         perms = type("_Perms", (), {"administrator": admin})()
         self.user = type("_User", (), {"id": uid, "guild_permissions": perms})()

@@ -1,21 +1,4 @@
-"""View-callback tests for utils/market_views.py — invoked directly.
-
-Views that set a label on a decorated button method in __init__ (TreasuryMoreView,
-ArkMoreView) are built via __new__ with attributes assigned by hand, since the
-stub's @discord.ui.button decorator is the identity function and a bound method
-cannot carry a .label attribute.
-
-Patches always target the view module's own attributes (its `from utils import
-...` bound names), not the underlying utils.* module — patching the latter would
-not affect the former. The "more" callbacks look up their own view class by name
-in the module globals to build the next page, so patching that name on the
-module (not on the already-built instance) is what redirects page-2 construction
-to a stub.
-
-tests.fakes.FakeInteraction has no response.edit_message / edit_original_response
-and FakeFollowup.send discards kwargs, so tests that need those attach ad hoc
-async callables directly to the fake instance instead of touching tests/fakes.py.
-"""
+"""View-callback tests for utils/market_views.py — invoked directly."""
 
 import asyncio
 

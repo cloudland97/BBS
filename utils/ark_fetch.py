@@ -9,6 +9,7 @@ from utils.db_storage import make_subscriber_crud
 from utils.http_session import T_FAST, T_SLOW, get_session as _get_session
 from config import (
     ARK_ETFS,
+    ARK_TOP_ROWS,
     ET,
     KST,
     YF_HEADERS,
@@ -129,8 +130,8 @@ def _trade_price_pairs(by_etf: dict, dates: list) -> set[tuple[str, str]]:
     }
 
 
-async def _fetch_trade_prices(by_etf: dict, dates: list) -> dict:
-    pairs = _trade_price_pairs(by_etf, dates)
+async def _fetch_trade_prices(by_etf: dict, dates: list, held: tuple[str, ...] = ()) -> dict:
+    pairs = _trade_price_pairs(by_etf, dates) | {(t, d) for t in held for d in dates}
     if not pairs:
         return {}
 
@@ -447,8 +448,9 @@ async def fetch_ark_trades() -> dict:
                     len(combined),
                 )
         result["combined_holdings"] = combined
+        top = tuple(sorted(combined, key=lambda t: combined[t]["rank"])[:ARK_TOP_ROWS])
         result["trade_prices"] = await _fetch_trade_prices(
-            result.get("by_etf", {}), result.get("dates", [])
+            result.get("by_etf", {}), result.get("dates", []), top
         )
         if result.get("dates"):
             _ark_trades_cache.set(result)

@@ -312,6 +312,7 @@ def ark_card(data: dict, traded_only: bool = False) -> Card:
     by_etf = data.get("by_etf", {})
     holdings = data.get("holdings", {})
     avg_costs = data.get("avg_costs", {})
+    avg_estimated = data.get("avg_estimated", ())
     combined = data.get("combined_holdings", {})
     trade_prices = data.get("trade_prices", {})
 
@@ -327,9 +328,9 @@ def ark_card(data: dict, traded_only: bool = False) -> Card:
     def _row_cells(ticker: str, info: dict) -> tuple[str, ...]:
         avg = avg_costs.get(ticker, 0.0)
         rank = combined.get(ticker, {}).get("rank")
-        held = info.get("total_shares", 0) or 0
+        held = combined.get(ticker, {}).get("shares") or info.get("total_shares", 0) or 0
 
-        avg_str = _fmt_avg(avg)
+        avg_str = ("~" if ticker in avg_estimated else "") + _fmt_avg(avg)
         held_str = _fmt_k(held) if held else "?"
 
         price = trade_prices.get((ticker, dates[0]))

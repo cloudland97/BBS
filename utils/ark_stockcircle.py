@@ -289,9 +289,12 @@ async def _fetch_cathiesark_combined_holdings(
         rank = int(m.group("rank"))
         if ticker in combined:
             continue
+        market_value = _parse_abbrev_amount(m.group("market_value"))
+        price = _parse_abbrev_amount(m.group("price"))
         combined[ticker] = {
             "rank": rank,
-            "market_value": _parse_abbrev_amount(m.group("market_value")),
+            "market_value": market_value,
+            "shares": round(market_value / price) if price else 0,
             "weight": float(m.group("weight")),
             "weight_display": f"{float(m.group('weight')):.2f}%",
         }

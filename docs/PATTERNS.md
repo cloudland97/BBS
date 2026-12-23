@@ -54,7 +54,7 @@
 
 ## ARK Notes
 
-- 순위·비중은 cathiesark, 죽으면 arkfunds 펀드별 보유 합산. 평균매입가는 stockcircle만.
+- 순위·비중·보유 수량은 cathiesark(수량 = 평가액 ÷ 가격), 죽으면 arkfunds 펀드별 보유 합산. arkfunds는 ARKW 보유 목록이 2026-10-06에 멈춰 있다(2026-12-23 확인). 평균매입가는 stockcircle, 상위 40위 안에서 빠진 종목만 ARK 매수 이력 × 종가로 추정해 `~`를 붙인다. stockcircle이 통째로 죽은 날은 추정하지 않는다.
 - 매매는 arkfunds가 정본이고 1~2일 늦다. 더 새로운 날짜만 cathiesark에서 통째로 더한다(두 곳의 티커 표기가 다르고, 페이지의 가장 오래된 날짜는 잘려 있다).
 - stockcircle `?page=2&format=json`은 보유 배열이 아니라 `html` 조각과 `nextPage`를 준다.
 - 한글 이름은 `utils/ark_names_ko.json`에 추가한다. 없는 티커는 텔레그램이 한 번 알려 준다.

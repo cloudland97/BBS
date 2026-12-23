@@ -114,7 +114,7 @@ class _OptionSelectView(BotView):
             opt.default = opt.value == value
         label = _t(self._label_prefix + value)
         out = f"**{_t(self._title_key).format(value=label)}**"
-        return out + "\n" + _t("sub_opt_saved").format(value=label) if saved else out
+        return out + "\n" + _t("sub_opt_saved") if saved else out
 
     async def _on_pick(self, interaction: discord.Interaction):
         if not await owner_check(interaction, self._uid):

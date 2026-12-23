@@ -70,7 +70,7 @@ async def fetch_football_data(
 async def _fetch_football_data_uncached(
     url: str, retries: int, session: aiohttp.ClientSession | None
 ) -> dict:
-    """Each attempt takes the semaphore and a 9/min limiter slot; a 429 waits 60s for one more."""
+    """Each attempt takes the semaphore and a 9/min limiter slot; a 429 waits 60s before the next one."""
     timeout = T_NORMAL
     headers = {"X-Auth-Token": FOOTBALL_DATA_TOKEN}
     last_error: Exception = RuntimeError("Request failed")
@@ -85,15 +85,16 @@ async def _fetch_football_data_uncached(
                 async with s.get(url, headers=headers, timeout=timeout) as r:
                     if r.status == 429:
                         logger.warning(
-                            "Rate limited (429) on attempt %d/%d (%s) — waiting 60s",
+                            "Rate limited (429) on attempt %d/%d (%s)",
                             attempt + 1,
                             retries + 1,
                             url,
                         )
-                        await asyncio.sleep(60)
                         last_error = aiohttp.ClientResponseError(
                             r.request_info, r.history, status=429
                         )
+                        if attempt < retries:
+                            await asyncio.sleep(60)
                         continue
                     r.raise_for_status()
                     data = await r.json()

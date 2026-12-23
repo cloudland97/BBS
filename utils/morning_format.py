@@ -160,7 +160,6 @@ def format_morning_message(
             previews.append(preview)
         sections.append("\n".join(lines))
 
-    # International section in INTL_CITIES order.
     if intl_results:
         lines = [heading(_t("morning_intl"))]
         for entry in intl_results:

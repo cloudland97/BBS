@@ -43,7 +43,6 @@ _KOR_NOTIFY_AHEAD = timedelta(days=8)
 # A KOR result older than this is never sent, so a restart cannot replay an old match.
 _KOR_RESULT_MAX_AGE = timedelta(days=3)
 
-# Module-level context — set via setup()
 _ctx: "LoopContext | None" = None
 
 

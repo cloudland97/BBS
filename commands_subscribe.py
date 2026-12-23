@@ -306,7 +306,6 @@ class _SubscribeToggleView(BotLayoutView):
         from utils.quiet_view import QuietHoursView, quiet_text
 
         view = QuietHoursView(self._uid, parent_view=self, parent_interaction=interaction)
-        # Plain defer keeps edit_original_response pointed at this panel (see the morning selector).
         await interaction.response.defer()
         view.message = await interaction.followup.send(
             quiet_text(self._uid), view=view, ephemeral=True

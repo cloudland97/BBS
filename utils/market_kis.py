@@ -40,7 +40,6 @@ async def _fetch_kis_token() -> str | None:
     async with _get_kis_lock():
         if _kis_token and _kis_token_expires and now < _kis_token_expires:
             return _kis_token
-        # Check file cache (reuse token across process restarts)
         try:
             cached = load_json(_KIS_TOKEN_PATH, {})
             exp = datetime.fromisoformat(cached["expires"])

@@ -67,7 +67,6 @@ logger = logging.getLogger(__name__)
 
 KR_TIMES = {KOSPI_OPEN_HM, KOSPI_CLOSE_HM}
 
-# Module-level context — set via setup()
 _ctx: "LoopContext | None" = None
 
 
@@ -255,8 +254,6 @@ async def market_loop():
             continue
 
         if result.status == "released":
-            # Release the claim so a failed/undelivered send does not
-            # silently skip the alert.
             alert_window_release("market", state_key)
             _note_close_failure(label_key, state_key, in_catchup)
             continue
@@ -693,7 +690,7 @@ async def rate_alert_loop():
         fast = _in_meeting_window(meetings, today)
         _next_rate_poll[key] = mono + (_RATE_POLL_FAST_SEC if fast else _RATE_POLL_SLOW_SEC)
         if fast:
-            _rate_cache.invalidate(key)  # force a fresh scrape during the decision window
+            _rate_cache.invalidate(key)
 
         pair = await fetcher()  # (current, prev, date_str) tuple or None
         if pair is None:

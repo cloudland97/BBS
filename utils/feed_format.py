@@ -170,8 +170,7 @@ def _fmt_mstr(filing) -> str:
 
 
 def _fmt_market(data, mstr=None, fx_lines: str = "") -> str:
-    """One or two related quotes per line: indices (+ KOSPI streak), *fx_lines*, oil, metals, BTC
-    (+ Strategy), then one subtext line saying which values are not today's."""
+    """Quote lines (indices, *fx_lines*, oil, metals, BTC), then a subtext naming the stale values."""
     if not data:
         return ""
     yf: dict[str, MarketQuote | None] = data.get("yf") or {}

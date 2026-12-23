@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 WHITELIST_GUILD_IDS: frozenset[int] = frozenset(
     int(g.strip()) for g in os.getenv("WHITELIST_GUILD_IDS", "").split(",") if g.strip()
 )
-ACCOUNT_MIN_AGE_DAYS: int = 30  # reject accounts younger than N days
+ACCOUNT_MIN_AGE_DAYS: int = 30
 GLOBAL_RATE_WINDOW: int = 60  # rolling window in seconds
 GLOBAL_RATE_LIMIT: int = 300  # max commands across ALL users within window
 # Sized for a 50-member server (2026-12-17): /bbs plus one button is 2 clicks, so 60/10 locked
@@ -22,7 +22,7 @@ GLOBAL_RATE_LIMIT: int = 300  # max commands across ALL users within window
 # and a lockdown also needs this many distinct users.
 GLOBAL_RATE_MIN_USERS: int = 30
 _PER_USER_GLOBAL_CAP: int = 8  # same as config.RATE_LIMIT
-LOCKDOWN_DURATION_MIN: int = 30  # auto-exit lockdown after N minutes
+LOCKDOWN_DURATION_MIN: int = 30
 
 # In-memory state; resets on restart.
 _global_cmd_times: deque = deque()

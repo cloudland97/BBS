@@ -302,7 +302,6 @@ class TelegramLogHandler(logging.Handler):
         suppressed = _error_suppressed.pop(key, 0)
         _error_last_sent[key] = now
 
-        # Traceback tail (last 3 meaningful lines)
         tb_text = ""
         if record.exc_info:
             # exc_text is the copy log_redact already scrubbed.

@@ -21,7 +21,6 @@ from loops.context import LoopContext, alert_window_ok
 
 logger = logging.getLogger(__name__)
 
-# Module-level context — set via setup()
 _ctx: "LoopContext | None" = None
 
 
@@ -33,10 +32,7 @@ def _parse_created_at(created_at: str) -> "datetime | None":
 
 
 def _reported_cutoff(snapshot: dict, now: datetime) -> "datetime | None":
-    """Return the createdAt of the newest match already reported, or None if none.
-
-    A legacy snapshot holding only "last_match_date" (MM/DD) counts as reported up to that day's end.
-    """
+    """Newest reported match time or None; a legacy "last_match_date" (MM/DD) means that day's end."""
     cutoff = _parse_created_at(snapshot.get("last_match_at") or "")
     if cutoff is not None:
         return cutoff

@@ -22,8 +22,8 @@ _MAX_PAGES = 3
 
 # kickoff_iso -> matchId (or None). Hit TTL 4h, miss TTL 2min.
 _matchid_cache = TTLKeyCache(default_ttl=120)
-_MATCHID_TTL_HIT = 14400  # 4h
-_MATCHID_TTL_MISS = 120  # 2min
+_MATCHID_TTL_HIT = 14400
+_MATCHID_TTL_MISS = 120
 
 # matchId -> lineup result dict (or None). TTL 5min.
 _lineup_cache = TTLKeyCache(default_ttl=300)

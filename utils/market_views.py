@@ -323,7 +323,7 @@ class TreasuryMoreView(BotView):
         if not await owner_check(interaction, self.user_id):
             return
         button.disabled = True
-        self.stop()  # used pager: no expiry notice later
+        self.stop()
         try:
             await interaction.response.edit_message(view=self)
         except (discord.NotFound, discord.HTTPException) as e:
@@ -344,7 +344,7 @@ class ArkMoreView(BotView):
         if not await owner_check(interaction, self.user_id):
             return
         button.disabled = True
-        self.stop()  # used pager: no expiry notice later
+        self.stop()
         try:
             await interaction.response.edit_message(view=self)
         except (discord.NotFound, discord.HTTPException) as e:

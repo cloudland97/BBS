@@ -20,14 +20,14 @@ PUBG_API_ERROR: object = object()
 from utils.cache import TTLCache
 from utils.rate_limit import WindowRateLimiter
 
-PUBG_MAX_SUBS = 2  # max subscriptions per user
+PUBG_MAX_SUBS = 2
 
 _season_cache = TTLCache(ttl=24 * 3600)
 _season_lock = asyncio.Lock()
 _SEASON_STALE_MAX_AGE_S = 7 * 24 * 3600
 _SEASON_MISS_HOLD_S = 3600
 _season_miss_at = float("-inf")
-_pubg_api_sem = asyncio.Semaphore(5)  # limit concurrent PUBG API calls
+_pubg_api_sem = asyncio.Semaphore(5)
 # Free key: 10 requests/min; /matches and telemetry are exempt (documentation.pubg.com, verified 2026-12-17).
 _pubg_rate = WindowRateLimiter(rate=9, per=60.0)
 _blocked_until = 0.0  # time.monotonic() deadline set by a 429

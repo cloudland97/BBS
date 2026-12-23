@@ -19,7 +19,7 @@ def get_nasdaq_open_kst() -> str:
 
 
 def get_nasdaq_close_kst() -> str:
-    now_et = datetime.now(ET)  # ET session date (not server-local naive date)
+    now_et = datetime.now(ET)
     today = now_et.date()
     # Half-days (day after Thanksgiving, Jul 3, Dec 24) close early at 13:00 ET.
     early = today in _us_half_days(today.year) and is_nasdaq_trading_day(now_et)

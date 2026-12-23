@@ -1,5 +1,3 @@
-# Sub-module re-exports for `from utils import ...`.
-
 from utils.storage import (
     ensure_db,
     prune_dated_notification_keys,

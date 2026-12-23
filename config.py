@@ -23,11 +23,11 @@ GUILD_ID = os.getenv("GUILD_ID")
 FOOTBALL_DATA_TOKEN = os.getenv("FOOTBALL_DATA_TOKEN")
 BOK_API_KEY = os.getenv("BOK_API_KEY", "")  # ecos.bok.or.kr API key (optional)
 KIS_APP_KEY = os.getenv("KIS_APP_KEY", "")  # Korea Investment Securities OpenAPI
-KIS_APP_SECRET = os.getenv("KIS_APP_SECRET", "")  # Korea Investment Securities OpenAPI
+KIS_APP_SECRET = os.getenv("KIS_APP_SECRET", "")
 AQICN_TOKEN = os.getenv("AQICN_TOKEN", "")  # AQICN/WAQI token
 KMA_KEY = os.getenv("KMA_KEY", "")  # KMA short-term forecast serviceKey (data.go.kr)
 ASTRO_KEY = os.getenv("ASTRO_KEY", "")  # KASI special date serviceKey (data.go.kr)
-PUBG_API_KEY = os.getenv("PUBG_API_KEY", "")  # PUBG Developer Portal
+PUBG_API_KEY = os.getenv("PUBG_API_KEY", "")
 
 GUILD = discord.Object(id=int(GUILD_ID)) if GUILD_ID else None
 KST = ZoneInfo("Asia/Seoul")
@@ -48,8 +48,8 @@ FOOTBALL_DATA_BASE = "https://api.football-data.org/v4"
 # League competition codes (standings-eligible competitions only)
 LEAGUE_COMPETITION_CODES = ("PL", "BL1", "SA", "PD", "FL1")
 
-ICS_CACHE_TTL = 240  # ICS cache TTL (seconds)
-FD_MATCH_CACHE_TTL = 240  # football-data match cache TTL (seconds)
+ICS_CACHE_TTL = 240
+FD_MATCH_CACHE_TTL = 240
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -60,7 +60,7 @@ YF_HEADERS = {
     "Accept": "application/json",
 }
 
-DISCORD_BLURPLE = 0x5865F2  # Discord blurple — used for embed colors and charts
+DISCORD_BLURPLE = 0x5865F2
 
 ARK_ETFS = ["ARKK", "ARKW", "ARKG", "ARKQ", "ARKF", "ARKX"]
 

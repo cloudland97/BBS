@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_DM_CONCURRENCY = 15  # concurrent DM sends
+_DM_CONCURRENCY = 15
 _DM_MAX_ATTEMPTS = 3  # attempts per uid on HTTP 429 before giving up
 MUTE_EMOJI = "\U0001f515"  # bell with slash
 
@@ -438,7 +438,6 @@ async def send_dms(
         return 0
     from utils.cards import Card, card_messages
 
-    # The str path keeps its positional chunk.
     if isinstance(msg, Card):
         parts = [lambda kwargs=kwargs: ((), kwargs) for kwargs in card_messages(msg)]
     else:
@@ -466,9 +465,8 @@ async def _fan_out(
     label: str,
     source: str | None,
 ) -> int:
-    """Send every part to each uid. A part builds (args, kwargs) for channel.send, called anew for
-    each send because a discord.File is consumed by it."""
-    dm_cache = _ensure_dm_cache()  # shared in-memory dict, no SQLite read
+    """Send every part to each uid; a part is called per send because a send consumes a discord.File."""
+    dm_cache = _ensure_dm_cache()
     _ensure_forbidden_cache()
     quiet = _ensure_quiet_cache()
     sem = asyncio.Semaphore(_DM_CONCURRENCY)

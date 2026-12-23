@@ -41,11 +41,11 @@ def _get_fd_semaphore() -> asyncio.Semaphore:
 
 
 _fd_match_cache = TTLKeyCache(default_ttl=FD_MATCH_CACHE_TTL)
-_recent_matches_cache = TTLCache(ttl=600)  # 10 minutes
-_h2h_cache = TTLKeyCache(default_ttl=3600)  # 1 hour
-_standings_cache = TTLKeyCache(default_ttl=600)  # 10 minutes
-_scorers_cache = TTLCache(ttl=3600)  # 1 hour
-_assists_cache = TTLCache(ttl=3600)  # 1 hour
+_recent_matches_cache = TTLCache(ttl=600)
+_h2h_cache = TTLKeyCache(default_ttl=3600)
+_standings_cache = TTLKeyCache(default_ttl=600)
+_scorers_cache = TTLCache(ttl=3600)
+_assists_cache = TTLCache(ttl=3600)
 
 _ESPN_PL_STATS_URL = "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/statistics"
 
@@ -107,7 +107,7 @@ async def _fetch_football_data_uncached(
                         record_failure("football-data.org", after_s=0, detail="HTTP 401 (token)")
                     raise
                 if attempt < retries:
-                    wait = 2**attempt  # 1s -> 2s
+                    wait = 2**attempt
                     logger.warning("API retry %d/%d (%s): %s", attempt + 1, retries, url, e)
                     await asyncio.sleep(wait)
             except Exception as e:

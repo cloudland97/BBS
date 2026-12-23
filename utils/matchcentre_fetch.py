@@ -35,8 +35,8 @@ _formation_cache = TTLKeyCache(default_ttl=300)
 
 # kickoff_iso -> game_id. Per-call TTL: hit=4h, miss=2min
 _gameid_cache = TTLKeyCache(default_ttl=120)
-_GAMEID_TTL_HIT = 14400  # 4h
-_GAMEID_TTL_MISS = 120  # 2min
+_GAMEID_TTL_HIT = 14400
+_GAMEID_TTL_MISS = 120
 
 # Calendar cache — full season game list (includes all competitions). TTL 30min
 _calendar_cache = TTLCache(ttl=1800)

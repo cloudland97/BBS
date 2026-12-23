@@ -285,7 +285,6 @@ async def _fetch_bok_rate_from_web() -> tuple[float, float, str] | None:
     except Exception as e:
         logger.warning("BOK web page fetch failed: %s %s", type(e).__name__, e)
 
-    # ECOS API fallback (when BOK_API_KEY is set)
     if BOK_API_KEY:
         try:
             # Rows come oldest first and rows 1..N are the first N, so the window

@@ -373,8 +373,6 @@ async def feed_loop():
                 msg_id = get_guild_feed_message(int(guild_id_str))
                 day_key = f"{today}:{guild_id_str}"
                 if msg_id:
-                    # Edit in place: Discord updates the card where it stands,
-                    # avoiding a delete+send for content the edit already shows.
                     try:
                         # Partial message: one edit call; a deleted message still raises NotFound.
                         # V2 message: view only, Discord rejects content/embed alongside it.
@@ -384,8 +382,6 @@ async def feed_loop():
                             "feed_loop: edited message %s in guild %s", msg_id, guild_id_str
                         )
                     except discord.NotFound:
-                        # The message is gone (deleted by hand or channel purge):
-                        # forget it and fall through to post a new one.
                         set_guild_feed_message(int(guild_id_str), 0)
                         msg_id = None
 
@@ -409,7 +405,6 @@ async def feed_loop():
                     logger.info("feed_loop: sent new message %s in guild %s", msg.id, guild_id_str)
 
             except discord.HTTPException as e:
-                # Forbidden is an HTTPException subclass.
                 failure_alert.record_failure(
                     source, after_s=50 * 60, detail=f"{type(e).__name__}: {e}"
                 )

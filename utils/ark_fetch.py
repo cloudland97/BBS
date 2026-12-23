@@ -452,14 +452,13 @@ async def fetch_ark_trades() -> dict:
         return {"dates": [], "by_etf": {}, "holdings": {}}
 
     try:
-        # Double-check after acquiring lock — another coroutine may have fetched while waiting
         cached = _ark_trades_cache.get()
         if cached is not None:
             return cached
 
         result = await _fetch_ark_raw(
             lookback_days=14,
-            date_selector=lambda dates: dates[:1],  # most recent trading day only
+            date_selector=lambda dates: dates[:1],
         )
         sc, combined = await asyncio.gather(
             _scrape_stockcircle_top(),

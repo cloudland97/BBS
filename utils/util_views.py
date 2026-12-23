@@ -178,7 +178,6 @@ class PubgNicknameModal(BasePubgModal):
                 type(e).__name__,
                 e,
             )
-            # Webhook.send (followup) has no delete_after; schedule delete via delay.
             sent = await interaction.followup.send(
                 _t("pubg_generic_error"),
                 ephemeral=True,

@@ -297,6 +297,19 @@ def ark_weekly_card(
     )
 
 
+def _table(rows: list[tuple[str, ...]]) -> str:
+    left_aligned = (1, 4)
+    widths = [max(map(_dw, column)) for column in zip(*rows)]
+    lines = []
+    for row in rows:
+        cells = []
+        for i, (cell, width) in enumerate(zip(row, widths)):
+            pad = " " * (width - _dw(cell))
+            cells.append(cell + pad if i in left_aligned else pad + cell)
+        lines.append(" ".join(cells).rstrip())
+    return "\n".join(lines)
+
+
 def ark_card(data: dict, traded_only: bool = False) -> Card:
     dates = data.get("dates", [])
     by_etf = data.get("by_etf", {})
@@ -314,7 +327,7 @@ def ark_card(data: dict, traded_only: bool = False) -> Card:
 
     all_sorted = _top_rows(combined, ticker_info)
 
-    def _row_str(ticker: str, info: dict) -> tuple[str, bool]:
+    def _row_cells(ticker: str, info: dict) -> tuple[str, ...]:
         avg = avg_costs.get(ticker, 0.0)
         rank = combined.get(ticker, {}).get("rank")
         held = info.get("total_shares", 0) or 0
@@ -322,7 +335,7 @@ def ark_card(data: dict, traded_only: bool = False) -> Card:
         avg_str = _fmt_avg(avg)
         held_str = _fmt_k(held) if held else "?"
 
-        price_str = "-"
+        price_str = gain_str = "-"
         if info["trades"] and dates:
             price = trade_prices.get((ticker, dates[0]))
             if price:
@@ -334,26 +347,25 @@ def ark_card(data: dict, traded_only: bool = False) -> Card:
                 )
                 dir_emoji = "🔴" if buy_sh >= sell_sh else "🔵"
                 price_str = f"{dir_emoji}{price_val}"
+                if avg:
+                    gain_str = f"{price / avg - 1:+.0%}"
 
-        rank_str = f"{rank:>2}" if rank is not None else "  "
-        avg_cell = " " * max(0, 5 - _dw(avg_str)) + avg_str
-        row = f"{rank_str} {ticker:<5} {avg_cell} {held_str:>6} {price_str}"
-        return row, price_str != "-"
+        return "" if rank is None else str(rank), ticker, avg_str, held_str, price_str, gain_str
 
-    header = " # Tick    Avg   Held Trade"
-    rows = [_row_str(ticker, info) for ticker, info in all_sorted]
-    traded = [row for row, has_trade in rows if has_trade] if traded_only else []
+    header = ("#", "Tick", "Avg", "Held", "Trade", "Gain")
+    rows = [_row_cells(ticker, info) for ticker, info in all_sorted]
+    traded = [row for row in rows if row[4] != "-"] if traded_only else []
     if traded:
         body = traded
         top_label = f"📊 Top {len(all_sorted)} ({_t('ark_top_traded').format(k=len(traded))})"
     else:
-        body = [row for row, _ in rows]
+        header = header[:-1]
+        body = [row[:-1] for row in rows]
         shown = min(len(body), _CARD_TOP_ROWS)
         top_label = f"📊 Top {shown} ({_t('ark_top_holdings').format(n=len(combined))})"
 
     sections = [s for s in (_day_trades_section(d, by_etf, trade_prices) for d in dates) if s]
-    table = "\n".join([header, *body[:_CARD_TOP_ROWS]])
-    top = f"{heading(top_label)}\n```\n{table}\n```"
+    top = f"{heading(top_label)}\n```\n{_table([header, *body[:_CARD_TOP_ROWS]])}\n```"
     if traded and len(body) > _CARD_TOP_ROWS:
         top += "\n-# " + _t("card_more_n").format(n=len(body) - _CARD_TOP_ROWS)
     sections.append(top)

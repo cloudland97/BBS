@@ -177,8 +177,8 @@ async def fetch_latest_closes(tickers: list[str]) -> dict[str, tuple[float, str]
 
 
 async def _estimate_avg_cost(ticker: str, held: int) -> float | None:
-    """All-buys average at the close, None when the history cannot be complete.
-    Within 11% of stockcircle at the median (25 tickers, 2026-12-23)."""
+    """Moving average cost at the close, None when the history cannot be complete.
+    Matches arktradetiming.com's combined page (2026-12-23); stockcircle averages all buys."""
     session = _get_session()
     trades_url = (
         f"https://arkfunds.io/api/v2/stock/trades?symbol={ticker}&date_from=2014-01-01&limit=5000"
@@ -202,17 +202,18 @@ async def _estimate_avg_cost(ticker: str, held: int) -> float | None:
             for ts, close in zip(chart["timestamp"], chart["indicators"]["quote"][0]["close"])
             if close
         }
-        shares = {"BUY": 0, "SELL": 0}
-        priced = spent = 0.0
-        for t in rows:
-            direction, n = t["direction"].strip().upper(), t["shares"] or 0
-            shares[direction] += n
-            if direction == "BUY" and t["date"] in closes:
-                priced += n
-                spent += n * closes[t["date"]]
-        if not priced or shares["BUY"] - shares["SELL"] < held * 0.99:
-            return None
-        return spent / priced
+        trades = [
+            (t["date"], t["direction"].strip().upper() == "SELL", t["shares"] or 0) for t in rows
+        ]
+        net = cost = 0.0
+        for day, is_sell, n in sorted(trades):
+            if is_sell:
+                cost *= max(0.0, 1 - n / net) if net else 0.0
+                net = max(0.0, net - n)
+            elif day in closes:
+                net += n
+                cost += n * closes[day]
+        return cost / net if net and net >= held * 0.99 else None
     except Exception as e:
         logger.warning("ARK average estimate failed (%s): %s %s", ticker, type(e).__name__, e)
         return None

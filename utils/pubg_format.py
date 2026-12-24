@@ -229,7 +229,10 @@ def format_pubg_recent_summary(
         return f"\U0001f579 **{_t('pubg_no_recent_data').format(info=date_info)}**"
 
     ranked_matches = [m for m in matches if m.get("matchType") == "competitive"]
-    normal_matches = [m for m in matches if m.get("matchType") != "competitive"]
+    # Season totals count official games only; casual (airoyale), custom and event games do not.
+    normal_matches = [
+        m for m in matches if m.get("matchType", "official") in ("official", "seasonal")
+    ]
 
     n = len(matches)
     date_info = f" ({date_range})" if date_range else ""
@@ -241,10 +244,7 @@ def format_pubg_recent_summary(
         rounds = ms.get("roundsPlayed", 0)
         if rounds == 0:
             return None, None
-        wins = ms.get("wins", 0)
-        kd = ms.get("kills", 0) / max(1, rounds - wins)
-        dmg = ms.get("damageDealt", 0.0) / rounds
-        return kd, dmg
+        return _calc_kd(ms), ms.get("damageDealt", 0.0) / rounds
 
     sq_r_matches = [m for m in ranked_matches if "squad" in m.get("gameMode", "")]
     du_r_matches = [m for m in ranked_matches if "duo" in m.get("gameMode", "")]
@@ -260,11 +260,8 @@ def format_pubg_recent_summary(
     squad_matches = [m for m in normal_matches if "squad" in m.get("gameMode", "")]
     duo_matches = [m for m in normal_matches if "duo" in m.get("gameMode", "")]
     solo_matches = [m for m in normal_matches if "solo" in m.get("gameMode", "")]
-    other_matches = [
-        m
-        for m in normal_matches
-        if not any(k in m.get("gameMode", "") for k in ("squad", "duo", "solo"))
-    ]
+    grouped = (sq_r_matches, du_r_matches, squad_matches, duo_matches, solo_matches)
+    other_matches = [m for m in matches if not any(m in group for group in grouped)]
 
     sq_kd, sq_dmg = _season_kd_dmg_for(season_normal, "squad")
     du_kd, du_dmg = _season_kd_dmg_for(season_normal, "duo")

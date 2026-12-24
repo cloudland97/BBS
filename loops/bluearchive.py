@@ -10,7 +10,7 @@ from utils.bluearchive_fetch import (
 from utils.bluearchive_format import format_bluearchive_alert
 from utils.db_storage import _load_category, mark_notification_sent
 from utils.decorators import loop_error_handler
-from utils.failure_alert import record_failure, record_success
+from utils.failure_alert import notify_reseed
 
 logger = logging.getLogger(__name__)
 
@@ -49,16 +49,8 @@ async def bluearchive_loop():
     if len(fresh) > _BURST_MAX:
         for thread in fresh:
             mark_notification_sent("bluearchive", str(thread["threadId"]))
-        logger.warning(
-            "bluearchive loop reseeded %d fresh threads in one poll (no alerts)", len(fresh)
-        )
-        record_failure(
-            "Blue Archive forum",
-            after_s=0,
-            detail=f"{len(fresh)} new items in one poll; reseeded without DMs",
-        )
+        notify_reseed("Blue Archive forum", f"{len(fresh)} new threads in one poll")
         return
-    record_success("Blue Archive forum")
 
     uids = get_bluearchive_subscribers()
     if not uids:

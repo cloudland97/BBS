@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timezone
 
 import aiohttp
@@ -48,7 +49,9 @@ def _slug(el: dict) -> str | None:
         for m in mappings or []:
             if isinstance(m, dict) and m.get("pageSlug"):
                 return str(m["pageSlug"])
-    return str(el["productSlug"]) if el.get("productSlug") else None
+    slug = str(el.get("productSlug") or "")
+    # Unrevealed mystery games carry the literal slug "[]".
+    return slug if re.fullmatch(r"[\w/-]+", slug) else None
 
 
 def _free_windows(groups: object) -> list[tuple[datetime, datetime]]:

@@ -3,7 +3,7 @@ import json
 import logging
 import math
 import time
-from datetime import datetime, timedelta as _td
+from datetime import date, datetime, timedelta as _td
 
 from utils.failure_alert import record_failure, record_success
 from utils.http_session import T_NORMAL, get_session as _get_session
@@ -220,7 +220,7 @@ async def fetch_pubg_season_stats(account_id: str, api_key: str) -> dict | None:
             return None
 
     normal_data, ranked_data = await asyncio.gather(_get(normal_url), _get(ranked_url))
-    if normal_data is None and ranked_data is None:
+    if normal_data is None or ranked_data is None:
         return None
 
     normal_stats = {}
@@ -424,24 +424,22 @@ async def fetch_pubg_recent_matches(account_id: str, api_key: str, limit: int = 
     return [r for r in results if r is not None]
 
 
-async def fetch_pubg_recent_matches_last_day(account_id: str, api_key: str) -> tuple:
+async def fetch_pubg_unreported_matches(
+    account_id: str, api_key: str, cutoff: "datetime | None"
+) -> tuple[list, str | None]:
+    """Matches after cutoff, or the last two played days without one, and the last played MM/DD."""
     from config import KST
 
-    match_ids = await fetch_pubg_recent_match_ids(account_id, api_key, limit=14)
+    match_ids = await fetch_pubg_recent_match_ids(account_id, api_key, limit=40)
     if not match_ids:
         logger.info("PUBG recent matches: no match IDs returned for account=%s", account_id[:8])
-        return [], None, None
-    results = await asyncio.gather(
-        *[fetch_pubg_match_participant(mid, account_id, api_key) for mid in match_ids]
-    )
-    all_matches = [r for r in results if r is not None]
-    if not all_matches:
-        logger.warning(
-            "PUBG recent matches: all %d fetches returned None for account=%s",
-            len(results),
-            account_id[:8],
+        return [], None
+
+    async def _participants(ids: list) -> dict:
+        found = await asyncio.gather(
+            *[fetch_pubg_match_participant(mid, account_id, api_key) for mid in ids]
         )
-        return [], None, None
+        return dict(zip(ids, found, strict=True))
 
     def _parse_kst(created_at: str):
         try:
@@ -450,14 +448,27 @@ async def fetch_pubg_recent_matches_last_day(account_id: str, api_key: str) -> t
         except Exception:
             return None
 
-    dated = [((_parse_kst(m.get("createdAt", ""))), m) for m in all_matches]
-    valid = [(kst_dt, m) for kst_dt, m in dated if kst_dt is not None]
-    if not valid:
-        return all_matches, None, None
+    def _is_new(kst_dt: datetime, last_day: date) -> bool:
+        return kst_dt > cutoff if cutoff else kst_dt.date() >= last_day - _td(days=1)
 
-    latest_dt = max(kst_dt for kst_dt, _ in valid)
-    last_day = latest_dt.date()
-    prev_day = last_day - _td(days=1)
-
-    filtered = [m for kst_dt, m in valid if kst_dt.date() in (last_day, prev_day)]
-    return filtered, last_day.strftime("%m/%d"), prev_day.strftime("%m/%d")
+    valid: list[tuple[datetime, dict]] = []
+    last_day = None
+    # IDs come newest first. Small batches keep the shared slots free for panel lookups.
+    for i in range(0, len(match_ids), 10):
+        results = await _participants(match_ids[i : i + 10])
+        # The caller moves its cutoff past the newest match, so a failed one would never come back.
+        results |= await _participants([mid for mid, r in results.items() if r is None])
+        dated = [(_parse_kst(m.get("createdAt", "")), m) for m in results.values() if m]
+        valid += [(kst_dt, m) for kst_dt, m in dated if kst_dt is not None]
+        if valid:
+            last_day = max(kst_dt for kst_dt, _ in valid).date()
+            if not all(_is_new(kst_dt, last_day) for kst_dt, _ in valid):
+                break
+    if last_day is None:
+        logger.warning(
+            "PUBG recent matches: none of %d fetches was usable for account=%s",
+            len(match_ids),
+            account_id[:8],
+        )
+        return [], None
+    return [m for kst_dt, m in valid if _is_new(kst_dt, last_day)], last_day.strftime("%m/%d")

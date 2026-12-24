@@ -148,6 +148,13 @@ async def _deliver(source: str, text: str, *, alerted: bool, quiet: bool = False
     logger.warning("upstream '%s' alert not delivered - will retry on next failure", source)
 
 
+def notify_reseed(source: str, detail: str) -> None:
+    """One-off notice. record_failure would mute the next burst or send a false recovery."""
+    logger.warning("'%s' reseeded without DMs: %s", source, detail)
+    text = _alert_text("tg_reseeded", source, 1, detail)
+    fire_and_forget(_notify(text), f"reseed_notice:{source}")
+
+
 def record_failure(source: str, *, after_s: float, detail: str = "") -> None:
     _load_state()
     now = _monotonic()

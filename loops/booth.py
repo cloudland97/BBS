@@ -13,7 +13,7 @@ from utils.booth_fetch import (
 from utils.booth_format import format_booth_alert
 from utils.db_storage import _load_category, has_notification_key, mark_notification_sent
 from utils.decorators import loop_error_handler
-from utils.failure_alert import record_failure, record_success
+from utils.failure_alert import notify_reseed
 
 logger = logging.getLogger(__name__)
 
@@ -57,16 +57,8 @@ async def booth_loop():
     if len(groups) > _BURST_MAX:
         for event in fresh:
             mark_notification_sent("booth", event["eventId"])
-        logger.warning(
-            "booth loop reseeded %d fresh events in %d posts (no alerts)", len(fresh), len(groups)
-        )
-        record_failure(
-            "Booth feed",
-            after_s=0,
-            detail=f"{len(groups)} new posts in one poll; reseeded without DMs",
-        )
+        notify_reseed("Booth feed", f"{len(fresh)} new items in {len(groups)} posts in one poll")
         return
-    record_success("Booth feed")
     if not fresh:
         return
 

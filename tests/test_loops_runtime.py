@@ -209,7 +209,7 @@ class TestBoothBurst:
         monkeypatch.setattr(booth, "fetch_booth_events", _events)
         monkeypatch.setattr(booth, "get_booth_subscribers", lambda: [1])
         monkeypatch.setattr(booth, "format_booth_alert", lambda g: f"{len(g)} items")
-        monkeypatch.setattr(booth, "record_failure", lambda src, **kw: self.failures.append(src))
+        monkeypatch.setattr(booth, "notify_reseed", lambda src, _d: self.failures.append(src))
         self.ctx = _Ctx()
         monkeypatch.setattr(booth, "_ctx", self.ctx)
         yield

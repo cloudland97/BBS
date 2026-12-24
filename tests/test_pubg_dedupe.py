@@ -32,14 +32,14 @@ class TestPubgDailyDedupe:
 
         self.pubg = pubg
         self.snapshot = {}
-        self.fetched = ([], None, None)
+        self.fetched = ([], None)
         self.summarized = []
         self.saved = []
 
         async def _season(account_id, api_key):
             return {"normal": {}, "ranked": {}}
 
-        async def _recent(account_id, api_key):
+        async def _recent(account_id, api_key, cutoff):
             return self.fetched
 
         def _summary(matches, normal, ranked, date_range=None):
@@ -54,7 +54,7 @@ class TestPubgDailyDedupe:
             lambda: [{"user_id": "1", "account_id": "acc", "season_snapshot": self.snapshot}],
         )
         monkeypatch.setattr(pubg, "fetch_pubg_season_stats", _season)
-        monkeypatch.setattr(pubg, "fetch_pubg_recent_matches_last_day", _recent)
+        monkeypatch.setattr(pubg, "fetch_pubg_unreported_matches", _recent)
         monkeypatch.setattr(pubg, "format_pubg_recent_summary", _summary)
         monkeypatch.setattr(pubg, "format_pubg_stats", lambda *a, **kw: "card")
         monkeypatch.setattr(
@@ -79,7 +79,6 @@ class TestPubgDailyDedupe:
                 _match("2026-11-08T12:00:00Z"),
             ],
             "11/08",
-            "11/07",
         )
         self._run()
         assert len(self.ctx.sent) == 1
@@ -98,14 +97,20 @@ class TestPubgDailyDedupe:
                 _match("2026-11-08T16:00:00Z"),
             ],
             "11/09",
-            "11/08",
         )
         self._run()
         assert [m["createdAt"] for m in self.summarized[0]] == ["2026-11-08T16:00:00Z"]
 
+    def test_match_left_unreported_for_days_is_still_reported(self):
+        self.snapshot = {"last_match_at": "2026-11-04T12:00:00Z"}
+        self.fetched = ([_match("2026-11-05T12:00:00Z")], "11/05")
+        self._run()
+        assert len(self.ctx.sent) == 1
+        assert self.saved[-1]["last_match_at"] == "2026-11-05T12:00:00Z"
+
     def test_nothing_newer_than_last_report_is_skipped(self):
         self.snapshot = {"last_match_at": "2026-11-08T12:00:00Z"}
-        self.fetched = ([_match("2026-11-08T12:00:00Z")], "11/08", "11/07")
+        self.fetched = ([_match("2026-11-08T12:00:00Z")], "11/08")
         self._run()
         assert self.ctx.sent == []
         assert self.saved == []
@@ -115,7 +120,6 @@ class TestPubgDailyDedupe:
         self.fetched = (
             [_match("2026-11-07T15:00:00Z"), _match("2026-11-08T14:00:00Z")],
             "11/08",
-            "11/07",
         )
         self._run()
         assert self.ctx.sent == []
@@ -123,7 +127,6 @@ class TestPubgDailyDedupe:
         self.fetched = (
             [_match("2026-11-08T14:00:00Z"), _match("2026-11-08T15:30:00Z")],
             "11/09",
-            "11/08",
         )
         self._run()
         assert [m["createdAt"] for m in self.summarized[0]] == ["2026-11-08T15:30:00Z"]

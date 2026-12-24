@@ -88,7 +88,6 @@ def test_released_audience_retry_never_resends_the_other(monkeypatch):
     monkeypatch.setattr(booth, "fetch_booth_events", _events)
     monkeypatch.setattr(booth, "classify_events", _classify)
     monkeypatch.setattr(booth, "format_booth_alert", lambda evs: [e["eventId"] for e in evs])
-    monkeypatch.setattr(booth, "record_failure", lambda *_a, **_kw: None)
     monkeypatch.setattr(booth, "_ctx", ctx)
 
     asyncio.run(booth.booth_loop())

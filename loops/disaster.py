@@ -10,7 +10,7 @@ from utils.db_storage import _load_category, mark_notification_sent
 from utils.decorators import loop_error_handler
 from utils.disaster_fetch import FETCHERS, same_quake
 from utils.disaster_format import format_disaster
-from utils.failure_alert import record_failure
+from utils.failure_alert import notify_reseed
 
 logger = logging.getLogger(__name__)
 
@@ -125,12 +125,7 @@ async def disaster_loop():
 
     if len(fresh) > _BURST_MAX:
         _mark([ev for ev, _ in fresh] + [f for group in followers.values() for f in group])
-        logger.warning("disaster loop reseeded %d fresh events in one poll (no alerts)", len(fresh))
-        record_failure(
-            "Disaster burst",
-            after_s=0,
-            detail=f"{len(fresh)} new events in one poll; reseeded without DMs",
-        )
+        notify_reseed("Disaster feeds", f"{len(fresh)} new events in one poll")
         return
 
     uids = get_bongnews_subscribers()

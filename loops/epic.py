@@ -8,7 +8,7 @@ from utils.db_storage import _load_category, clear_notification_sent, mark_notif
 from utils.decorators import loop_error_handler
 from utils.epic_fetch import fetch_epic_free_games, get_epic_subscribers
 from utils.epic_format import format_epic_free, format_epic_reminder
-from utils.failure_alert import record_failure
+from utils.failure_alert import notify_reseed
 
 logger = logging.getLogger(__name__)
 
@@ -115,16 +115,15 @@ async def _check_free_games() -> bool:
     fresh = [g for g in games if _game_key(g) not in seen]
     if not fresh:
         return retry
+    # Epic renames a mystery game in place, sometimes after the promotion has started.
+    if any(
+        g["title"].startswith("Mystery Game") and now < g["start"] + _SWITCH_GRACE for g in fresh
+    ):
+        return True
     if len(fresh) > _BURST_MAX:
         for game in fresh:
             mark_notification_sent(_CATEGORY, _game_key(game))
-        logger.warning("epic free loop reseeded %d new games in one tick (no alerts)", len(fresh))
-        # Own source name: the fetch's record_success("Epic") would send a false recovery notice.
-        record_failure(
-            "Epic burst",
-            after_s=0,
-            detail=f"{len(fresh)} new free games in one tick; reseeded without DMs",
-        )
+        notify_reseed("Epic", f"{len(fresh)} new free games in one tick")
         return retry
 
     claimed_games = [g for g in fresh if mark_notification_sent(_CATEGORY, _game_key(g))]

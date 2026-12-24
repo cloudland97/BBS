@@ -89,6 +89,9 @@ class TTLCache:
             return None
         return time.monotonic() - self._ts
 
+    def expire(self):
+        self._ts = min(self._ts, time.monotonic() - self._ttl)
+
     def clear(self):
         self._data = None
         self._ts = 0.0

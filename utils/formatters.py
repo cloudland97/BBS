@@ -2,7 +2,7 @@ import re
 import unicodedata
 from datetime import datetime
 
-from config import FOOTBALL_DATA_TEAM_ID
+from config import FOOTBALL_DATA_TEAM_ID, KST
 
 from utils.cards import ACCENT_SPURS, Card, as_section, heading
 from utils.i18n import t as _t, weekday_ko
@@ -59,24 +59,51 @@ def _ko_side(team: dict | None) -> str:
     return team.get("shortName") or team.get("name") or "?"
 
 
+def _kst_date(utc_date: str | None, fmt: str) -> str:
+    try:
+        when = datetime.fromisoformat((utc_date or "").replace("Z", "+00:00"))
+    except ValueError:
+        return ""
+    return when.astimezone(KST).strftime(fmt)
+
+
+def fd_score(match: dict) -> tuple[int | None, int | None, tuple[int, int] | None]:
+    """(home, away, shootout tally or None) of a football-data match.
+
+    fullTime adds the shootout kicks in (measured 2026-11-08 on 524100, 524102)."""
+    node = match.get("score") or {}
+    full = node.get("fullTime") or {}
+    home, away = full.get("home"), full.get("away")
+    if node.get("duration") != "PENALTY_SHOOTOUT" or home is None or away is None:
+        return home, away, None
+    kicks = node.get("penalties") or {}
+    pens = (kicks.get("home") or 0, kicks.get("away") or 0)
+    regular, extra = node.get("regularTime"), node.get("extraTime") or {}
+    if not regular:
+        return home - pens[0], away - pens[1], pens
+    return (
+        (regular.get("home") or 0) + (extra.get("home") or 0),
+        (regular.get("away") or 0) + (extra.get("away") or 0),
+        pens,
+    )
+
+
+def _pens_suffix(pens: tuple[int, int] | None) -> str:
+    return f" ({_t('pens_label')} {pens[0]}-{pens[1]})" if pens else ""
+
+
 def format_previous_result(match: dict) -> str:
     home_name = _ko_side(match.get("homeTeam"))
     away_name = _ko_side(match.get("awayTeam"))
-    score = match.get("score", {}).get("fullTime", {})
-    h = score.get("home") or 0
-    a = score.get("away") or 0
+    h, a, pens = fd_score(match)
     tournament = match.get("competition", {}).get("name", "?")
     comp_abbr = _COMP_ABBR.get(tournament, tournament)
-    date_short = (match.get("utcDate") or "")[5:10].replace("-", "/")
-
-    is_home = match.get("homeTeam", {}).get("id") == FOOTBALL_DATA_TEAM_ID
-    spurs_g = h if is_home else a
-    opp_g = a if is_home else h
-    icon = "✅" if spurs_g > opp_g else ("🟡" if spurs_g == opp_g else "❌")
+    date_short = _kst_date(match.get("utcDate"), "%m/%d")
+    icon = _OUTCOME_ICON[_spurs_outcome(match) or "D"]
 
     return (
         f"{_t('prev_result')} **{comp_abbr}** \u00b7 {date_short}\n"
-        f"**{home_name} {h} - {a} {away_name}** {icon}"
+        f"**{home_name} {h or 0} - {a or 0} {away_name}**{_pens_suffix(pens)} {icon}"
     )
 
 
@@ -84,12 +111,15 @@ _OUTCOME_ICON = {"W": "✅", "D": "\U0001f7e1", "L": "❌"}
 
 
 def _spurs_outcome(match: dict) -> str | None:
-    score = (match.get("score") or {}).get("fullTime") or {}
-    h = score.get("home")
-    a = score.get("away")
+    h, a, pens = fd_score(match)
     if h is None or a is None:
         return None
     is_home = (match.get("homeTeam") or {}).get("id") == FOOTBALL_DATA_TEAM_ID
+    winner = (match.get("score") or {}).get("winner")
+    if pens and winner in ("HOME_TEAM", "AWAY_TEAM"):
+        return "W" if (winner == "HOME_TEAM") == is_home else "L"
+    if pens:
+        h, a = pens
     spurs_g = h if is_home else a
     opp_g = a if is_home else h
     return "W" if spurs_g > opp_g else ("D" if spurs_g == opp_g else "L")
@@ -123,16 +153,15 @@ def format_h2h_message(h2h_data: dict) -> str:
     for m in recent:
         home_name = _ko_side(m.get("homeTeam"))
         away_name = _ko_side(m.get("awayTeam"))
-        score = (m.get("score") or {}).get("fullTime") or {}
-        h = score.get("home")
-        a = score.get("away")
-        date_short = (m.get("utcDate") or "")[2:10].replace("-", "/")
+        h, a, pens = fd_score(m)
+        date_short = _kst_date(m.get("utcDate"), "%y/%m/%d")
 
         outcome = _spurs_outcome(m)
         if outcome:
             outcomes.append(outcome)
             match_lines.append(
                 f"{_OUTCOME_ICON[outcome]} {date_short}  {home_name} {h}-{a} {away_name}"
+                f"{_pens_suffix(pens)}"
             )
         else:
             match_lines.append(f"\u2753 {date_short}  {home_name} vs {away_name}")
@@ -216,39 +245,13 @@ def format_result_message(
     standings_data: tuple[list, int | None],
     next_fixtures: list,
 ) -> Card:
-    from utils.fotmob import ko_player_name, ko_team_name
+    from utils.fotmob import ko_player_name
 
-    home_name = ko_team_name(match.get("homeTeam", {}).get("name", "?"))
-    away_name = ko_team_name(match.get("awayTeam", {}).get("name", "?"))
-    score_node = match.get("score", {})
-    score = score_node.get("fullTime", {})
-    home_score = score.get("home") or 0
-    away_score = score.get("away") or 0
+    home_name = _ko_side(match.get("homeTeam"))
+    away_name = _ko_side(match.get("awayTeam"))
+    home_score, away_score, pens = fd_score(match)
     tournament = match.get("competition", {}).get("name", "?")
-    pk_suffix = ""
-    winner = None
-    if score_node.get("duration") == "PENALTY_SHOOTOUT":
-        # fullTime adds the shootout kicks in (measured 2026-11-08 on 524100, 524102).
-        regular = score_node.get("regularTime") or {}
-        extra = score_node.get("extraTime") or {}
-        pens = score_node.get("penalties") or {}
-        home_score = (regular.get("home") or 0) + (extra.get("home") or 0)
-        away_score = (regular.get("away") or 0) + (extra.get("away") or 0)
-        pens_label = _t("pens_label")
-        pk_suffix = f" ({pens_label} {pens.get('home') or 0}-{pens.get('away') or 0})"
-        winner = score_node.get("winner")
-
-    spurs_score = home_score if is_home else away_score
-    opp_score = away_score if is_home else home_score
-
-    if winner in ("HOME_TEAM", "AWAY_TEAM"):
-        result_str = _t("win") if (winner == "HOME_TEAM") == is_home else _t("loss")
-    elif spurs_score > opp_score:
-        result_str = _t("win")
-    elif spurs_score == opp_score:
-        result_str = _t("draw")
-    else:
-        result_str = _t("loss")
+    result_str = _t({"W": "win", "D": "draw", "L": "loss"}[_spurs_outcome(match) or "D"])
 
     goal_lines = []
     goals = match.get("goals") or []
@@ -281,7 +284,7 @@ def format_result_message(
 
     return result_card(
         result_str,
-        f"{home_name} {home_score} - {away_score} {away_name}{pk_suffix}",
+        f"{home_name} {home_score or 0} - {away_score or 0} {away_name}{_pens_suffix(pens)}",
         tournament,
         goal_lines,
         standings_section,

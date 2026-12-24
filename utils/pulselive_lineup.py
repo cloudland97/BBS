@@ -22,6 +22,8 @@ _MATCHID_TTL_HIT = 14400
 _MATCHID_TTL_MISS = 120
 
 _lineup_cache = TTLKeyCache(default_ttl=300)
+# Must stay well under lineup_loop's 300 s tick, or every other tick reads a stale "not yet".
+UNPUBLISHED_TTL_S = 60
 
 _names_cache = TTLKeyCache(default_ttl=14400)
 
@@ -195,7 +197,7 @@ async def fetch_pulselive_lineup(kickoff_kst: datetime) -> dict | None:
             # would blank the live alerts' name map for the next 5 minutes.
             return None
         result = _build_result(match_id, envelope, lineups)
-        _lineup_cache.set(str(match_id), result)
+        _lineup_cache.set(str(match_id), result, ttl=None if result else UNPUBLISHED_TTL_S)
     except Exception as e:
         logger.warning("pulselive lineup fetch failed: %s %s", type(e).__name__, e)
         return None
@@ -231,7 +233,8 @@ async def fetch_pulselive_player_names(kickoff_kst: datetime) -> dict[str, str]:
                 player_id = player.get("id")
                 if player_id is not None:
                     names[str(player_id)] = _map_player(player)["name"]
-        _names_cache.set(str(match_id), names)
+        if names:
+            _names_cache.set(str(match_id), names)
         return names
     except Exception as e:
         logger.warning("pulselive player names fetch failed: %s %s", type(e).__name__, e)
@@ -261,9 +264,9 @@ async def fetch_pulselive_result(kickoff_kst: datetime) -> dict | None:
     is_home_tot = home_team.get("name", "") == _TOTTENHAM
     period = envelope.get("period", "")
 
-    # resultType is NormalResult, AfterExtraTime or PenaltyShootout (measured
-    # 2026-09-20 on 2645244, 2644534, 2649029) and only appears once the match
-    # is decided, so it settles a tie that `period` alone reports as FullTime.
+    # resultType is NormalResult, AfterExtraTime or PenaltyShootout (measured 2026-09-20 on
+    # finished matches 2645244, 2644534, 2649029). That it stays empty at the 90min whistle
+    # of a tie going to extra time is unconfirmed.
     result_type = envelope.get("resultType", "")
 
     home_scorers: list[str] = []

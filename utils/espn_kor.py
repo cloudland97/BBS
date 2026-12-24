@@ -110,7 +110,7 @@ async def find_espn_event(kickoff_kst: datetime) -> tuple[str, str] | None:
     return None
 
 
-async def fetch_kor_results() -> list[dict] | None:
+async def fetch_kor_results(ttl: float | None = None) -> list[dict] | None:
     data = _schedule_cache.get("kor_results")
     if data is None:
         try:
@@ -121,7 +121,7 @@ async def fetch_kor_results() -> list[dict] | None:
         except Exception as e:
             logger.warning("espn kor results failed: %s %s", type(e).__name__, e)
             return None
-        _schedule_cache.set("kor_results", data)
+        _schedule_cache.set("kor_results", data, ttl=ttl)
     events = (data or {}).get("events") if isinstance(data, dict) else None
     return events if isinstance(events, list) else []
 
@@ -217,7 +217,7 @@ def parse_espn_events(summary: dict) -> list[dict]:
                 continue
             if kind == "red" and "second yellow" in (ev["type"].get("text") or "").lower():
                 kind = "second_yellow"
-            # Own goals are assumed filed under the benefiting side (unverified).
+            # Own goals are filed under the benefiting side (2026-09-28 KOR-URU 43').
             side = "kor" if _is_kor(ev.get("team")) else "opp"
             athletes = [p.get("athlete") or {} for p in ev.get("participants") or []]
             names = [a.get("displayName", "") for a in athletes] + ["", ""]

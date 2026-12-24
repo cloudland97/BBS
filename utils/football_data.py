@@ -105,13 +105,22 @@ async def _fetch_football_data_uncached(
                     raise
                 if attempt < retries:
                     wait = 2**attempt
-                    logger.warning("API retry %d/%d (%s): %s", attempt + 1, retries, url, e)
+                    logger.warning(
+                        "API retry %d/%d (%s): %s %d",
+                        attempt + 1,
+                        retries,
+                        url,
+                        type(e).__name__,
+                        e.status,
+                    )
                     await asyncio.sleep(wait)
             except Exception as e:
                 last_error = e
                 if attempt < retries:
                     wait = 2**attempt
-                    logger.warning("API retry %d/%d (%s): %s", attempt + 1, retries, url, e)
+                    logger.warning(
+                        "API retry %d/%d (%s): %s", attempt + 1, retries, url, type(e).__name__
+                    )
                     await asyncio.sleep(wait)
 
     record_failure(
@@ -178,8 +187,8 @@ async def fetch_fd_h2h(match_id: int) -> dict:
         return {}
 
 
-async def fetch_spurs_recent_matches(n: int = 5) -> list[dict]:
-    cached = _recent_matches_cache.get()
+async def fetch_spurs_recent_matches(n: int = 5, fresh: bool = False) -> list[dict]:
+    cached = None if fresh else _recent_matches_cache.get()
     if cached is not None:
         return cached[:n]
     try:

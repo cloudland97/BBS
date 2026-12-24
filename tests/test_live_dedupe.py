@@ -66,7 +66,9 @@ class TestLiveDedupe:
         sports._live.held_ticks = {}
         self.ctx = LoopCtx()
         monkeypatch.setattr(sports, "_ctx", self.ctx)
+        self._score(0, 0)
         self._tick([])
+        self.envelope = None
         yield
 
     def _tick(self, feed):
@@ -178,6 +180,66 @@ class TestLiveDedupe:
         for _ in range(4):
             self._tick([card])
         assert self._labels() == ["live", "live"]
+
+    @pytest.mark.parametrize("kind", ["sub", "card", "goal"])
+    def test_an_event_moved_to_another_minute_is_sent_once(self, kind):
+        self._score(0, 1)
+        self._tick([_ev(kind, "76", "p7", "Noah Okafor", "t1")])
+        for _ in range(4):
+            self._tick([_ev(kind, "77", "p7", "Noah Okafor", "t2")])
+        assert self._labels() == ["live"]
+
+    def test_a_second_goal_beside_a_moved_first_one_still_alerts(self):
+        self._score(0, 2)
+        self._tick([_ev("goal", "76", "p7", "Noah Okafor", "t1")])
+        self._tick(
+            [
+                _ev("goal", "77", "p7", "Noah Okafor", "t2"),
+                _ev("goal", "79", "p7", "Noah Okafor", "t3"),
+            ]
+        )
+        assert self._sent_keys() == ["goal:tot:t1:p7", "goal:tot:t3:p7"]
+
+    def test_a_brace_alerts_even_if_the_first_row_blinks_out(self):
+        first = _ev("goal", "76", "p7", "Noah Okafor", "t1")
+        second = _ev("goal", "79", "p7", "Noah Okafor", "t2")
+        for feed in ([first], [second], [first, second], [first, second]):
+            self._tick(feed)
+        assert self._sent_keys() == ["goal:tot:t1:p7", "goal:tot:t2:p7"]
+
+    def test_a_goal_restored_after_its_correction_alerts_again(self):
+        goal = _ev("goal", "79", "p7", "Noah Okafor", "t1")
+        card = _ev("card", "51", "p9", "Pedro Porro", "t2")
+        for spurs, feed in ((1, [card, goal]), (0, [card]), (0, [card]), (1, [card, goal])):
+            self._score(0, spurs)
+            self._tick(feed)
+        self._tick([card, goal])
+        assert self._labels() == ["live", "live", "goal_cancelled", "live"]
+
+    def test_a_goal_row_back_after_another_goal_is_not_resent(self):
+        first = _ev("goal", "60", "p7", "Noah Okafor", "t1")
+        other = _ev("goal", "79", "p8", "Dan James", "t2")
+        self._score(0, 1)
+        self._tick([first])
+        self._score(0, 2)
+        for feed in ([other], [other], [other], [first, other], [first, other]):
+            self._tick(feed)
+        assert self._labels() == ["live", "live"]
+
+    def test_an_extra_time_goal_alerts_after_a_full_time_whistle_in_a_cup(self):
+        self._score(1, 1)
+        self.envelope |= {"competition": "FA Cup", "period": "FullTime"}
+        self.envelope["resultType"] = "NormalResult"
+        for _ in range(8):
+            self._tick([])
+        self._tick([_ev("goal", "100", "p7", "Noah Okafor", "t1", period="ExtraFirstHalf")])
+        assert self._labels() == ["live"]
+
+    def test_a_later_second_yellow_still_alerts(self):
+        first = _ev("card", "51", "p9", "Pedro Porro", "t1")
+        self._tick([first])
+        self._tick([first, _ev("card", "80", "p9", "Pedro Porro", "t2", card="SecondYellow")])
+        assert len(self.ctx.sent) == 2
 
     def test_a_new_goal_listed_before_the_sent_one_still_alerts(self):
         self._tick([_ev("goal", "79", "p7", "Noah Okafor", "t1")])

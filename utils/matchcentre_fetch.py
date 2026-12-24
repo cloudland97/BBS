@@ -1,6 +1,5 @@
 import logging
 import xml.etree.ElementTree as ET
-from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -9,6 +8,7 @@ import aiohttp
 from config import YINZCAM_DEVICE_ID
 from utils.cache import TTLCache, TTLKeyCache
 from utils.http_session import get_session as _get_session
+from utils.pulselive_lineup import UNPUBLISHED_TTL_S
 from utils.storage import load_json, save_json
 
 logger = logging.getLogger(__name__)
@@ -52,14 +52,11 @@ def _save_gameid_persist(data: dict[str, int]) -> None:
 _gameid_persist: dict[str, int] = _load_gameid_persist()
 
 
-async def _fetch_xml(
-    session: aiohttp.ClientSession, url: str, extra: dict | None = None
-) -> ET.Element | None:
+async def _fetch_xml(session: aiohttp.ClientSession, url: str) -> ET.Element | None:
     from utils.failure_alert import record_failure, record_success
 
-    params = {**_PARAMS, **(extra or {})}
     try:
-        async with session.get(url, params=params) as r:
+        async with session.get(url, params=_PARAMS) as r:
             r.raise_for_status()
             text = await r.text(encoding="utf-8-sig")
         root = ET.fromstring(text)
@@ -73,18 +70,14 @@ async def _fetch_xml(
         return None
 
 
-def _nearest_game(
-    games: list[ET.Element],
-    kickoff_utc: datetime,
-    ts_of: Callable[[ET.Element], str],
-    keep: Callable[[ET.Element], bool] = lambda g: True,
-) -> tuple[int | None, float]:
+def _nearest_game(games: list[ET.Element], kickoff_utc: datetime) -> tuple[int | None, float]:
     best_id, best_diff = None, float("inf")
     for game in games:
-        if not keep(game):
+        date_el = game.find("Date")
+        if date_el is None:
             continue
         try:
-            game_dt = datetime.fromisoformat(ts_of(game).replace("Z", "+00:00"))
+            game_dt = datetime.fromisoformat(date_el.get("Timestamp", "").replace("Z", "+00:00"))
             diff = abs((game_dt - kickoff_utc).total_seconds())
             if diff < best_diff:
                 best_id = int(game.get("Id", 0))
@@ -106,19 +99,12 @@ async def _find_gameid_from_calendar(kickoff_utc: datetime) -> int | None:
         _calendar_cache.set(games)
         logger.info("matchcentre Calendar refreshed: %d games", len(games))
 
-    def _calendar_ts(g: ET.Element) -> str:
-        date_el = g.find("Date")
-        return date_el.get("Timestamp", "") if date_el is not None else ""
-
-    best_id, best_diff = _nearest_game(
-        games, kickoff_utc, _calendar_ts, keep=lambda g: g.find("Date") is not None
-    )
-
+    best_id, best_diff = _nearest_game(games, kickoff_utc)
     result = best_id if (best_id and best_diff <= 3600) else None
     if result:
-        logger.info("matchcentre Calendar fallback found gameId=%s diff=%.0fs", result, best_diff)
+        logger.info("matchcentre Calendar found gameId=%s diff=%.0fs", result, best_diff)
     else:
-        logger.warning("matchcentre Calendar fallback: no match within 1h for %s", kickoff_utc)
+        logger.warning("matchcentre Calendar: no match within 1h for %s", kickoff_utc)
     return result
 
 
@@ -136,53 +122,7 @@ async def find_matchcentre_game_id(kickoff_kst: datetime) -> int | None:
         logger.info("matchcentre gameId recovered from file: %s -> %s", cache_key, game_id)
         return game_id
 
-    date_str = kickoff_kst.strftime("%Y-%m-%d")
-    kickoff_utc = kickoff_kst.astimezone(timezone.utc)
-
-    session = _get_session()
-    root = await _fetch_xml(session, f"{_BASE}/Scores", {"date": date_str})
-    if root is None:
-        logger.warning("matchcentre Scores API no response (date=%s)", date_str)
-        return None
-
-    games = root.findall(".//Game")
-    logger.info(
-        "matchcentre Scores %s -> %d game(s) / root.tag=%s",
-        date_str,
-        len(games),
-        root.tag,
-    )
-
-    def _is_tot(game: ET.Element) -> bool:
-        home = game.find("HomeTeam")
-        away = game.find("AwayTeam")
-        home_tc = home.get("TriCode", "") if home is not None else ""
-        away_tc = away.get("TriCode", "") if away is not None else ""
-        logger.debug("  game id=%s %s vs %s", game.get("Id"), home_tc, away_tc)
-        return "TOT" in (home_tc, away_tc)
-
-    def _scores_ts(g: ET.Element) -> str:
-        return g.findtext("Timestamp", "")
-
-    best_id, best_diff = _nearest_game(games, kickoff_utc, _scores_ts, keep=_is_tot)
-
-    # TOT TriCode not found — FA_TOT app is Spurs-only so retry by timestamp
-    if best_id is None and games:
-
-        def _tricode(g: ET.Element, tag: str) -> str:
-            el = g.find(tag)
-            return el.get("TriCode", "?") if el is not None else "?"
-
-        all_tc = [f"{_tricode(g, 'HomeTeam')} v {_tricode(g, 'AwayTeam')}" for g in games]
-        logger.warning("matchcentre: TOT TriCode missing, timestamp fallback -> %s", all_tc)
-        best_id, best_diff = _nearest_game(games, kickoff_utc, _scores_ts)
-
-    result = best_id if (best_id and best_diff <= 3600) else None
-
-    if result is None:
-        logger.info("matchcentre Scores returned no TOT game, trying Calendar fallback")
-        result = await _find_gameid_from_calendar(kickoff_utc)
-
+    result = await _find_gameid_from_calendar(kickoff_kst.astimezone(timezone.utc))
     ttl = _GAMEID_TTL_HIT if result else _GAMEID_TTL_MISS
     _gameid_cache.set(cache_key, result, ttl=ttl)
     if result:
@@ -231,12 +171,12 @@ async def fetch_matchcentre_formation(game_id: int) -> dict | None:
     session = _get_session()
     root = await _fetch_xml(session, f"{_BASE}/Formation/{game_id}")
     if root is None:
-        _formation_cache.set(key, None)
+        _formation_cache.set(key, None, ttl=UNPUBLISHED_TTL_S)
         return None
 
     formations = root.find("Formations")
     if formations is None:
-        _formation_cache.set(key, None)
+        _formation_cache.set(key, None, ttl=UNPUBLISHED_TTL_S)
         return None
 
     home_f = formations.find("HomeTeamFormation")
@@ -245,7 +185,7 @@ async def fetch_matchcentre_formation(game_id: int) -> dict | None:
     away_xi = _parse_players(away_f)
 
     if not home_xi or not away_xi:
-        _formation_cache.set(key, None)
+        _formation_cache.set(key, None, ttl=UNPUBLISHED_TTL_S)
         return None
 
     subs = root.find("Substitutes")

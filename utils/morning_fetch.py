@@ -72,7 +72,7 @@ def _intl(key: str, name_en: str, name_ko: str, flag: str, lat: float, lon: floa
 
 
 # AQICN has no live station for Yiwu (@4451 stopped 2026-07-30, nearest is Jinhua 45 km away; checked
-# 2026-12-24); its Guangzhou city feed stopped 2025-03-04.
+# 2026-12-24). Its Guangzhou city feed stopped 2025-03-04, so one station (Luhu, @780) stands in.
 INTL_CITIES: list[dict] = [
     _intl("tokyo", "Tokyo", "도쿄", _JP, 35.6762, 139.6503, "Asia/Tokyo", "tokyo"),
     _intl("osaka", "Osaka", "오사카", _JP, 34.6937, 135.5023, "Asia/Tokyo", "osaka"),
@@ -83,7 +83,7 @@ INTL_CITIES: list[dict] = [
     _intl("qingdao", "Qingdao", "칭다오", _CN, 36.0671, 120.3826, "Asia/Shanghai", "qingdao"),
     _intl("yiwu", "Yiwu", "이우", _CN, 29.3068, 120.0750, "Asia/Shanghai", None),
     _intl("shenzhen", "Shenzhen", "선전", _CN, 22.5431, 114.0579, "Asia/Shanghai", "shenzhen"),
-    _intl("guangzhou", "Guangzhou", "광저우", _CN, 23.1291, 113.2644, "Asia/Shanghai", None),
+    _intl("guangzhou", "Guangzhou", "광저우", _CN, 23.1291, 113.2644, "Asia/Shanghai", "@780"),
 ]
 
 _intl_wx_cache = TTLKeyCache(3600)

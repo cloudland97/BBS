@@ -6,8 +6,6 @@ from typing import Any, Literal
 
 from config import (
     KOSPI_CLOSE_CATCHUP_UNTIL_HM,
-    KOSPI_CLOSE_HM,
-    KOSPI_OPEN_HM,
     KST,
     MORNING_ALERT_HOUR,
     MORNING_ALERT_MINUTE,
@@ -26,10 +24,9 @@ _PUBG_HM = f"{PUBG_ALERT_HOUR:02d}:{PUBG_ALERT_MINUTE:02d}"
 
 @dataclass(frozen=True)
 class AlertWindow:
-    hm: str
+    hm: str  # "HH:MM", or a market marker that ops_health.market_windows_for resolves per day
     category: str
     key_template: str
-    trading_calendar: Literal["krx", "nasdaq"] | None = None
     catchup_until: str | None = None
 
 
@@ -99,16 +96,15 @@ LOOP_REGISTRY: list[LoopDefinition] = [
         criticality="medium",
         description="Daily market summary DM at configured KST times",
         alert_windows=(
-            AlertWindow(KOSPI_OPEN_HM, "market", "{today}:{hm}", trading_calendar="krx"),
+            AlertWindow("kospi_open", "market", "{today}:{hm}"),
             AlertWindow(
-                KOSPI_CLOSE_HM,
+                "kospi_close",
                 "market",
                 "{today}:{hm}",
-                trading_calendar="krx",
                 catchup_until=KOSPI_CLOSE_CATCHUP_UNTIL_HM,
             ),
-            AlertWindow("nasdaq_open", "market", "{today}:{hm}", trading_calendar="nasdaq"),
-            AlertWindow("nasdaq_close", "market", "{today}:{hm}", trading_calendar="nasdaq"),
+            AlertWindow("nasdaq_open", "market", "{today}:{hm}"),
+            AlertWindow("nasdaq_close", "market", "{today}:{hm}"),
         ),
     ),
     LoopDefinition(
@@ -166,7 +162,7 @@ LOOP_REGISTRY: list[LoopDefinition] = [
         id="rate_alert_loop",
         interval_sec=60,
         criticality="medium",
-        description="Continuous BOK/FED rate change detection with immediate DM (fast poll near meeting days) + daily 09:00 KST REER cache clear",
+        description="Continuous BOK/FED rate change detection with immediate DM (fast poll near meeting days)",
     ),
     LoopDefinition(
         id="treasury_loop",

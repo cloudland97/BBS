@@ -221,7 +221,7 @@ async def _fetch_bok_rate_from_web() -> tuple[float, float, str] | None:
 
     try:
         session = get_session()
-        async with session.get(url, headers=_SCRAPE_HEADERS) as r:
+        async with session.get(url, headers=_SCRAPE_HEADERS, timeout=T_FAST) as r:
             r.raise_for_status()
             html = await r.text()
 
@@ -265,7 +265,7 @@ async def _fetch_bok_rate_from_web() -> tuple[float, float, str] | None:
                 f"/json/kr/1/{_ECOS_WINDOW_DAYS + 10}/722Y001/D/{since}/20991231/0101000"
             )
             session = get_session()
-            async with session.get(ecos_url) as r:
+            async with session.get(ecos_url, timeout=T_FAST) as r:
                 r.raise_for_status()
                 j = await r.json(content_type=None)
             rows = j.get("StatisticSearch", {}).get("row", [])

@@ -7,7 +7,7 @@ import aiohttp
 
 from config import KIS_APP_KEY, KIS_APP_SECRET, KST, USER_AGENT
 from utils.contracts import MarketQuote
-from utils.http_session import get_session
+from utils.http_session import T_FAST, get_session
 from utils.log_redact import register_secret
 from utils.storage import load_json, save_json
 
@@ -55,7 +55,7 @@ async def _fetch_kis_token() -> str | None:
         }
         try:
             session = get_session()
-            async with session.post(url, json=body) as r:
+            async with session.post(url, json=body, timeout=T_FAST) as r:
                 r.raise_for_status()
                 j = await r.json(content_type=None)
             _kis_token = j.get("access_token")
@@ -102,12 +102,6 @@ _NAVER_TREND_HEADERS = {
 }
 
 
-def _week_start(trade_date: str) -> str:
-    d = date(int(trade_date[:4]), int(trade_date[4:6]), int(trade_date[6:8]))
-    monday = d - timedelta(days=d.weekday())
-    return monday.strftime("%Y%m%d")
-
-
 def _save_investor_daily(
     market: str, trade_date: str, retail: int, foreign_inv: int, institutional: int
 ) -> None:
@@ -126,30 +120,6 @@ def _save_investor_daily(
             )
     except Exception as e:
         logger.warning("_save_investor_daily failed: %s", e)
-
-
-def _get_weekly_sum(market: str, trade_date: str) -> dict:
-    from utils.database import get_db
-
-    week_start = _week_start(trade_date)
-    try:
-        with get_db() as conn:
-            row = conn.execute(
-                """SELECT SUM(retail) AS retail, SUM(foreign_inv) AS foreign_inv,
-                          SUM(institutional) AS institutional
-                   FROM investor_daily
-                   WHERE market = ? AND trade_date >= ? AND trade_date <= ?""",
-                (market, week_start, trade_date),
-            ).fetchone()
-        if row and row["retail"] is not None:
-            return {
-                "retail": row["retail"],
-                "foreign": row["foreign_inv"],
-                "inst": row["institutional"],
-            }
-    except Exception as e:
-        logger.warning("_get_weekly_sum failed: %s", e)
-    return {}
 
 
 def _streaks_from_rows(rows: list, today: date, final_today: bool) -> dict:
@@ -210,7 +180,7 @@ async def fetch_investor_trends() -> dict:
         for market_key, naver_code in [("kospi", "KOSPI")]:
             base_url = f"https://m.stock.naver.com/api/index/{naver_code}/trend"
             try:
-                async with session.get(base_url, headers=_NAVER_TREND_HEADERS) as r:
+                async with session.get(base_url, headers=_NAVER_TREND_HEADERS, timeout=T_FAST) as r:
                     r.raise_for_status()
                     j = await r.json(content_type=None)
                 # A renamed key would otherwise parse as 0 and render as a real flat day.
@@ -244,7 +214,6 @@ async def fetch_investor_trends() -> dict:
                     "foreign": foreign_inv,
                     "inst": institutional,
                     "date": date_fmt,
-                    "weekly": _get_weekly_sum(market_key, bizdate) if bizdate else {},
                     "streak": _get_flow_streaks(market_key, now_kst.date(), now_kst.hour >= 18),
                 }
             except Exception as e:
@@ -331,7 +300,7 @@ async def _fetch_live_indices() -> dict[str, MarketQuote]:
     async def _fetch_one(session: aiohttp.ClientSession, iscd: str, yf_sym: str):
         params = {"FID_COND_MRKT_DIV_CODE": "U", "FID_INPUT_ISCD": iscd}
         try:
-            async with session.get(url, headers=headers, params=params) as r:
+            async with session.get(url, headers=headers, params=params, timeout=T_FAST) as r:
                 status = r.status
                 try:
                     j = await r.json(content_type=None)

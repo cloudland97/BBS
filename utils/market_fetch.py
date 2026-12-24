@@ -9,10 +9,8 @@ from urllib.parse import quote as url_quote
 import aiohttp
 
 from config import (
-    BOK_RATE,
     COINGECKO_IDS,
     ET,
-    FED_RATE,
     KST,
     MARKET_YF_SYMBOLS,
     REER_COUNTRIES,
@@ -69,7 +67,7 @@ def get_market_subscriber_mode(user_id: int):
 
 _COINGECKO_IDS = COINGECKO_IDS
 
-from utils.cache import TTLCache
+from utils.cache import TTLCache, TTLKeyCache
 
 _coin_cache = TTLCache(ttl=60)
 _COIN_STALE_MAX_AGE = 3600
@@ -86,7 +84,7 @@ async def fetch_coin_data() -> dict[str, CoinQuote]:
 
     try:
         session = get_session()
-        async with session.get(url) as r:
+        async with session.get(url, timeout=T_FAST) as r:
             r.raise_for_status()
             data = await r.json(content_type=None)
             id_to_sym = {v: k for k, v in _COINGECKO_IDS.items()}
@@ -94,8 +92,6 @@ async def fetch_coin_data() -> dict[str, CoinQuote]:
                 id_to_sym[item["id"]]: {
                     "price": item.get("current_price"),
                     "change_pct": item.get("price_change_percentage_24h"),
-                    "rank": item.get("market_cap_rank"),
-                    "marketcap": item.get("market_cap"),
                 }
                 for item in data
                 if item.get("id") in id_to_sym
@@ -184,7 +180,7 @@ async def _contract_quote(
     url = f"https://query2.finance.yahoo.com/v8/finance/chart/{url_quote(contract, safe='-.')}?interval=1d&range=5d"
     source = f"YF futures {contract.split('.')[0][:-3]}"
     try:
-        async with session.get(url, headers=YF_HEADERS) as r:
+        async with session.get(url, headers=YF_HEADERS, timeout=T_FAST) as r:
             r.raise_for_status()
             result = (await r.json(content_type=None)).get("chart", {}).get("result", [])
         if not result:
@@ -204,7 +200,7 @@ async def _fetch_yf(session: aiohttp.ClientSession, symbol: str) -> MarketQuote 
     # before the US open, leaving no previous close to compare against.
     url = f"https://query2.finance.yahoo.com/v8/finance/chart/{encoded}?interval=1d&range=5d"
     try:
-        async with session.get(url, headers=YF_HEADERS) as r:
+        async with session.get(url, headers=YF_HEADERS, timeout=T_FAST) as r:
             r.raise_for_status()
             data = await r.json(content_type=None)
             result = data.get("chart", {}).get("result", [])
@@ -242,7 +238,7 @@ async def fetch_yf_history(
     )
     try:
         session = get_session()
-        async with session.get(url, headers=YF_HEADERS) as r:
+        async with session.get(url, headers=YF_HEADERS, timeout=T_FAST) as r:
             r.raise_for_status()
             data = await r.json(content_type=None)
             result = data.get("chart", {}).get("result", [])
@@ -266,14 +262,28 @@ async def fetch_yf_history(
 _REER_COUNTRIES = REER_COUNTRIES
 _BIS_REER_BASE = "https://stats.bis.org/api/v1/data/BIS,WS_EER,1.0/M.R.B."
 _BIS_REER_PARAMS = "?detail=dataonly&lastNObservations=2"
-_reer_cache = TTLCache(ttl=86400)
-_REER_STALE_MAX_AGE = 7 * 86400
+_REER_REFRESH_S = 86400
+_REER_RETRY_S = 3600
+_REER_WAIT_S = 3.0
+_reer_values = TTLKeyCache(default_ttl=7 * 86400)
+_reer_next_fetch = 0.0
+_reer_flight = SingleFlight()
 
 
 async def fetch_reer() -> dict[str, tuple[float, float | None, str]]:
-    cached = _reer_cache.get()
-    if cached is not None:
-        return cached
+    if time.monotonic() >= _reer_next_fetch:
+        try:
+            # Scheduled DMs share this fetch but never show REER, so a slow BIS must not hold them;
+            # the refresh keeps running and the next card picks it up.
+            await asyncio.wait_for(_reer_flight.run("reer", _refresh_reer), _REER_WAIT_S)
+        except TimeoutError:
+            logger.info("REER refresh still running after %.0fs", _REER_WAIT_S)
+    values = {c: _reer_values.get(c) for c in _REER_COUNTRIES}
+    return {c: v for c, v in values.items() if v is not None}
+
+
+async def _refresh_reer() -> None:
+    global _reer_next_fetch
 
     async def _fetch_one(country: str) -> tuple[str, float, float | None, str] | None:
         url = _BIS_REER_BASE + country + _BIS_REER_PARAMS
@@ -295,20 +305,15 @@ async def fetch_reer() -> dict[str, tuple[float, float | None, str]]:
 
     from utils.failure_alert import record_failure, record_success
 
-    try:
-        results = await asyncio.gather(*[_fetch_one(c) for c in _REER_COUNTRIES])
-    except Exception as e:
-        logger.warning("REER gather failed: %s %s", type(e).__name__, e)
-        results = []
-
-    latest = {c: (v, pv, p) for r in results if r for c, v, pv, p in [r]}
-    if latest:
-        _reer_cache.set(latest)
+    results = [r for r in await asyncio.gather(*map(_fetch_one, _REER_COUNTRIES)) if r]
+    for country, value, prev_value, period in results:
+        _reer_values.set(country, (value, prev_value, period))
+    complete = len(results) == len(_REER_COUNTRIES)
+    _reer_next_fetch = time.monotonic() + (_REER_REFRESH_S if complete else _REER_RETRY_S)
+    if results:
         record_success("BIS REER")
-        return latest
-
-    record_failure("BIS REER", after_s=20 * 60, detail="no country returned an observation")
-    return _reer_cache.get_stale(max_age=_REER_STALE_MAX_AGE) or {}
+    else:
+        record_failure("BIS REER", after_s=20 * 60, detail="no country returned an observation")
 
 
 async def _fetch_yf_all() -> list:
@@ -427,6 +432,11 @@ async def fetch_market_data(*, fresh: bool = False, max_stale_s: float | None = 
     return await _market_flight.run("fresh" if fresh else "market", _fetch_market_data_uncached)
 
 
+def _recorded_rate_pair(key: str) -> tuple[float, float] | None:
+    rate = _last_recorded_rate(key)
+    return None if rate is None else (rate, rate)
+
+
 async def _fetch_market_data_uncached() -> dict:
     started = time.monotonic()
     (yf_results, inner_results) = await asyncio.gather(
@@ -457,11 +467,9 @@ async def _fetch_market_data_uncached() -> dict:
     ]
 
     if fed_tuple is None:
-        fed = _last_recorded_rate("fed") or FED_RATE
-        fed_tuple = (fed, fed)
+        fed_tuple = _recorded_rate_pair("fed")
     if bok_tuple is None:
-        bok = _last_recorded_rate("bok") or BOK_RATE
-        bok_tuple = (bok, bok)
+        bok_tuple = _recorded_rate_pair("bok")
 
     if not coin_data:
         coin_data = {}
@@ -527,7 +535,6 @@ async def _fetch_market_data_uncached() -> dict:
         "fetched_at": time.time(),
         "yf": yf_dict,
         "rates": {"fed": fed_tuple, "bok": bok_tuple},
-        "mcap": coin_data,
         "coin": coin_data,
         "investors": investors,
         "exrate": exrate,

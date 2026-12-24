@@ -341,10 +341,80 @@ class TestKospiCloseCatchup:
         assert len(calls) == 1
 
     def _tick_at(self, hour, minute, second):
-        moment = datetime(2026, 11, 24, hour, minute, second, tzinfo=KST)
+        self._tick_moment(datetime(2026, 11, 24, hour, minute, second, tzinfo=KST))
+
+    def _tick_moment(self, moment):
         self.now = moment.timestamp()
         self.monkeypatch.setattr(self.market, "datetime", _frozen_datetime(moment))
         asyncio.run(self.market.market_loop())
+
+    def test_kospi_alerts_follow_the_late_sessions(self):
+        sent_at = []
+        for day in ((2026, 11, 19), (2027, 1, 4), (2027, 1, 5)):
+            for hm in ((9, 0), (10, 0), (15, 35), (16, 35)):
+                before = len(self.ctx.sent)
+                self._tick_moment(datetime(*day, *hm, tzinfo=KST))
+                if len(self.ctx.sent) > before:
+                    sent_at.append((day[1:], hm))
+        assert sent_at == [
+            ((11, 19), (10, 0)),
+            ((11, 19), (16, 35)),
+            ((1, 4), (10, 0)),
+            ((1, 4), (15, 35)),
+            ((1, 5), (9, 0)),
+            ((1, 5), (15, 35)),
+        ]
+
+    def test_a_boot_on_a_lunar_holiday_waits_for_the_holiday_list(self):
+        import utils.market_calendar as mc
+        from tests.fakes import JsonResponse
+        from utils import ops_health
+
+        class _Slow(JsonResponse):
+            async def __aenter__(self):
+                await asyncio.sleep(0.05)
+                return self
+
+        for name in ("_krx_holiday_cache", "_krx_fetch_day", "_krx_next_try"):
+            self.monkeypatch.setattr(mc, name, {})
+        session = type("_S", (), {"get": lambda *_a, **_kw: _Slow([{"date": "2027-02-08"}])})()
+        self.monkeypatch.setattr(mc, "get_session", lambda: session)
+        for name in ("refresh_krx_holidays", "is_krx_trading_day"):
+            self.monkeypatch.setattr(self.market, name, getattr(mc, name))
+        moment = datetime(2027, 2, 8, 16, 0, tzinfo=KST)
+        self.monkeypatch.setattr(self.market, "datetime", _frozen_datetime(moment))
+
+        async def _boot():
+            check = ops_health.check_missed_windows(now=moment)
+            return (await asyncio.gather(check, self.market.market_loop()))[0]
+
+        missed = asyncio.run(_boot())
+        assert self.ctx.sent == []
+        assert not [label for label in missed if label.startswith("KOSPI")]
+
+
+class TestKrxHolidayRetry:
+    def test_a_failed_lookup_is_retried_the_same_day(self, monkeypatch):
+        from datetime import date
+
+        import utils.market_calendar as mc
+        from tests.fakes import JsonSession
+
+        monkeypatch.setattr(mc, "_krx_holiday_cache", {})
+        monkeypatch.setattr(mc, "_krx_fetch_day", {})
+        monkeypatch.setattr(mc, "_krx_next_try", {}, raising=False)
+        seollal = date(2027, 2, 8)
+
+        monkeypatch.setattr(mc, "get_session", lambda: JsonSession(raise_exc=TimeoutError()))
+        asyncio.run(mc.refresh_krx_holidays(2027))
+        assert mc.is_krx_trading_day(seollal)
+
+        monkeypatch.setattr(
+            mc, "get_session", lambda: JsonSession([{"date": "2027-02-08"}, {"date": "2027-02-09"}])
+        )
+        mc._krx_next_try.clear()
+        asyncio.run(mc.refresh_krx_holidays(2027))
+        assert not mc.is_krx_trading_day(seollal)
 
 
 def _load_market():

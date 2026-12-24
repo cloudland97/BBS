@@ -10,8 +10,6 @@ class MarketQuote(TypedDict):
 
 class CoinQuote(MarketQuote, total=False):
     price: float | None
-    rank: int | None
-    marketcap: float | None
 
 
 class ExrateData(TypedDict):

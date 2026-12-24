@@ -28,9 +28,7 @@ EXRATE_SPEC = (
         "diff_key": "diff1",
         "card_label": "USD",
         "card_fmt": ",.2f",
-        "dm_label": "USD/KRW",
-        "dm_fmt": ",.1f",
-        "feed_flag": "\U0001f1fa\U0001f1f8",
+        "diff_fmt": ".1f",
         "reer_cc": "US",
     },
     {
@@ -40,9 +38,7 @@ EXRATE_SPEC = (
         # smbs quotes JPY per 100 yen; without the marker the rate reads 100x low.
         "card_label": "JPY100",
         "card_fmt": ",.2f",
-        "dm_label": "JPY100/KRW",
-        "dm_fmt": ",.1f",
-        "feed_flag": "\U0001f1ef\U0001f1f5(100)",
+        "diff_fmt": ".1f",
         "reer_cc": "JP",
     },
     {
@@ -51,9 +47,7 @@ EXRATE_SPEC = (
         "diff_key": "diff3",
         "card_label": "EUR",
         "card_fmt": ",.2f",
-        "dm_label": "EUR/KRW",
-        "dm_fmt": ",.1f",
-        "feed_flag": "\U0001f1ea\U0001f1fa",
+        "diff_fmt": ".1f",
         "reer_cc": "XM",
     },
     {
@@ -62,9 +56,7 @@ EXRATE_SPEC = (
         "diff_key": "diff9",
         "card_label": "CNH",
         "card_fmt": ",.2f",
-        "dm_label": "CNH/KRW",
-        "dm_fmt": ",.2f",
-        "feed_flag": "\U0001f1e8\U0001f1f3",
+        "diff_fmt": ".2f",
         "reer_cc": "CN",
     },
 )

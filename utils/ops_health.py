@@ -3,8 +3,12 @@ import re
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from config import KOSPI_OPEN_HM, KST
+from config import KST
+
+if TYPE_CHECKING:
+    from utils.loop_registry import AlertWindow
 
 logger = logging.getLogger(__name__)
 
@@ -63,36 +67,33 @@ _DAILY_LABEL_PREFIX = {
     "morning_daily": "morning",
     "pubg_daily": "pubg",
 }
-_NASDAQ_MARKERS = {"nasdaq_open": "NASDAQ open", "nasdaq_close": "NASDAQ close"}
+_MARKET_LABELS = {
+    "kospi_open": "KOSPI open",
+    "kospi_close": "KOSPI close",
+    "nasdaq_open": "NASDAQ open",
+    "nasdaq_close": "NASDAQ close",
+}
+
+
+def _window_label(aw: "AlertWindow") -> str:
+    daily = f"{_DAILY_LABEL_PREFIX.get(aw.category, aw.category)} {aw.hm}"
+    return _MARKET_LABELS.get(aw.hm, daily)
 
 
 def scheduled_windows(
-    now: datetime,
-    *,
-    krx_trading: bool,
-    nasdaq_windows: list[tuple[str, str]],
+    now: datetime, *, market_hm: dict[str, str]
 ) -> list[tuple[str, str, str, str]]:
     from utils.loop_registry import LOOP_REGISTRY
 
     today = now.strftime("%Y-%m-%d")
-    nasdaq_hm = dict(nasdaq_windows)
     windows: list[tuple[str, str, str, str]] = []
     for defn in LOOP_REGISTRY:
         for aw in defn.alert_windows:
-            if aw.trading_calendar == "krx":
-                if not krx_trading:
-                    continue
-                hm = aw.hm
-                label = "KOSPI open" if hm == KOSPI_OPEN_HM else "KOSPI close"
-            elif aw.trading_calendar == "nasdaq":
-                label = _NASDAQ_MARKERS.get(aw.hm)
-                if label is None or label not in nasdaq_hm:
-                    continue
-                hm = nasdaq_hm[label]
-            else:
-                hm = aw.hm
-                label = f"{_DAILY_LABEL_PREFIX.get(aw.category, aw.category)} {hm}"
-            windows.append((label, aw.category, aw.key_template.format(today=today, hm=hm), hm))
+            hm = market_hm.get(aw.hm) if aw.hm in _MARKET_LABELS else aw.hm
+            if hm is None:
+                continue
+            key = aw.key_template.format(today=today, hm=hm)
+            windows.append((_window_label(aw), aw.category, key, hm))
     windows.sort(key=lambda w: w[3])
     return windows
 
@@ -142,24 +143,34 @@ def _is_sent(category: str, state_key: str) -> bool:
     return has_notification_key(category, state_key)
 
 
-def nasdaq_windows_for(now_kst: datetime) -> list[tuple[str, str]]:
+def market_windows_for(now_kst: datetime) -> dict[str, str]:
     from config import ET
-    from utils.market_calendar import _us_half_days, is_nasdaq_trading_day
+    from utils.market_calendar import (
+        _us_half_days,
+        is_krx_trading_day,
+        is_nasdaq_trading_day,
+        krx_session,
+    )
 
     today = now_kst.date()
-    windows: list[tuple[str, str]] = []
+    windows: dict[str, str] = {}
+
+    if is_krx_trading_day(today):
+        session = krx_session(today)
+        windows["kospi_open"] = session.open_hm
+        windows["kospi_close"] = session.close_alert_hm
 
     open_et = datetime(today.year, today.month, today.day, 9, 30, tzinfo=ET)
     open_kst = open_et.astimezone(KST)
     if is_nasdaq_trading_day(open_et) and open_kst.date() == today:
-        windows.append(("NASDAQ open", open_kst.strftime("%H:%M")))
+        windows["nasdaq_open"] = open_kst.strftime("%H:%M")
 
     prev = today - timedelta(days=1)
     close_hour = 13 if prev in _us_half_days(prev.year) else 16
     close_et = datetime(prev.year, prev.month, prev.day, close_hour, 0, tzinfo=ET)
     close_kst = close_et.astimezone(KST)
     if is_nasdaq_trading_day(close_et) and close_kst.date() == today:
-        windows.append(("NASDAQ close", close_kst.strftime("%H:%M")))
+        windows["nasdaq_close"] = close_kst.strftime("%H:%M")
 
     return windows
 
@@ -202,11 +213,11 @@ async def check_restart_storm(log_path, now: datetime | None = None) -> int:
     return count
 
 
-def _catchup_until_by_window() -> dict[tuple[str, str], str]:
+def _catchup_until_by_label() -> dict[str, str]:
     from utils.loop_registry import LOOP_REGISTRY
 
     return {
-        (aw.category, aw.hm): aw.catchup_until
+        _window_label(aw): aw.catchup_until
         for defn in LOOP_REGISTRY
         for aw in defn.alert_windows
         if aw.catchup_until is not None
@@ -222,51 +233,37 @@ async def check_missed_windows(now: datetime | None = None) -> list[str]:
     from datetime import datetime as _dt
 
     from utils.db_storage import mark_notification_sent
-    from utils.market_calendar import is_krx_trading_day, refresh_krx_holidays
+    from utils.market_calendar import refresh_krx_holidays
 
     now = now or _dt.now(KST)
+    moments = [now]
+    # The 23:30 NASDAQ open closes so late that only a boot after midnight can report it.
+    if now.hour < 6:
+        moments.insert(0, (now - timedelta(days=1)).replace(hour=23, minute=59, second=59))
     # Same fail-open refresh the market loop does: without it a cold start
     # reads every Korean holiday as a trading day.
-    try:
-        await refresh_krx_holidays(now.year)
-    except Exception as e:
-        logger.debug("ops_health: KRX holiday refresh failed: %s %s", type(e).__name__, e)
+    for year in {moment.year for moment in moments}:
+        try:
+            await refresh_krx_holidays(year)
+        except Exception as e:
+            logger.debug("ops_health: KRX holiday refresh failed: %s %s", type(e).__name__, e)
 
-    windows = scheduled_windows(
-        now,
-        krx_trading=is_krx_trading_day(now.date()),
-        nasdaq_windows=nasdaq_windows_for(now),
-    )
-    missed = missed_windows(now, windows, _is_sent)
-    logger.info("missed today before boot: %s", missed)
-    if not missed:
-        return missed
-
-    catchup_until = _catchup_until_by_window()
-    window_hm = {label: (category, hm) for label, category, _key, hm in windows}
-
-    notice_missed = []
-    pending_catchup = []
-    for label in missed:
-        until_hm = catchup_until.get(window_hm.get(label, (None, None)))
-        if until_hm is not None and _still_within_catchup_horizon(now, until_hm):
-            pending_catchup.append(label)
-        else:
-            notice_missed.append(label)
-
-    if pending_catchup:
-        logger.info("missed windows still inside their catch-up horizon: %s", pending_catchup)
-    if not notice_missed:
-        return missed
-
-    # Per-window keys, not one key for the day: a single day key claimed by an
-    # earlier boot would swallow a window held back for catch-up at the time.
-    today_str = now.strftime("%Y-%m-%d")
-    fresh = [
-        label
-        for label in notice_missed
-        if mark_notification_sent("ops", f"missed_notice:{today_str}:{label}")
-    ]
+    catchup_until = _catchup_until_by_label()
+    missed: list[str] = []
+    fresh: list[str] = []
+    for moment in moments:
+        windows = scheduled_windows(moment, market_hm=market_windows_for(moment))
+        for label in missed_windows(moment, windows, _is_sent):
+            missed.append(label)
+            until_hm = catchup_until.get(label)
+            if until_hm is not None and _still_within_catchup_horizon(moment, until_hm):
+                logger.info("missed window still inside its catch-up horizon: %s", label)
+                continue
+            # Per-window keys, not one key for the day: a single day key claimed by an
+            # earlier boot would swallow a window held back for catch-up at the time.
+            if mark_notification_sent("ops", f"missed_notice:{moment:%Y-%m-%d}:{label}"):
+                fresh.append(label if moment is now else f"{label} ({moment:%m-%d})")
+    logger.info("missed before boot: %s", missed)
     if not fresh:
         return missed
     await _notify(

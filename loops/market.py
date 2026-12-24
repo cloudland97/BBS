@@ -12,8 +12,6 @@ from config import (
     ET,
     FED_MEETINGS,
     KOSPI_CLOSE_CATCHUP_UNTIL_HM,
-    KOSPI_CLOSE_HM,
-    KOSPI_OPEN_HM,
     KST,
 )
 from utils import (
@@ -33,9 +31,12 @@ from utils.market_calendar import (
     get_us_holiday_name,
     is_krx_trading_day,
     is_nasdaq_trading_day,
+    krx_holidays_loaded,
+    krx_session,
     refresh_krx_holidays,
 )
 from utils.market_rates import _RATE_KEY_RE, _last_recorded_rate
+from utils.tasks import fire_and_forget
 
 from utils.db_storage import (
     has_notification_key,
@@ -58,8 +59,6 @@ _ARK_SEND_WATCHDOG_SEC = 900
 
 logger = logging.getLogger(__name__)
 
-KR_TIMES = {KOSPI_OPEN_HM, KOSPI_CLOSE_HM}
-
 _ctx: "LoopContext | None" = None
 
 
@@ -74,7 +73,10 @@ def setup(ctx: "LoopContext") -> None:
     register(rate_alert_loop, get_definition("rate_alert_loop"))
 
 
+_OPEN_LABEL = "mkt_label_kospi_open"
 _CLOSE_LABEL = "mkt_label_kospi_close"
+_EXTRAS_BUDGET_S = 8.0
+_HOLIDAY_WAIT_S = 3.0
 _CATCHUP_RETRY_SEC = 300
 _CATCHUP_MAX_ATTEMPTS = 6
 _ZERO_DELIVERY_GIVE_UP_S = _CATCHUP_MAX_ATTEMPTS * _CATCHUP_RETRY_SEC
@@ -113,12 +115,24 @@ async def market_loop():
     now = datetime.now(KST)
     now_et = datetime.now(ET)
 
-    await refresh_krx_holidays(now.year)
+    holidays_pending = False
+    if krx_holidays_loaded(now.year):
+        fire_and_forget(refresh_krx_holidays(now.year), "krx_holidays")
+    else:
+        try:
+            await asyncio.wait_for(refresh_krx_holidays(now.year), _HOLIDAY_WAIT_S)
+        except TimeoutError:
+            holidays_pending = True
+            logger.info("market_loop: KRX holiday lookup still running")
+    # Flow streaks look back about 60 sessions, so early in a year they need last year's holidays.
+    if now.month <= 4 and not krx_holidays_loaded(now.year - 1):
+        fire_and_forget(refresh_krx_holidays(now.year - 1), "krx_holidays_last_year")
 
     alert_times: dict[str, str] = {}
     if is_krx_trading_day(now.date()):
-        alert_times[KOSPI_OPEN_HM] = "mkt_label_kospi_open"
-        alert_times[KOSPI_CLOSE_HM] = "mkt_label_kospi_close"
+        session = krx_session(now.date())
+        alert_times[session.open_hm] = _OPEN_LABEL
+        alert_times[session.close_alert_hm] = _CLOSE_LABEL
     if is_nasdaq_trading_day(now_et):
         alert_times[get_nasdaq_open_kst()] = "mkt_label_nasdaq_open"
         alert_times[get_nasdaq_close_kst()] = "mkt_label_nasdaq_close"
@@ -167,8 +181,11 @@ async def market_loop():
         return
 
     def _in_catchup(hm: str, label: str) -> bool:
-        return label == _CLOSE_LABEL and within_catchup_horizon(
-            now, int(hm[:2]), int(hm[3:]), KOSPI_CLOSE_CATCHUP_UNTIL_HM
+        # A late close can wait one more tick to learn whether today was a holiday.
+        return (
+            label == _CLOSE_LABEL
+            and not holidays_pending
+            and within_catchup_horizon(now, int(hm[:2]), int(hm[3:]), KOSPI_CLOSE_CATCHUP_UNTIL_HM)
         )
 
     if not any(
@@ -207,12 +224,11 @@ async def market_loop():
 
         try:
             data = await fetch_market_data(fresh=True)
-            is_kr = alert_hm in KR_TIMES
-            time_type = "kr" if is_kr else "us"
+            time_type = "kr" if label_key in (_OPEN_LABEL, _CLOSE_LABEL) else "us"
             uids = get_market_subscribers_for_time(time_type)
             from utils.market_presenters import fetch_market_extras
 
-            treasury = await fetch_market_extras()
+            treasury = await fetch_market_extras(budget=_EXTRAS_BUDGET_S)
             result = await deliver_or_release(
                 _ctx,
                 category="market",
@@ -610,14 +626,6 @@ async def rate_alert_loop():
     if _ctx is None:
         return
     now = datetime.now(KST)
-
-    if within_window(now, now.replace(hour=9, minute=0, second=0, microsecond=0)):
-        try:
-            from utils.market_fetch import _reer_cache
-
-            _reer_cache.clear()
-        except Exception as e:
-            logger.debug("rate_alert_loop: REER cache clear failed: %s", e)
 
     from utils.market_rates import (
         _fetch_bok_rate_from_web,

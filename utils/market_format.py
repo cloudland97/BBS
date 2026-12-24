@@ -1,10 +1,10 @@
 import logging
 import threading
 import unicodedata
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
-from config import BOK_MEETINGS, FED_MEETINGS, KOSPI_OPEN_HM, KRX_SESSION_END_HM, KST
+from config import BOK_MEETINGS, ET, FED_MEETINGS, KST
 from utils.contracts import CoinQuote, MarketQuote
 from utils.i18n import t as _t
 from utils.market_assets import (
@@ -15,6 +15,7 @@ from utils.market_assets import (
     MARKET_COMMODITY_ASSETS,
     MARKET_INDEX_ASSETS,
 )
+from utils.market_calendar import krx_session
 
 if TYPE_CHECKING:
     from utils.cards import Card
@@ -327,11 +328,13 @@ def _card_flow_line(investors: dict | None, now: datetime) -> str | None:
     dated = len(d) == 3 and all(p.isdigit() for p in d)
     is_today = not dated or d == now.strftime("%y.%m.%d").split(".")
     hm = now.strftime("%H:%M")
-    if now.weekday() < 5 and KOSPI_OPEN_HM <= hm < KRX_SESSION_END_HM and is_today:
-        kospi = (investors or {}).get("kospi") or {}
-        # Right at the open NAVER reports all-zero flows; that is no trade yet, not a flat day.
-        if not any(kospi.get(k) for k in ("retail", "foreign", "inst")):
-            return None
+    session = krx_session(now.date())
+    before_end = now.weekday() < 5 and hm < session.end_hm and is_today
+    kospi = (investors or {}).get("kospi") or {}
+    # Up to the open NAVER reports all-zero flows; that is no trade yet, not a flat day.
+    if before_end and not any(kospi.get(k) for k in ("retail", "foreign", "inst")):
+        return None
+    if before_end and session.open_hm <= hm:
         tag = _t("card_mkt_flows_live")
     elif dated and is_today and hm < "18:00":
         # Same-day flows keep moving until after-hours trading ends (18:00); seen 2026-12-15/16.
@@ -379,10 +382,13 @@ def build_market_card(
 
     sections = []
     if show_rates:
+        # Fed meeting dates are ET and the statement comes at 14:00 ET, so a meeting stays
+        # "next" until then.
+        fed_day = (now.astimezone(ET) + timedelta(hours=10)).date()
         lines = [
             "### " + _t("card_mkt_rates"),
             _card_rate_row(
-                _t("card_rate_fed"), rates.get("fed"), _next_meeting(FED_MEETINGS, now.date())
+                _t("card_rate_fed"), rates.get("fed"), _next_meeting(FED_MEETINGS, fed_day)
             ),
             _card_rate_row(
                 _t("card_rate_bok"), rates.get("bok"), _next_meeting(BOK_MEETINGS, now.date())
@@ -403,7 +409,8 @@ def build_market_card(
             diff = abs(ex_diffs[sym])
             up = ex_ups.get(sym, "3")
             dot, arrow = EXRATE_DOT.get(up, "⚪"), EXRATE_ARROW.get(up, "─")
-            lines.append(f"{dot} {name} **{format(val, fmt)}** {arrow}{diff:.1f}")
+            move = arrow + format(diff, _EX_BY_SYMBOL[sym]["diff_fmt"])
+            lines.append(f"{dot} {name} **{format(val, fmt)}** {move}")
         if show_reer and reer:
             cells = [
                 f"{sym} {int(round(reer[_EX_TO_REER[sym]][0]))}"

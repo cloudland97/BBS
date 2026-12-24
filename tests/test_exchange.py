@@ -19,6 +19,7 @@ def _Session(by_date=None, default=_STUB_BODY, raise_exc=None):
 
 def _clear_cache():
     ex._exrate_cache.clear()
+    ex._last_good = None
 
 
 class TestSmbsValueMapping:
@@ -118,3 +119,17 @@ class TestFetchExratePartialDay:
                 later = self._fetch(session)
         assert later["date"] == "2026-09-07"
         assert set(later["rates"]) == {"USD", "JPY", "EUR", "CNH"}
+
+    def test_an_outage_costs_one_request_and_keeps_the_last_good_rates(self):
+        session = _Session({"2026-12-01": _GOOD_BODY})
+        with patch.object(ex, "datetime") as mock_dt:
+            mock_dt.now.return_value = datetime(2026, 12, 1, 23, 50)
+            self._fetch(session)
+            session.raise_exc = TimeoutError()
+            session.requested.clear()
+            mock_dt.now.return_value = datetime(2026, 12, 2, 6, 0)
+            result = self._fetch(session)
+            self._fetch(session)
+        assert session.requested == ["2026-12-02"]
+        assert result["date"] == "2026-12-01"
+        assert result["rates"]["USD"] == 1340.50

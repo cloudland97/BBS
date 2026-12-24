@@ -63,9 +63,6 @@ ARK_ETFS = ["ARKK", "ARKW", "ARKG", "ARKQ", "ARKF", "ARKX"]
 ARK_TOP_ROWS = 40
 ARK_PANEL_ROWS = 25
 
-BOK_RATE = 3.00
-FED_RATE = 4.00
-
 # BOK Monetary Policy Board rate decisions. 2026 verified 2026-09-07 against
 # https://www.bok.or.kr/eng/main/contents.do?menuNo=400020; 2027 from the BOK release of
 # 2026-10-29 as carried by the press (verified 2026-12-20; the English page still ended at 2026).
@@ -89,10 +86,9 @@ BOK_MEETINGS = [
     date(2027, 11, 25),
 ]
 
-# FOMC scheduled meetings 2026-2027 (8 per year). Verified 2026-09-07 against
-# https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
-# 2027 dates are the second (decision) day of each meeting and are "tentative
-# until confirmed at the meeting immediately preceding it" per the Fed's page.
+# FOMC rate-decision days (second day of each meeting), verified 2026-12-24 against
+# https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm. The 2027-10-27 meeting is left
+# out: per .../newsevents/pressreleases/monetary20261112a.htm it announces no policy decision.
 FED_MEETINGS = [
     date(2026, 1, 28),
     date(2026, 3, 18),
@@ -108,8 +104,7 @@ FED_MEETINGS = [
     date(2027, 6, 9),
     date(2027, 7, 28),
     date(2027, 9, 15),
-    date(2027, 10, 27),
-    date(2027, 12, 8),
+    date(2027, 11, 17),
 ]
 
 _BASE = Path(__file__).parent
@@ -126,12 +121,13 @@ KRX_SESSION_END_HM = "15:30"
 # Not 15:30: KIS still served the pre-auction index then (2026-11-06: 5,050 vs final 5,059.69).
 KOSPI_CLOSE_HM = "15:35"
 KOSPI_CLOSE_CATCHUP_UNTIL_HM = "18:00"
+# College entrance exam days: KRX runs 10:00-16:30. Add the next date every year.
+KRX_CSAT_DAYS = {date(2026, 11, 19), date(2027, 11, 18)}
 
 RATE_WINDOW = 30
 RATE_LIMIT = 8
 MARKET_YF_SYMBOLS = [
     "^IXIC",
-    "^N225",
     "^KS11",
     "^KQ11",
     "GC=F",
@@ -140,7 +136,6 @@ MARKET_YF_SYMBOLS = [
 ]
 COINGECKO_IDS = {
     "BTC-USD": "bitcoin",
-    "ETH-USD": "ethereum",
 }
 REER_COUNTRIES = ["KR", "US", "JP", "CN", "XM"]
 

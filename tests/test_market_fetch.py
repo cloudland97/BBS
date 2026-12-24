@@ -349,7 +349,8 @@ def _run_market_data(kis_indices, yf_price=2505.0, yf_change=1.05):
 
 class TestRateFallbackShape:
     def test_the_fallback_carries_no_meeting_date(self):
-        result = _run_market_data({})
+        with patch.object(mf, "_last_recorded_rate", lambda _key: 3.25):
+            result = _run_market_data({})
         assert len(result["rates"]["fed"]) == 2
         assert len(result["rates"]["bok"]) == 2
 

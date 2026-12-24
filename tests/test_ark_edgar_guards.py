@@ -119,7 +119,7 @@ def test_unsent_outage_day_is_sent_before_the_latest_day(ark_loop_env):
     async def _healthy(force=False):
         return True
 
-    async def _latest():
+    async def _latest(**_):
         return {"dates": ["2026-11-10"], "by_etf": _day("2026-11-10"), "holdings": {}}
 
     async def _raw(lookback_days, date_selector):

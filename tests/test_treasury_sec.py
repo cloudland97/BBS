@@ -126,6 +126,41 @@ class TestParseStrategyBtc:
             "is_sale": True,
         }
 
+    # Synthetic text in the real two-table layout; the 2026-01-05 8-K split a week the same way.
+    @staticmethod
+    def _two_periods(first, second):
+        header = (
+            "BTC Acquired (1) Aggregate Purchase Price (in millions) (2) Average Purchase Price (2) "
+            "Aggregate BTC Holdings Aggregate Purchase Price (in billions) (2) "
+            "Average Purchase Price (2) "
+        )
+        return (
+            "BTC Updates During Period December 28, 2026 to December 31, 2026 "
+            f"As of December 31, 2026 {header}{first} "
+            "During Period January 1, 2027 to January 3, 2027 "
+            f"As of January 3, 2027 {header}{second} (1) The bitcoin purchases. Item 7.01"
+        )
+
+    def test_quarter_end_filing_sums_both_periods(self):
+        first = "300 $ 24.6 $ 82,000 855,300 $ 64.56 $ 75,482"
+        both = self._two_periods(first, "700 $ 56.0 $ 80,000 856,000 $ 64.62 $ 75,491")
+        assert _parse_strategy_btc(both) == {
+            "acquired": 1000,
+            "avg_price": 80600.0,
+            "total_held": 856000,
+            "total_avg_price": 75491.0,
+        }
+        for flow in ("- $ - $ -", "0 $ 0.0 $ 0", "\N{EM DASH} $ \N{EM DASH} $ \N{EM DASH}"):
+            text = self._two_periods(first, f"{flow} 855,300 $ 64.56 $ 75,482")
+            idle = _parse_strategy_btc(text)
+            assert (idle["acquired"], idle["total_held"]) == (300, 855300)
+
+    def test_unreadable_period_is_not_counted_as_zero(self):
+        good = "700 $ 56.0 $ 80,000 856,000 $ 64.62 $ 75,491"
+        partial = _parse_strategy_btc(self._two_periods("n/a", good))
+        assert partial["acquired"] == 700 and partial["unread"]
+        assert _parse_strategy_btc(self._two_periods(good, "n/a")) is None
+
 
 import asyncio  # noqa: E402
 from datetime import date, timedelta  # noqa: E402
@@ -198,6 +233,48 @@ class TestFilingDateCutoff:
         harness = _EdgarHarness([_entry("0001-25-000001", days_ago=400)])
         assert harness.run(dedup=False, max_age_days=tef._NOTIFY_MAX_FILING_AGE_DAYS) == []
         assert harness.fetched_docs == []
+
+
+class TestUnreadPeriod:
+    _IDLE = "- $ - $ - 855,300 $ 64.56 $ 75,482"
+    _BUY = "700 $ 56.0 $ 80,000 856,000 $ 64.62 $ 75,491"
+
+    def _polls(self, monkeypatch, *weeks):
+        texts, alerts, sent = {}, [], []
+
+        async def _subs(session, cik, cache):
+            return _submissions([_entry(acc, days_ago=1) for acc in reversed(texts)])
+
+        async def _text(session, cik_num, acc_nodash, filename):
+            return texts[acc_nodash]
+
+        monkeypatch.setattr(tef, "_fetch_submissions", _subs)
+        monkeypatch.setattr(tef, "_fetch_text", _text)
+        monkeypatch.setattr(
+            "utils.failure_alert.record_failure", lambda source, **_: alerts.append(source)
+        )
+        cfg = tef.COMPANIES["strategy"]
+        for n, periods in enumerate(weeks, 1):
+            texts[f"00012700000{n}"] = TestParseStrategyBtc._two_periods(*periods)
+            found = asyncio.run(tef._iter_company_filings("strategy", cfg, None, dedup=True))
+            sent += [(p["accession"][-1], p["parsed"]["acquired"]) for p in found]
+        return sent, alerts
+
+    def test_unread_period_does_not_block_the_next_weekly_alert(self, monkeypatch):
+        mark_notification_sent("treasury", "strategy_total_000126000009_855000")
+        after = (self._IDLE, "500 $ 40.0 $ 80,000 855,800 $ 64.60 $ 75,485")
+        sent, alerts = self._polls(monkeypatch, ("n/a", self._IDLE), after)
+        assert (sent, alerts) == ([("2", 500)], ["Strategy 8-K parse"])
+
+    def test_unread_total_is_not_replaced_by_the_stale_one(self, monkeypatch):
+        mark_notification_sent("treasury", "strategy_total_000126000009_855000")
+        after = ("- $ - $ - 855,300 $ 64.56 $ 75,482", self._BUY)
+        sent, alerts = self._polls(monkeypatch, (self._IDLE, "n/a"), after)
+        assert (sent, alerts) == ([("2", 700)], ["Strategy 8-K parse"])
+
+    def test_partial_week_is_not_sent_without_a_total_to_check(self, monkeypatch):
+        sent, alerts = self._polls(monkeypatch, ("n/a", self._BUY))
+        assert (sent, alerts) == ([], ["Strategy 8-K parse"])
 
 
 class TestIndexFetchFailureRetries:

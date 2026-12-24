@@ -83,9 +83,10 @@ def _kr_row(row: dict) -> tuple[str, str]:
     tmp = wx.get("tmp")
     tmn = wx.get("tmn")
     tmx = wx.get("tmx")
-    pop = wx.get("pop")
+    pop = wx.get("day_pop")
 
-    icon = _kma_icon(wx.get("sky"), wx.get("pty"))
+    known = wx.get("sky") or wx.get("day_pty")
+    icon = f"{_kma_icon(wx.get('sky'), wx.get('day_pty'))} " if known else ""
     if tmx is not None or tmn is not None:
         tmx_s = f"{_half_up(tmx)}\u00b0" if tmx is not None else "-"
         tmn_s = f"{_half_up(tmn)}\u00b0" if tmn is not None else "-"
@@ -102,7 +103,7 @@ def _kr_row(row: dict) -> tuple[str, str]:
 
     parts = [name]
     if temp:
-        parts.append(f"{icon} **{temp}**")
+        parts.append(f"{icon}**{temp}**")
     if rain_str:
         parts.append(rain_str)
     parts.append(aq_str)

@@ -71,7 +71,8 @@ def _intl(key: str, name_en: str, name_ko: str, flag: str, lat: float, lon: floa
     }
 
 
-# AQICN has no live station for Yiwu (last reading 2026-07-30) or Guangzhou (2025-03-04); checked 2026-11-10.
+# AQICN has no live station for Yiwu (@4451 stopped 2026-07-30, nearest is Jinhua 45 km away; checked
+# 2026-12-24); its Guangzhou city feed stopped 2025-03-04.
 INTL_CITIES: list[dict] = [
     _intl("tokyo", "Tokyo", "도쿄", _JP, 35.6762, 139.6503, "Asia/Tokyo", "tokyo"),
     _intl("osaka", "Osaka", "오사카", _JP, 34.6937, 135.5023, "Asia/Tokyo", "osaka"),
@@ -115,14 +116,21 @@ _kr_last_good: dict[tuple, tuple[dict, float, str]] = {}
 
 
 def _kr_last_good_put(key: tuple, value: dict) -> None:
-    _kr_last_good[key] = (value, time.monotonic(), datetime.now(KST).strftime("%Y-%m-%d"))
+    _kr_last_good[key] = (value, time.monotonic(), datetime.now(KST).strftime("%Y-%m-%d %H"))
 
 
 def _kr_last_good_get(key: tuple) -> dict | None:
     entry = _kr_last_good.get(key)
     if entry is None or time.monotonic() - entry[1] > _KR_LAST_GOOD_MAX_AGE:
         return None
-    return entry[0] if entry[2] == datetime.now(KST).strftime("%Y-%m-%d") else None
+    value, _, hour = entry
+    now_hour = datetime.now(KST).strftime("%Y-%m-%d %H")
+    if hour[:10] != now_hour[:10]:
+        return None
+    if key[0] == "kma" and hour != now_hour:
+        # The rain it shows may have stopped since; only the day's low and high still hold.
+        return {k: value[k] for k in ("tmn", "tmx") if value.get(k) is not None} or None
+    return value
 
 
 KR_MAJOR_CITIES = ("서울 종로", "부산")
@@ -168,15 +176,19 @@ def get_foreign_holidays_today(date_str: str) -> list:
         except (ValueError, IndexError):
             continue
         cached = _holiday_cache.get((year, cc), [])
+        names = set()
         for h in cached:
-            if h.get("date") == date_str:
-                results.append(
-                    {
-                        "country_code": cc,
-                        "name": h.get("name", ""),
-                        "local_name": h.get("localName", ""),
-                    }
-                )
+            # Nager also lists state-level days (global: false), one row per group of states.
+            if h.get("date") != date_str or not h.get("global", True) or h.get("name") in names:
+                continue
+            names.add(h.get("name"))
+            results.append(
+                {
+                    "country_code": cc,
+                    "name": h.get("name", ""),
+                    "local_name": h.get("localName", ""),
+                }
+            )
     return results
 
 
@@ -239,11 +251,13 @@ async def fetch_aqicn(city_slug: str, session: aiohttp.ClientSession) -> Morning
     if not AQICN_TOKEN:
         return None
     slugs = (city_slug, *_AQICN_BACKUPS.get(city_slug, ()))
+    partial = None
     for i, slug in enumerate(slugs):
         result = await _fetch_aqicn_one(slug, session, city=city_slug, last=i == len(slugs) - 1)
-        if result is not None:
+        if result is not None and result["aqi"] is not None:
             return result
-    return None
+        partial = partial or result
+    return partial
 
 
 async def _fetch_aqicn_one(
@@ -405,6 +419,7 @@ async def _kma_fetch_base(
             today = now.strftime("%Y%m%d")
             target_time = f"{now.hour:02d}00"
             result: dict = {}
+            wet_at = ""
 
             for item in items:
                 if item.get("fcstDate") != today:
@@ -418,12 +433,18 @@ async def _kma_fetch_base(
                         result[cat.lower()] = float(val)
                     except (ValueError, TypeError):
                         pass
-                elif cat in ("TMP", "POP", "SKY", "PTY"):
-                    if ftime >= target_time and cat.lower() not in result:
-                        try:
-                            result[cat.lower()] = int(float(val))
-                        except (ValueError, TypeError):
-                            pass
+                elif cat in ("TMP", "POP", "SKY", "PTY") and ftime >= target_time:
+                    try:
+                        num = int(float(val))
+                    except (ValueError, TypeError):
+                        continue
+                    result.setdefault(cat.lower(), num)
+                    # The rest of the day: the highest chance and the first wet slot.
+                    if cat == "POP":
+                        result["day_pop"] = max(num, result.get("day_pop", 0))
+                    elif cat == "PTY" and num and (not wet_at or ftime < wet_at):
+                        wet_at = ftime
+                        result["day_pty"] = num
 
             return result if result else None
     except Exception as e:
@@ -668,9 +689,8 @@ async def fetch_morning_briefing(
             aq = None
         if isinstance(wx, Exception):
             wx = None
-        if budget is not None:
-            aq = aq or _kr_last_good_get(("air", stn))
-            wx = wx or _kr_last_good_get(("kma", nx, ny))
+        aq = aq or _kr_last_good_get(("air", stn))
+        wx = wx or _kr_last_good_get(("kma", nx, ny))
         return {"name": name, "aq": aq, "wx": wx}
 
     has_seoul = any(c.startswith("서울") for c in user_cities)

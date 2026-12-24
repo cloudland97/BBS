@@ -37,6 +37,7 @@ _GDACS_HAZARDS = frozenset({"EQ", "TC", "FL", "VO", "WF"})
 _EAST_ASIA_ISO3 = frozenset({"JPN", "CHN", "KOR", "PRK", "TWN"})
 _USGS_EAST_ASIA = ("Japan", "China", "South Korea", "North Korea", "Taiwan")
 _SHINDO_RANK = {"5-": 0, "5+": 1, "6-": 2, "6+": 3, "7": 4}
+_LEVEL_RANK = {**_SHINDO_RANK, "Orange": 1, "orange": 1, "Red": 3, "red": 3}
 _COD_RE = re.compile(r"^([+-]\d+(?:\.\d+)?)([+-]\d+(?:\.\d+)?)")
 
 
@@ -73,9 +74,74 @@ def same_quake(
     return 2 * 6371.0 * math.asin(math.sqrt(h)) <= max_km
 
 
+def quakes_near(ev: dict, known: list[dict]) -> list[dict]:
+    """The known quakes ev is judged against: its own source's, and those sent from another one."""
+    near = []
+    for q in known:
+        other = q["source"] != ev["source"]
+        if other and not q["sent"]:
+            continue
+        if q["lat"] is None:
+            # Sent before JMA located it: only its time can match.
+            if other and abs(ev["ts"] - q["ts"]) <= timedelta(minutes=5):
+                near.append(q)
+        elif same_quake(ev, q):
+            near.append(q)
+    return near
+
+
+def _same_event(ev: dict, q: dict) -> bool:
+    # One quake as another source, or a new USGS/GDACS id, reports it. JMA never reissues ids.
+    return (
+        q["sent"]
+        and q["lat"] is not None
+        and not ev["source"] == q["source"] == "jma"
+        and abs(ev["ts"] - q["ts"]) <= timedelta(minutes=2)
+    )
+
+
+def judge_quake(ev: dict, near: list[dict]) -> str:
+    """ "new", "upgrade" or "muted". ev is new when its magnitude, or its level, is above that of
+    every quake near it, by a margin wide enough for what two agencies call the same quake."""
+    by_mag = by_level = True
+    for q in near:
+        if _same_event(ev, q):
+            mag_margin, level_margin = 1.0, 9
+        elif q["source"] != ev["source"]:
+            mag_margin, level_margin = 0.5, 1
+        else:
+            mag_margin, level_margin = 0.0, 0
+        known_mags = ev["mag"] is not None and q["mag"] is not None
+        by_mag = by_mag and known_mags and ev["mag"] > q["mag"] + mag_margin
+        by_level = by_level and level_rank(ev) > level_rank(q) + level_margin
+    if by_mag or by_level:
+        return "new"
+    reissued = [q for q in near if q["source"] == ev["source"] and _same_event(ev, q)]
+    if ev["red_key"] and reissued and all(level_rank(q) < level_rank(ev) for q in reissued):
+        return "upgrade"
+    return "muted"
+
+
+def level_rank(ev: dict) -> int:
+    # An unknown level (markers written before 2026-12-24) outranks all: nothing shows ev stronger.
+    return _LEVEL_RANK.get(ev["level"], 9)
+
+
+def strongest(quakes: list[dict]) -> dict:
+    mags = [q["mag"] for q in quakes if q["mag"] is not None]
+    levels = [q for q in quakes if q["level"] in _LEVEL_RANK]
+    return {
+        "mag": max(mags, default=None),
+        "level": max(levels, key=level_rank)["level"] if levels else "",
+    }
+
+
 def _gdacs_time(value: object) -> datetime:
     dt = datetime.fromisoformat(str(value))
     return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+
+
+_warned: set[str] = set()
 
 
 def _each(label: str, items: list, parse_one) -> list[dict]:
@@ -85,7 +151,11 @@ def _each(label: str, items: list, parse_one) -> list[dict]:
             ev = parse_one(item)
         except (KeyError, TypeError, ValueError, AttributeError, IndexError) as e:
             errors += 1
-            logger.warning("%s item skipped: %s %s", label, type(e).__name__, e)
+            # JMA keeps a row listed for weeks, so each bad item is logged once, not every poll.
+            text = f"{label} item skipped: {type(e).__name__} {e}"
+            if text not in _warned:
+                _warned.add(text)
+                logger.warning("%s", text)
             continue
         if ev is not None:
             out.append(ev)
@@ -152,8 +222,10 @@ def _usgs_event(feature: dict) -> dict | None:
     if level == "orange" and not tail.startswith(_USGS_EAST_ASIA):
         return None
     lon, lat = feature["geometry"]["coordinates"][:2]
+    key = f"usgs:{feature['id']}"
     return _event(
-        key=f"usgs:{feature['id']}",
+        key=key,
+        red_key=f"{key}:red" if level == "red" else None,
         source="usgs",
         hazard="EQ",
         level=level,
@@ -166,67 +238,92 @@ def _usgs_event(feature: dict) -> dict | None:
     )
 
 
-def _jma_rows(rows: list) -> list[dict]:
-    good = [r for r in rows if isinstance(r, dict) and r.get("eid") and r.get("at")]
-    if len(good) < len(rows):
-        logger.warning("JMA list: skipped %d rows without eid/at", len(rows) - len(good))
-    return good
+def _jma_row(row: dict, **kw) -> dict:
+    # Overlapping tsunamis share one row: eid "A-B" with "_"-joined at, anm and mag, newest last.
+    def _last(field: str) -> str:
+        return " ".join(str(row.get(field) or "").rsplit("_", 1)[-1].split())
+
+    return {
+        "eids": row["eid"].split("-"),
+        "ctt": str(row.get("ctt") or ""),
+        "ts": datetime.fromisoformat(_last("at")).astimezone(timezone.utc),
+        "place": _last("en_anm") or _last("anm"),
+        "mag": _float(_last("mag")),
+        **kw,
+    }
+
+
+def _jma_quake_row(row: dict) -> dict | None:
+    if row.get("maxi") not in _SHINDO_RANK or "取消" in str(row.get("ift") or ""):
+        return None
+    cod = _COD_RE.match(row.get("cod") or "")
+    return _jma_row(
+        row,
+        maxi=row["maxi"],
+        lat=float(cod.group(1)) if cod else None,
+        lon=float(cod.group(2)) if cod else None,
+    )
 
 
 def _parse_jma_quake(payloads: list) -> list[dict]:
     if not isinstance(payloads[0], list):
         raise ValueError("JMA quake payload is not a list")
     groups: dict[str, list[dict]] = {}
-    for row in _jma_rows(payloads[0]):
-        if row.get("maxi") in _SHINDO_RANK and "取消" not in str(row.get("ift") or ""):
-            groups.setdefault(row["eid"], []).append(row)
+    for row in _each("JMA quake", payloads[0], _jma_quake_row):
+        groups.setdefault(row["eids"][-1], []).append(row)
     out = []
     for eid, rows in groups.items():
-        row = next((r for r in rows if _COD_RE.match(r.get("cod") or "")), rows[0])
-        cod = _COD_RE.match(row.get("cod") or "")
+        row = next((r for r in rows if r["lat"] is not None), rows[0])
         out.append(
             _event(
                 key=f"jma:{eid}",
                 source="jma",
                 hazard="EQ",
                 level=max((r["maxi"] for r in rows), key=_SHINDO_RANK.__getitem__),
-                ts=datetime.fromisoformat(row["at"]).astimezone(timezone.utc),
-                place=" ".join(str(row.get("en_anm") or row.get("anm") or "").split()),
-                mag=_float(row.get("mag")),
-                lat=float(cod.group(1)) if cod else None,
-                lon=float(cod.group(2)) if cod else None,
                 url=_JMA_QUAKE_PAGE,
+                **{k: row[k] for k in ("ts", "place", "mag", "lat", "lon")},
             )
         )
     return out
 
 
+def _jma_tsunami_row(row: dict) -> dict | None:
+    kinds = [str(k.get("kind") or "") for k in row.get("kind") or []]
+    if not kinds or "取消" in str(row.get("ift") or ""):
+        return None
+    warnings = [k for k in kinds if "津波警報" in k and "解除" not in k]
+    major = next((k for k in warnings if "大津波警報" in k), None)
+    level = major or next(iter(warnings), "")
+    return _jma_row(row, level=level, rank=2 if major else 1 if warnings else 0)
+
+
 def _parse_jma_tsunami(payloads: list) -> list[dict]:
     if not isinstance(payloads[0], list):
         raise ValueError("JMA tsunami payload is not a list")
-    groups: dict[str, tuple[list[dict], list[str]]] = {}
-    for row in _jma_rows(payloads[0]):
-        if "取消" in str(row.get("ift") or ""):
-            continue
-        kinds = [str(k.get("kind") or "") for k in row.get("kind") or []]
-        warnings = [k for k in kinds if "津波警報" in k and "解除" not in k]
-        if warnings:
-            rows, levels = groups.setdefault(row["eid"], ([], []))
-            rows.append(row)
-            levels.extend(warnings)
+    # Each bulletin with kinds restates every region still under an alert (Noto 2024, Kamchatka
+    # 2025), so the newest one naming an event is its whole current state.
+    newest: dict[str, dict] = {}
+    rows = _each("JMA tsunami", payloads[0], _jma_tsunami_row)
+    for row in sorted(reversed(rows), key=lambda r: r["ctt"]):
+        warned = [newest[e] for e in row["eids"] if e in newest and newest[e]["rank"]]
+        before = max(warned, key=lambda r: r["rank"], default=None)
+        row["eid"] = row["eids"][-1]
+        # A weaker quake joining a warning already in force is not a new warning.
+        if before and before["eid"] != row["eid"] and row["rank"] <= before["rank"]:
+            row |= {k: before[k] for k in ("eid", "ts", "place", "mag")}
+        newest |= dict.fromkeys(row["eids"], row)
     out = []
-    for eid, (rows, levels) in groups.items():
-        first = min(rows, key=lambda r: r["at"])
+    for row in {r["eid"]: r for r in newest.values() if r["rank"]}.values():
+        key = f"jmatsu:{row['eid']}"
         out.append(
             _event(
-                key=f"jmatsu:{eid}",
+                key=key,
+                red_key=f"{key}:major" if row["rank"] == 2 else None,
                 source="jmatsu",
                 hazard="TS",
-                level=next((k for k in levels if "大津波警報" in k), levels[0]),
-                ts=datetime.fromisoformat(first["at"]).astimezone(timezone.utc),
-                place=" ".join(str(first.get("en_anm") or first.get("anm") or "").split()),
-                mag=_float(first.get("mag")),
+                level=row["level"],
                 url=_JMA_TSUNAMI_PAGE,
+                **{k: row[k] for k in ("ts", "place", "mag")},
             )
         )
     return out

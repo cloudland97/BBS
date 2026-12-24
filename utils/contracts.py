@@ -28,6 +28,8 @@ class MorningWeather(TypedDict, total=False):
     pop: int | None
     sky: int | None
     pty: int | None
+    day_pop: int
+    day_pty: int
 
 
 class MorningAir(TypedDict, total=False):

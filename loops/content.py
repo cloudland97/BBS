@@ -36,6 +36,7 @@ from loops.context import (
     LoopContext,
     alert_window_ok,
     alert_window_release,
+    clear_zero_delivery,
     deliver_or_release,
     within_catchup_horizon,
 )
@@ -64,6 +65,13 @@ def setup(ctx: "LoopContext") -> None:
     register(feed_loop, get_definition("feed_loop"))
 
 
+def _discord_up() -> bool:
+    bot = _ctx.bot
+    if not hasattr(bot, "ws"):
+        return True
+    return bot.ws is not None and bot.ws.open
+
+
 @tasks.loop(seconds=30)
 @loop_error_handler("morning_loop")
 async def morning_loop():
@@ -82,6 +90,10 @@ async def morning_loop():
                 len(_morning_retry["groups"]),
             )
             _morning_retry.clear()
+        elif not _discord_up():
+            _morning_retry["was_down"] = True
+            _morning_retry["next_at"] = 0
+            return
         elif time.monotonic() >= _morning_retry["next_at"]:
             await _retry_morning_groups()
             return
@@ -128,6 +140,7 @@ async def morning_loop():
             groups=failed_groups,
             released=total,
             total=total,
+            was_down=not _discord_up(),
             next_at=time.monotonic() + (0 if total else _MORNING_RETRY_S),
         )
 
@@ -241,6 +254,13 @@ async def _send_morning_part(
         logger.warning(
             "morning briefing part failed group=%s: %s %s", group_label, type(e).__name__, e
         )
+        return False
+    if result.status in ("released", "gave_up") and (
+        _morning_retry.get("was_down") or not _discord_up()
+    ):
+        # Zero deliveries after an outage say nothing about blocked DMs (REST can stay down longer
+        # than the socket), so they never use up the group's tries; it retries until 11:30.
+        clear_zero_delivery("morning", counter_key)
         return False
     if result.status == "sent":
         logger.info(

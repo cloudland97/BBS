@@ -221,7 +221,7 @@ async def _send_dms(uids: list[int], msg: str | Card, label: str, source: str | 
     return await _delivery_send_dms(bot, uids, msg, label, source)
 
 
-def _setup_loop(loop, name: str):
+def _setup_loop(loop):
 
     @loop.before_loop
     async def _before():
@@ -362,7 +362,7 @@ async def _startup():
 
     all_entries = get_all_loops()
     for entry in all_entries:
-        _setup_loop(entry.loop_obj, entry.definition.id)
+        _setup_loop(entry.loop_obj)
 
     for entry in all_entries:
         if not entry.loop_obj.is_running():

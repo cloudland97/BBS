@@ -2,6 +2,7 @@ import asyncio
 import io
 import logging
 import time
+from functools import partial
 
 import discord
 
@@ -258,7 +259,7 @@ async def _send_ark_page(interaction: discord.Interaction, user_id: int, page: i
             pass
 
 
-async def _send_ark_ranking(interaction: discord.Interaction, user_id: int, page: int) -> None:
+async def _send_ark_ranking(interaction: discord.Interaction, user_id: int) -> None:
     try:
         await send_card(interaction.followup, ark_ranking_card(await fetch_ark_ranking()))
     except Exception as e:
@@ -269,7 +270,7 @@ async def _send_ark_ranking(interaction: discord.Interaction, user_id: int, page
             pass
 
 
-def _pager_button(user_id: int, label: str, send_page, page: int) -> discord.ui.Button:
+def _pager_button(user_id: int, label: str, send) -> discord.ui.Button:
     btn = discord.ui.Button(label=label, style=discord.ButtonStyle.secondary)
 
     async def callback(interaction: discord.Interaction):
@@ -290,7 +291,7 @@ def _pager_button(user_id: int, label: str, send_page, page: int) -> discord.ui.
             except (discord.NotFound, discord.HTTPException) as e:
                 logger.warning("pager edit failed: %s %s", type(e).__name__, e)
                 return
-        await send_page(interaction, user_id, page)
+        await send(interaction, user_id)
 
     btn.callback = callback
     return btn
@@ -298,13 +299,15 @@ def _pager_button(user_id: int, label: str, send_page, page: int) -> discord.ui.
 
 def treasury_more_row(user_id: int, page: int = 0) -> discord.ui.ActionRow:
     label = _t("tsy_more_btn") if page == 0 else _t("tsy_next_btn")
-    return discord.ui.ActionRow(_pager_button(user_id, label, _send_treasury_page, page))
+    return discord.ui.ActionRow(
+        _pager_button(user_id, label, partial(_send_treasury_page, page=page))
+    )
 
 
 def ark_more_row(user_id: int) -> discord.ui.ActionRow:
     return discord.ui.ActionRow(
-        _pager_button(user_id, _t("ark_ranking_btn"), _send_ark_ranking, 0),
-        _pager_button(user_id, _t("ark_more_btn"), _send_ark_page, 0),
+        _pager_button(user_id, _t("ark_ranking_btn"), _send_ark_ranking),
+        _pager_button(user_id, _t("ark_more_btn"), partial(_send_ark_page, page=0)),
     )
 
 

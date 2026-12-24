@@ -8,6 +8,7 @@ DB 파손·디스크 사고·잘못된 마이그레이션에서 되돌리는 절
 ## 0. 먼저 멈춘다
 
 ```bat
+cd /d C:\DEV\BBS
 :: 자동 재기동 장치 둘을 먼저 끈다(2026-12-20 추가). 안 끄면 복원 도중 봇이 DB를 연다 —
 :: 예약 작업은 10분 안에, SCV는 루프가 20분 멈추면 run.bat을 다시 띄운다.
 schtasks /change /tn BBS_Bots_Watch /disable
@@ -23,9 +24,12 @@ powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $
 
 ```bat
 copy data\bbs.db data\bbs.db.broken-%DATE%.bak
+copy data\bbs.db-wal data\bbs.db.broken-%DATE%.bak-wal
+copy data\bbs.db-shm data\bbs.db.broken-%DATE%.bak-shm
 ```
 
 파손된 DB라도 버리지 않는다. 복구본에서 빠진 최근 데이터를 나중에 뽑아낼 수 있다.
+같은 날 다시 할 때는 세 파일 모두 이름을 바꾼다(`broken-%DATE%-2`) — 새 `.bak`에 옛 `.bak-wal`이 붙으면 옛 데이터가 보이는데도 검사는 `ok`다.
 
 ## 2. 백업본 선택과 검증
 
@@ -65,12 +69,17 @@ copy data\backups\bbs-YYYYMMDD.db data\bbs.db
 
 ```bat
 .venv\Scripts\python.exe -m pytest -q
-run.bat
-:: 0단계에서 끈 것을 되돌린다 — 예약 작업이 SCV 브리지도 다시 띄운다.
+:: 0단계에서 끈 것을 되돌리고 두 봇을 띄운다. run.bat을 직접 부르면 끝나지 않아 다음 줄이 실행되지 않는다.
 schtasks /change /tn BBS_Bots_Watch /enable
+:: 아래 두 줄의 이름이 같아야 한다. 파일이 없거나 다르면 start-bots.vbs는 아무 말 없이 끝난다.
+type data\bots_host.txt
+echo %COMPUTERNAME%
+wscript start-bots.vbs
 ```
 
-기동 로그(`logs\bot.log`)에서 다음 3줄을 확인한다.
+파일이 없거나 이름이 다르면 [OPS.md](OPS.md#프로세스런처) "운영 호스트"대로 옛 PC의 파일을 먼저 지우고 이 PC에 만든다.
+
+기동 로그(`logs\bot.log`)에서 다음 3줄을 확인한다. 옛 기동의 줄도 남아 있으니 시각이 방금인지 본다.
 
 - `alembic upgrade completed`
 - `logged in: BBS#...`
@@ -98,14 +107,14 @@ schtasks /change /tn BBS_Bots_Watch /enable
 
 자동 백업: `wal_checkpoint_loop`가 하루 한 번 `data/backups/bbs-YYYYMMDD.db`(SQLite online backup, 최근 7개 보관)를 만들고, 실패하면 텔레그램 1회(`DB backup`). 마이그레이션 같은 위험 작업 전에는 따로 수동으로 만든다.
 
-수동 백업은 봇을 멈추고 복사한다(WAL 모드라 살아 있는 프로세스 옆에서 복사하면 `-wal`의 최신 커밋이 빠진다):
+수동 백업도 같은 방식이라 봇을 멈추지 않는다. `copy`는 쓰지 않는다(봇을 강제 종료한 뒤에도 최신 커밋이 `-wal`에 남아 빠진다):
 
 ```bat
-powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'bot\.py|run\.bat' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"
-copy data\bbs.db data\bbs.db.pre<작업명>-%DATE%.bak
+cd /d C:\DEV\BBS
+.venv\Scripts\python.exe -c "import sqlite3; s=sqlite3.connect('file:data/bbs.db?mode=ro',uri=True); d=sqlite3.connect('data/bbs.db.pre<작업명>-%DATE%.bak'); s.backup(d); d.execute('PRAGMA journal_mode=DELETE'); print(d.execute('PRAGMA integrity_check').fetchone()[0])"
 ```
 
-파일명은 **반드시 `.bak`으로 끝나야** `dir data\*.bak`에 잡힌다.
+파일명은 **반드시 `.bak`으로 끝나야** `dir data\*.bak`에 잡힌다. 작업명은 할 때마다 새로 짓는다 — 같은 이름이면 먼저 만든 백업을 덮어쓰고도 `ok`가 나온다.
 
-상시 백업은 위 자동 일일 백업(`data/backups/`, 7일치)과 **USB 미러**(수동, 위처럼 봇을 멈춘 뒤 복사)이고 로컬 `.bak`은 마이그레이션·수동 DB 수정 직전에만 만드는
+상시 백업은 위 자동 일일 백업(`data/backups/`, 7일치)과 **USB 미러**(수동, 위 명령으로 만든 파일을 복사)이고 로컬 `.bak`은 마이그레이션·수동 DB 수정 직전에만 만드는
 작업용이다. 작업이 끝나고 USB 복사가 한 번 지나가면 로컬 `.bak`은 지운다(2026-09-07 정책).

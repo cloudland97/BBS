@@ -1,16 +1,19 @@
+import ast
 import io
 import re
 import sys
+import textwrap
 import tokenize
+import warnings
 from pathlib import Path
 
 from _hook_util import HANGUL, block, log_block, read_payload
 
 TRIPLE_QUOTED = re.compile(r'("""|\'\'\')(.*?)\1', re.S)
 QUOTED = re.compile(r"""("[^"\n]*"|'[^'\n]*')""")
-LOG_CALL = re.compile(
-    r"\b(?:logger|logging|log)\.(?:debug|info|warning|error|critical|exception)\("
-)
+LOG_NAMES = ("logger", "logging", "log")
+LOG_METHODS = ("debug", "info", "warning", "error", "critical", "exception")
+LOG_CALL = re.compile(rf"\b(?:{'|'.join(LOG_NAMES)})\.(?:{'|'.join(LOG_METHODS)})\(")
 
 
 def _scan_tokens(text: str) -> list:
@@ -36,11 +39,68 @@ def _scan_fallback(text: str) -> list:
     return hits
 
 
-def find_hits(text: str) -> list:
+def _parse(text: str) -> ast.Module | None:
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return ast.parse(textwrap.dedent(text))
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None
+
+
+def _is_log_call(node: ast.AST) -> bool:
+    if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+        return False
+    owner = node.func.value
+    name = getattr(owner, "id", None) or getattr(owner, "attr", None)
+    return name in LOG_NAMES and node.func.attr in LOG_METHODS
+
+
+def _scan_ast(tree: ast.Module, whole_file: bool) -> list:
+    nodes = []
+    for node in ast.walk(tree):
+        if _is_log_call(node):
+            nodes += ast.walk(node)
+        elif isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) or (
+            # An edit fragment that is only a string literal parses as a module docstring.
+            whole_file and isinstance(node, ast.Module)
+        ):
+            if node.body and isinstance(node.body[0], ast.Expr):
+                nodes.append(node.body[0].value)
+    return [
+        (n.lineno, n.value.strip()[:60])
+        for n in nodes
+        if isinstance(n, ast.Constant) and isinstance(n.value, str) and HANGUL.search(n.value)
+    ]
+
+
+def _scan_log_calls(text: str) -> list:
+    hits = []
+    for m in LOG_CALL.finditer(text):
+        if "#" in QUOTED.sub("", text[text.rfind("\n", 0, m.start()) + 1 : m.start()]):
+            continue
+        first_line = text.count("\n", 0, m.start())
+        depth = 0
+        try:
+            for tok in tokenize.generate_tokens(io.StringIO(text[m.start() :]).readline):
+                if tok.type == tokenize.OP:
+                    depth += (tok.string in "([{") - (tok.string in ")]}")
+                    if depth == 0 and tok.string == ")":
+                        break
+                elif HANGUL.search(tok.string):
+                    hits.append((first_line + tok.start[0], tok.string.strip()[:60]))
+        except (tokenize.TokenError, SyntaxError):
+            continue
+    return hits
+
+
+def find_hits(text: str, whole_file: bool = True) -> list:
     try:
         hits = _scan_tokens(text)
     except (tokenize.TokenError, SyntaxError, IndentationError):
         hits = _scan_fallback(text)
+    tree = _parse(text)
+    hits += _scan_log_calls(text) if tree is None else _scan_ast(tree, whole_file)
     for lineno, line in enumerate(text.split("\n"), start=1):
         if LOG_CALL.search(line) and HANGUL.search(line):
             hits.append((lineno, line.strip()[:60]))
@@ -62,7 +122,7 @@ def check(payload: dict) -> tuple:
         text = tool_input.get("content" if tool == "Write" else "new_string", "")
         if not isinstance(text, str):
             return 0, None
-        hits = find_hits(text)
+        hits = find_hits(text, whole_file=tool == "Write")
         if not hits:
             return 0, None
         listed = "\n".join(f"  line {n}: {s}" for n, s in hits[:5])

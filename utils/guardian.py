@@ -104,14 +104,6 @@ def _window_drop(uid: int | None) -> None:
         del _user_counts[uid]
 
 
-def _reset_cmd_window() -> None:
-    global _anonymous_count, _capped_total
-    _global_cmd_times.clear()
-    _user_counts.clear()
-    _anonymous_count = 0
-    _capped_total = 0
-
-
 def _record_and_count(uid: int | None = None) -> int:
     now = datetime.now(timezone.utc)
     cutoff = now - timedelta(seconds=GLOBAL_RATE_WINDOW)

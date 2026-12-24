@@ -45,7 +45,7 @@ def test_an_unreadable_spurs_calendar_does_not_stop_the_f1_reminder(monkeypatch)
         return f1 if url == sports.F1_ICS_URL else _BROKEN[0]
 
     monkeypatch.setattr(sports, "F1_ICS_URL", "https://calendar.test/f1.ics")
-    monkeypatch.setattr(sports, "F1_SKIP_GPS", set())
+    monkeypatch.setattr(ics, "F1_SKIP_GPS", set())
     monkeypatch.setattr(sports, "fetch_ics_bytes_cached", _ics)
     monkeypatch.setattr(sports, "get_subscribers_for_source", lambda _s: [1])
     ctx = LoopCtx(with_presence=True)

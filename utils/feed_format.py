@@ -91,7 +91,7 @@ def _fmt_morning(data) -> str:
     if wx:
         from utils.morning_format import _kma_icon
 
-        seoul_sky = f"{_kma_icon(wx.get('sky'), wx.get('pty'))} {_fmt_daily_temps(wx)}"
+        seoul_sky = f"{_kma_icon(wx.get('sky'), wx.get('day_pty'))} {_fmt_daily_temps(wx)}"
     aq: MorningAir | None = data.get("aq")
     cells = [
         _city_cells(_t("feed_city_seoul"), seoul_sky, aq),

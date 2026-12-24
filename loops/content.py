@@ -28,7 +28,7 @@ from utils import (
 from utils import failure_alert
 from utils.market_fetch import fetch_market_data
 from utils.db_storage import clear_notification_sent, mark_notification_sent
-from utils.ark_fetch import warm_ark_panel_data
+from utils.ark_fetch import ark_averages_empty, warm_ark_panel_data
 from utils.market_views import warm_click_stores
 from utils.decorators import loop_error_handler
 from utils.tasks import fire_and_forget
@@ -284,18 +284,19 @@ async def _send_today_schedule(
 
 
 _missing_feed_channels: dict[int, str] = {}
-_ark_panel_warmed = False
+_click_stores_warmed = False
 
 
 @tasks.loop(minutes=10)
 @loop_error_handler("feed_loop")
 async def feed_loop():
-    global _ark_panel_warmed
+    global _click_stores_warmed
     if _ctx is None:
         return
-    if not _ark_panel_warmed:
-        _ark_panel_warmed = True
+    if ark_averages_empty():
         fire_and_forget(warm_ark_panel_data(), "ark_panel_boot_warm")
+    if not _click_stores_warmed:
+        _click_stores_warmed = True
         fire_and_forget(warm_click_stores(), "click_stores_boot_warm")
     now = datetime.now(KST)
     h, m = map(int, FEED_ALERT_TIME.split(":"))

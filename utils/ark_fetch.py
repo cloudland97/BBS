@@ -2,6 +2,7 @@ import asyncio
 import logging
 import math
 import time
+from collections.abc import Iterable
 from datetime import datetime, timedelta
 
 import aiohttp
@@ -18,7 +19,7 @@ from config import (
 from utils.cache import SingleFlight, TTLCache, TTLKeyCache
 from utils.tasks import fire_and_forget
 from utils.ark_stockcircle import (
-    _scrape_stockcircle_top,
+    _scrape_stockcircle_avgs,
     _fetch_cathiesark_combined_holdings,
     _fetch_cathiesark_trades,
 )
@@ -42,6 +43,8 @@ _arkfunds_last_check: float = 0.0
 _ARKFUNDS_CHECK_INTERVAL = 300
 _estimate_slots = asyncio.Semaphore(6)
 _OLD_TICKERS = {"XYZ": "SQ"}
+# Held on foreign exchanges: Yahoo knows the bare ticker as nothing, or as another company (AIR).
+_NOT_US_LISTED = {"AIR", "HO", "6301", "ADYEN", "2618"}
 _ARKFUNDS_PING_URL = "https://arkfunds.io/api/v2/etf/profile?symbol=ARKK"
 
 
@@ -94,33 +97,67 @@ def _tp_cache_set(key: tuple[str, str], price: float) -> None:
     _tp_cache[key] = price
 
 
+async def _yahoo_chart(
+    session: aiohttp.ClientSession, ticker: str, query: str, timeout=T_FAST
+) -> dict:
+    """Daily chart; {} when Yahoo has no data for the ticker or dates. Raises on other failures."""
+    url = f"https://query2.finance.yahoo.com/v8/finance/chart/{ticker}?interval=1d&{query}"
+    async with session.get(url, headers=YF_HEADERS, timeout=timeout) as r:
+        if r.status in (400, 404):
+            return {}
+        r.raise_for_status()
+        data = await r.json(content_type=None)
+    return data["chart"]["result"][0]
+
+
+def _chart_closes(chart: dict) -> list:
+    # Without any session in range Yahoo sends a quote with no "close" and no "timestamp".
+    return chart["indicators"]["quote"][0].get("close", []) if chart else []
+
+
 async def _fetch_historical_close(
     session: aiohttp.ClientSession, ticker: str, date: str
 ) -> float | None:
     key = (ticker, date)
     if key in _tp_cache:
         return _tp_cache[key]
-    try:
-        # ARK trade dates are US market dates, so anchor the window to ET rather
-        # than to whatever zone the host happens to run in.
-        dt = datetime.strptime(date, "%Y-%m-%d").replace(tzinfo=ET)
-        p1 = int(dt.timestamp())
-        p2 = p1 + 86400 * 4
-        url = (
-            f"https://query2.finance.yahoo.com/v8/finance/chart/{ticker}"
-            f"?interval=1d&period1={p1}&period2={p2}"
-        )
-        async with session.get(url, headers=YF_HEADERS, timeout=T_FAST) as r:
-            data = await r.json(content_type=None)
-            closes = data["chart"]["result"][0]["indicators"]["quote"][0]["close"]
-            for c in closes:
-                if c is not None:
-                    price = round(c, 2)
-                    _tp_cache_set(key, price)
-                    return price
-    except Exception as e:
-        logger.debug("YF trade price fetch failed for %s: %s", key, e)
+    # ARK trade dates are US market dates, so anchor the window to ET rather
+    # than to whatever zone the host happens to run in.
+    dt = datetime.strptime(date, "%Y-%m-%d").replace(tzinfo=ET)
+    p1 = int(dt.timestamp())
+    p2 = p1 + 86400 * 4
+    chart = await _yahoo_chart(session, ticker, f"period1={p1}&period2={p2}")
+    for c in _chart_closes(chart):
+        if c is not None:
+            price = round(c, 2)
+            _tp_cache_set(key, price)
+            return price
     return None
+
+
+def _warn_failures(what: str, failed: dict, total: int) -> None:
+    if failed:
+        key, reason = next(iter(failed.items()))
+        logger.warning(
+            "ARK %s: %d of %d failed, first %s: %s", what, len(failed), total, key, reason
+        )
+
+
+async def _fetch_closes(pairs: Iterable[tuple[str, str]]) -> tuple[dict, bool]:
+    """(prices, complete). A pair Yahoo has no close for is absent but does not count as a gap."""
+    pairs = [p for p in pairs if p[0] not in _NOT_US_LISTED]
+    session = _get_session()
+    outcomes = await asyncio.gather(
+        *[_fetch_historical_close(session, t, d) for t, d in pairs], return_exceptions=True
+    )
+    failed = {
+        p: f"{type(o).__name__} {o}"
+        for p, o in zip(pairs, outcomes)
+        if isinstance(o, BaseException)
+    }
+    _warn_failures("trade price fetch", failed, len(pairs))
+    prices = {p: o for p, o in zip(pairs, outcomes) if p not in failed and o is not None}
+    return prices, not failed
 
 
 def _trade_price_pairs(by_etf: dict, dates: list) -> set[tuple[str, str]]:
@@ -133,110 +170,173 @@ def _trade_price_pairs(by_etf: dict, dates: list) -> set[tuple[str, str]]:
     }
 
 
-async def _fetch_trade_prices(by_etf: dict, dates: list, held: tuple[str, ...] = ()) -> dict:
-    pairs = _trade_price_pairs(by_etf, dates) | {(t, d) for t in held for d in dates}
-    if not pairs:
-        return {}
+async def _fetch_trade_prices(by_etf: dict, dates: list) -> dict:
+    prices, _complete = await _fetch_closes(_trade_price_pairs(by_etf, dates))
+    return prices
 
-    async def _one(session, ticker, date):
-        price = await _fetch_historical_close(session, ticker, date)
-        return (ticker, date), price
 
-    session = _get_session()
-    outcomes = await asyncio.gather(
-        *[_one(session, t, d) for t, d in pairs], return_exceptions=True
-    )
-
-    return {k: v for o in outcomes if isinstance(o, tuple) for k, v in [o] if v is not None}
+def _day_of(ts: int) -> str:
+    return datetime.fromtimestamp(ts, ET).date().isoformat()
 
 
 async def _fetch_latest_close(
     session: aiohttp.ClientSession, ticker: str
 ) -> tuple[float, str] | None:
-    url = f"https://query2.finance.yahoo.com/v8/finance/chart/{ticker}?interval=1d&range=5d"
-    try:
-        async with session.get(url, headers=YF_HEADERS, timeout=T_FAST) as r:
-            data = await r.json(content_type=None)
-            result = data["chart"]["result"][0]
-            closes = result["indicators"]["quote"][0]["close"]
-            for ts, c in reversed(list(zip(result["timestamp"], closes))):
-                if c is not None:
-                    return float(c), datetime.fromtimestamp(ts, ET).date().isoformat()
-    except Exception as e:
-        logger.debug("YF latest close fetch failed for %s: %s", ticker, e)
+    chart = await _yahoo_chart(session, ticker, "range=5d")
+    for ts, c in reversed(list(zip(chart.get("timestamp", []), _chart_closes(chart)))):
+        if c is not None:
+            return float(c), _day_of(ts)
     return None
 
 
 async def fetch_latest_closes(tickers: list[str]) -> dict[str, tuple[float, str]]:
-    if not tickers:
-        return {}
+    tickers = [t for t in tickers if t not in _NOT_US_LISTED]
     session = _get_session()
     outcomes = await asyncio.gather(
         *[_fetch_latest_close(session, t) for t in tickers], return_exceptions=True
     )
+    failed = {
+        t: f"{type(o).__name__} {o}"
+        for t, o in zip(tickers, outcomes)
+        if isinstance(o, BaseException)
+    }
+    _warn_failures("latest close fetch", failed, len(tickers))
     return {t: o for t, o in zip(tickers, outcomes) if isinstance(o, tuple)}
 
 
-async def _estimate_avg_cost(ticker: str, held: int) -> float | None:
-    """Moving average cost at the close; None when the trades (from 2020-09) sum to less than held."""
+async def _estimate_avg_cost(
+    ticker: str, held: int, day: str, day_trades: list[dict]
+) -> float | None:
+    """Moving average cost after `day`; None when the trades (from 2020-09) sum to less than held,
+    or when held is unknown. Raises when a source cannot be read."""
+    if not held:
+        return None
     session = _get_session()
     trades_url = "https://arkfunds.io/api/v2/stock/trades?date_from=2014-01-01&limit=5000&symbol="
-    chart_url = (
-        f"https://query2.finance.yahoo.com/v8/finance/chart/{ticker}"
-        "?interval=1d&range=10y&events=split"
-    )
+    async with _estimate_slots:
+        rows = []
+        for symbol in filter(None, (ticker, _OLD_TICKERS.get(ticker))):
+            async with session.get(trades_url + symbol, headers=YF_HEADERS, timeout=T_SLOW) as r:
+                r.raise_for_status()
+                rows += (await r.json(content_type=None))["trades"]
+        chart = await _yahoo_chart(session, ticker, "range=10y&events=split", timeout=T_SLOW)
+
+    # Trades after `day` would be counted again when the next day is rolled onto this average.
+    rows = [t for t in rows if t["date"] <= day]
+    if all(t["date"] < day for t in rows):
+        rows += day_trades  # cathiesark can list a day before arkfunds does
+    closes = {
+        _day_of(ts): close
+        for ts, close in zip(chart.get("timestamp", []), _chart_closes(chart))
+        if close
+    }
+    # Yahoo closes are split-adjusted, ARK share counts are not.
+    splits = [
+        (_day_of(s["date"]), s["numerator"] / s["denominator"])
+        for s in chart.get("events", {}).get("splits", {}).values()
+    ]
+    trades = [
+        (t["date"], t["direction"].strip().upper() == "SELL", t["shares"] or 0)
+        for t in rows
+        if t["fund"] in ARK_ETFS
+    ]
+    net = cost = 0.0
+    for day, is_sell, n in sorted(trades):
+        n *= math.prod(ratio for split_day, ratio in splits if day < split_day)
+        if is_sell:
+            cost *= max(0.0, 1 - n / net) if net else 0.0
+            net = max(0.0, net - n)
+        elif day in closes:
+            net += n
+            cost += n * closes[day]
+    return cost / net if net and net >= held * 0.99 else None
+
+
+# Total for one batch of averages; stays far below the 180 s ark_loop limit.
+_AVG_BUDGET_S = 60
+# ticker -> (trade date, shares held, average or None when no source has one)
+_avg_store: dict[str, tuple[str, int, float | None]] = {}
+
+
+def _day_trades(data: dict) -> dict[str, list[dict]]:
+    rows: dict[str, list[dict]] = {}
+    for by_date in data["by_etf"].values():
+        for t in by_date.get(data["dates"][0], []):
+            rows.setdefault(t.get("ticker"), []).append(t)
+    return rows
+
+
+def _current_avgs(data: dict) -> dict[str, float]:
+    """Stored averages, with this day's trades applied to those from an earlier day. The rolled
+    values never go into _avg_store, so no refresh or rebuild can count a trade twice."""
+    day, traded = data["dates"][0], _day_trades(data)
+    avgs: dict[str, float] = {}
+    for ticker, row in data["combined_holdings"].items():
+        stored_day, stored_held, avg = _avg_store.get(ticker, ("", 0, None))
+        rows = traded.get(ticker, []) if stored_day < day else []
+        bought = sum(t.get("shares") or 0 for t in rows if t["direction"] == "BUY")
+        before = row["shares"] - bought
+        before += sum(t.get("shares") or 0 for t in rows if t["direction"] == "SELL")
+        # A count the trades do not explain means a split or a reopened position.
+        if not stored_held * 0.7 <= before <= stored_held * 1.4:
+            avg = None
+        if bought:
+            close = data["trade_prices"].get((ticker, day))
+            is_new = not stored_held and before < row["shares"] * 0.1
+            if close and avg:
+                avg = (avg * before + close * bought) / (before + bought)
+            else:
+                avg = close if is_new else None
+        if avg:
+            avgs[ticker] = avg
+    return avgs
+
+
+async def _refresh_avgs(tickers: list[str], data: dict) -> bool:
+    """Bring _avg_store up to date for this trade date. False when a source failed; those tickers
+    keep their previous average instead of switching to stockcircle's different basis."""
+    combined, day, traded = data["combined_holdings"], data["dates"][0], _day_trades(data)
+    wanted = {t: combined[t]["shares"] for t in tickers if t not in _NOT_US_LISTED}
+    todo = {t: held for t, held in wanted.items() if _avg_store.get(t, ())[:2] != (day, held)}
+    if not todo:
+        return True
+
+    fallback = asyncio.ensure_future(_scrape_stockcircle_avgs())
+    estimates = {
+        t: asyncio.ensure_future(_estimate_avg_cost(t, held, day, traded.get(t, [])))
+        for t, held in todo.items()
+    }
+    tasks = [fallback, *estimates.values()]
     try:
-        async with _estimate_slots:
-            rows = []
-            for symbol in filter(None, (ticker, _OLD_TICKERS.get(ticker))):
-                async with session.get(
-                    trades_url + symbol, headers=YF_HEADERS, timeout=T_SLOW
-                ) as r:
-                    r.raise_for_status()
-                    rows += (await r.json(content_type=None))["trades"]
-            async with session.get(chart_url, headers=YF_HEADERS, timeout=T_SLOW) as r:
-                chart = (await r.json(content_type=None))["chart"]["result"][0]
-        rows = [t for t in rows if t["fund"] in ARK_ETFS]
+        await asyncio.wait(tasks, timeout=_AVG_BUDGET_S)
+    finally:
+        for task in tasks:
+            task.cancel()
+    known, *outcomes = await asyncio.gather(*tasks, return_exceptions=True)
+    if isinstance(known, BaseException):
+        known = {}
 
-        def day_of(ts: int) -> str:
-            return datetime.fromtimestamp(ts, ET).date().isoformat()
+    failed: dict[str, str] = {}
+    for ticker, outcome in zip(estimates, outcomes):
+        if isinstance(outcome, BaseException):
+            failed[ticker] = f"{type(outcome).__name__} {outcome}"
+            continue
+        avg = outcome or known.get(ticker) or known.get(_OLD_TICKERS.get(ticker))
+        if avg is None and not known:
+            failed[ticker] = "no trade history and stockcircle unavailable"
+            continue
+        _avg_store[ticker] = (day, todo[ticker], avg)
+    _warn_failures("average cost lookup", failed, len(todo))
 
-        closes = {
-            day_of(ts): close
-            for ts, close in zip(chart["timestamp"], chart["indicators"]["quote"][0]["close"])
-            if close
-        }
-        # Yahoo closes are split-adjusted, ARK share counts are not.
-        splits = [
-            (day_of(s["date"]), s["numerator"] / s["denominator"])
-            for s in chart.get("events", {}).get("splits", {}).values()
-        ]
-        trades = [
-            (t["date"], t["direction"].strip().upper() == "SELL", t["shares"] or 0) for t in rows
-        ]
-        net = cost = 0.0
-        for day, is_sell, n in sorted(trades):
-            n *= math.prod(ratio for split_day, ratio in splits if day < split_day)
-            if is_sell:
-                cost *= max(0.0, 1 - n / net) if net else 0.0
-                net = max(0.0, net - n)
-            elif day in closes:
-                net += n
-                cost += n * closes[day]
-        return cost / net if net and net >= held * 0.99 else None
-    except Exception as e:
-        logger.warning("ARK average estimate failed (%s): %s %s", ticker, type(e).__name__, e)
-        return None
+    from utils.failure_alert import record_failure, record_success
 
-
-async def _avg_costs(known: dict, top: tuple[str, ...], combined: dict) -> dict[str, float]:
-    avg = dict(known)
-    for ticker, listed_as in _OLD_TICKERS.items():
-        if listed_as in avg:
-            avg.setdefault(ticker, avg[listed_as])
-    held = [combined[t].get("shares", 0) for t in top]
-    estimates = await asyncio.gather(*map(_estimate_avg_cost, top, held))
-    return avg | {t: price for t, price in zip(top, estimates) if price}
+    # Against wanted, not todo: a retry of the one ticker that keeps failing is not a dead source.
+    if len(failed) == len(wanted):
+        ticker, reason = next(iter(failed.items()))
+        record_failure("ARK averages", after_s=2 * 60 * 60, detail=f"{ticker} {reason}"[:120])
+    else:
+        record_success("ARK averages")
+    return not failed
 
 
 def _ark_shape_failure(key: str, etf: str) -> None:
@@ -301,7 +401,6 @@ async def _fetch_ark_etf_holdings(
             return {
                 h["ticker"]: {
                     "shares": h.get("shares", 0),
-                    "weight": h.get("weight", 0.0),
                     "market_value": h.get("market_value", 0.0),
                 }
                 for h in rows
@@ -314,12 +413,26 @@ async def _fetch_ark_etf_holdings(
 
 
 def _combined_from_holdings(holdings: dict[str, dict]) -> dict[str, dict]:
-    agg: dict[str, float] = {}
+    agg: dict[str, dict] = {}
     for etf_holdings in holdings.values():
         for ticker, h in (etf_holdings or {}).items():
-            agg[ticker] = agg.get(ticker, 0.0) + (h.get("market_value") or 0.0)
-    ranked = sorted(agg.items(), key=lambda kv: kv[1], reverse=True)
-    return {ticker: {"rank": i + 1, "market_value": mv} for i, (ticker, mv) in enumerate(ranked)}
+            # arkfunds appends an exchange code to some tickers ("SYM UQ").
+            row = agg.setdefault(ticker.split(" ")[0], {"market_value": 0.0, "shares": 0})
+            row["market_value"] += h.get("market_value") or 0.0
+            row["shares"] += h.get("shares") or 0
+    ranked = sorted(agg.items(), key=lambda kv: kv[1]["market_value"], reverse=True)
+    return {ticker: {"rank": i + 1, **row} for i, (ticker, row) in enumerate(ranked)}
+
+
+def _refine_shares(combined: dict[str, dict], holdings: dict[str, dict]) -> None:
+    # arkfunds has exact counts but can serve a fund's holdings months late, so its sum counts only
+    # when it fits the rounded page.
+    exact = _combined_from_holdings(holdings)
+    for ticker, row in combined.items():
+        low, high = row["shares_range"]
+        shares = exact.get(ticker, {}).get("shares", 0)
+        if low <= shares <= high:
+            row["shares"] = shares
 
 
 async def _fetch_ark_raw(lookback_days: int, date_selector) -> dict:
@@ -366,17 +479,18 @@ async def _fetch_ark_raw(lookback_days: int, date_selector) -> dict:
 
             record_success("arkfunds.io stale")
 
-    # arkfunds.io lags 1-2+ days behind cathiesark.com; add only dates arkfunds has no row for.
+    # arkfunds.io lags 1-2+ days behind cathiesark.com and can skip a day for good (2026-12-18);
+    # add only dates arkfunds has no row for.
     # Whole dates only: the sources spell some tickers differently (ETHQ.U vs ETHQ, 2026-12-08).
     extra = await _fetch_cathiesark_trades(session)
     if extra:
-        af_newest = max((t["date"] for t in all_trades if t.get("date")), default="")
+        af_dates = {t.get("date") for t in all_trades}
         # The page is the latest ~100 rows, so its oldest date can be cut short.
         page_oldest = min(r["date"] for r in extra)
         candidates = [
             r
             for r in extra
-            if r["date"] > af_newest
+            if r["date"] not in af_dates
             and r["date"] > page_oldest
             and r["date"] >= date_from
             and r["fund"] in ARK_ETFS
@@ -408,7 +522,7 @@ async def _fetch_ark_raw(lookback_days: int, date_selector) -> dict:
         for date in by_etf[etf]:
             by_etf[etf][date].sort(key=lambda x: x.get("etf_percent", 0) or 0, reverse=True)
 
-    return {"dates": dates, "by_etf": by_etf, "holdings": holdings}
+    return {"dates": dates, "by_etf": by_etf, "holdings": holdings, "seen_dates": all_dates}
 
 
 _PANEL_TTL_S = 86400
@@ -460,14 +574,11 @@ async def fetch_ark_extended_trades() -> dict:
         global _extended_last
         full = await _fetch_ark_raw_cached(30)
         result = _select_dates(full, lambda dates: dates[1:])
-        result["trade_prices"] = await _fetch_trade_prices(
-            result.get("by_etf", {}), result.get("dates", [])
+        result["trade_prices"], priced = await _fetch_closes(
+            _trade_price_pairs(result["by_etf"], result["dates"])
         )
-        pair_count = len(_trade_price_pairs(result.get("by_etf", {}), result.get("dates", [])))
-        priced_fully = len(result["trade_prices"]) >= pair_count
         if gen == _panel_gen and not result.get("failed") and result.get("dates"):
-            # A pair Yahoo never prices (delisted, OTC) must not force a refetch on every press.
-            _extended_cache.set("extended", result, ttl=None if priced_fully else 60)
+            _extended_cache.set("extended", result, ttl=None if priced else 60)
             _extended_last = (gen, result)
         return result
 
@@ -477,10 +588,64 @@ async def fetch_ark_extended_trades() -> dict:
     return await _extended_flight.run(("extended", gen), _run)
 
 
-async def fetch_ark_trades() -> dict:
+# Data with gaps (a failed price, average or holdings page) is refetched this often, not daily.
+_GAP_RETRY_S = 600
+_avg_flight = SingleFlight()
+
+
+def _top_tickers(combined: dict) -> list[str]:
+    return sorted(combined, key=lambda t: combined[t]["rank"])[:ARK_TOP_ROWS]
+
+
+async def _rebuild_day(prev: dict | None) -> dict:
     global _panel_gen
+    result = await _fetch_ark_raw(lookback_days=14, date_selector=lambda dates: dates[:1])
+    if result.get("failed") or not result.get("dates"):
+        # Not cached: a failed 20:00 run must not freeze an empty ARK message until the next evening.
+        logger.warning("ark trades fetch returned no dates - result not cached")
+        return result
+
+    day = result["dates"][0]
+    combined = await _fetch_cathiesark_combined_holdings(_get_session())
+    from_page = bool(combined)
+    # A retry fills gaps; it must not bring back an older day or arkfunds' incomplete share counts.
+    if prev is not None and (day < prev["dates"][0] or (prev["from_page"] and not from_page)):
+        return prev
+    if from_page:
+        _refine_shares(combined, result["holdings"])
+    else:
+        combined = _combined_from_holdings(result["holdings"])
+        logger.info(
+            "combined holdings rebuilt from arkfunds per-ETF data (%d tickers)", len(combined)
+        )
+    pairs = _trade_price_pairs(result["by_etf"], [day]) | {(t, day) for t in _top_tickers(combined)}
+    result["trade_prices"], priced = await _fetch_closes(pairs)
+    result["combined_holdings"] = combined
+    result["from_page"] = from_page
+    result["avg_costs"] = _current_avgs(result)
+    result["avgs_due"] = 0.0
+    result["retry_at"] = math.inf if from_page and priced else time.monotonic() + _GAP_RETRY_S
+
+    # A retry that outlived the entry it was meant to repair must not replace a newer one.
+    if _ark_trades_cache.get() is not prev:
+        return result
+    _ark_trades_cache.set(result)
+    if prev is None or prev["dates"] != result["dates"]:
+        _panel_gen += 1
+        _raw_cache.clear()
+        _extended_cache.clear()
+        _recent_tickers_cache.clear()
+    fire_and_forget(warm_ark_panel_data(), "ark_panel_warm")
+    return result
+
+
+async def _latest_day() -> dict:
     cached = _ark_trades_cache.get()
     if cached is not None:
+        now = time.monotonic()
+        if now >= cached["retry_at"]:
+            cached["retry_at"] = now + _GAP_RETRY_S
+            fire_and_forget(_rebuild_day(cached), "ark_day_retry")
         return cached
 
     # Bounded wait for the lock — protects ark_loop from hanging indefinitely if a
@@ -490,77 +655,76 @@ async def fetch_ark_trades() -> dict:
     except asyncio.TimeoutError:
         logger.warning("fetch_ark_trades: lock acquire timed out after 120s, returning empty")
         return {"dates": [], "by_etf": {}, "holdings": {}}
-
     try:
-        cached = _ark_trades_cache.get()
-        if cached is not None:
-            return cached
-
-        result = await _fetch_ark_raw(
-            lookback_days=14,
-            date_selector=lambda dates: dates[:1],
-        )
-        sc, combined = await asyncio.gather(
-            _scrape_stockcircle_top(),
-            _fetch_cathiesark_combined_holdings(_get_session()),
-        )
-        if not combined:
-            combined = _combined_from_holdings(result.get("holdings", {}))
-            if combined:
-                logger.info(
-                    "combined holdings rebuilt from arkfunds per-ETF data (%d tickers)",
-                    len(combined),
-                )
-        result["combined_holdings"] = combined
-        top = tuple(sorted(combined, key=lambda t: combined[t]["rank"])[:ARK_TOP_ROWS])
-        result["trade_prices"], result["avg_costs"] = await asyncio.gather(
-            _fetch_trade_prices(result.get("by_etf", {}), result.get("dates", []), top),
-            _avg_costs(sc.get("avg", {}), top, combined),
-        )
-        if result.get("dates"):
-            _ark_trades_cache.set(result)
-            _panel_gen += 1
-            _raw_cache.clear()
-            _extended_cache.clear()
-            _recent_tickers_cache.clear()
-            fire_and_forget(warm_ark_panel_data(), "ark_panel_warm")
-        else:
-            # No dates means the scrape came back empty; skip the cache write so a
-            # failed 20:00 run does not freeze an empty ARK message until the next evening.
-            logger.warning("ark trades fetch returned no dates - result not cached")
-        return result
+        return _ark_trades_cache.get() or await _rebuild_day(None)
     finally:
         _ark_trades_lock.release()
 
 
+async def _fill_avgs(data: dict) -> None:
+    async def _run() -> None:
+        complete = await _refresh_avgs(_top_tickers(data["combined_holdings"]), data)
+        data["avg_costs"] = _current_avgs(data)
+        data["avgs_due"] = math.inf if complete else time.monotonic() + _GAP_RETRY_S
+
+    if time.monotonic() >= data["avgs_due"]:
+        await _avg_flight.run(id(data), _run)
+
+
+def ark_averages_empty() -> bool:
+    return not _avg_store
+
+
+async def wait_for_first_averages(data: dict, timeout: float) -> None:
+    if ark_averages_empty():
+        try:
+            await asyncio.wait_for(_fill_avgs(data), timeout)
+        except TimeoutError:
+            logger.warning("ARK averages not ready after %.0fs", timeout)
+
+
+async def fetch_ark_trades(*, wait_averages: bool = True) -> dict:
+    """Latest trade day. Averages come from the last run and refresh in the background; only a
+    caller that has none at all (first use after a restart) waits, unless wait_averages is False."""
+    data = await _latest_day()
+    if data.get("dates") and time.monotonic() >= data["avgs_due"]:
+        if wait_averages and ark_averages_empty():
+            await _fill_avgs(data)
+        else:
+            fire_and_forget(_fill_avgs(data), "ark_averages")
+    return data
+
+
 _ranking_flight = SingleFlight()
-_ranking_last: tuple[int, dict] | None = None
+_ranking_last: tuple[dict, dict, float] | None = None
 
 
 async def fetch_ark_ranking() -> dict:
     data = await fetch_ark_trades()
-    gen = _panel_gen
-    if _ranking_last is not None and _ranking_last[0] == gen:
-        return _ranking_last[1]
+    if not data.get("dates"):
+        return data
 
     async def _run() -> dict:
         global _ranking_last
-        combined = data.get("combined_holdings", {})
-        rest = tuple(t for t in combined if combined[t]["rank"] > ARK_TOP_ROWS)
-        prices, avg = await asyncio.gather(
-            _fetch_trade_prices({}, data.get("dates", []), rest),
-            _avg_costs(data.get("avg_costs", {}), rest, combined),
+        await _fill_avgs(data)
+        combined, day = data["combined_holdings"], data["dates"][0]
+        rest = [t for t in combined if combined[t]["rank"] > ARK_TOP_ROWS]
+        (prices, priced), averaged = await asyncio.gather(
+            _fetch_closes({(t, day) for t in rest}), _refresh_avgs(rest, data)
         )
-        result = {
-            **data,
-            "trade_prices": data.get("trade_prices", {}) | prices,
-            "avg_costs": avg,
-        }
-        if gen == _panel_gen and result.get("dates"):
-            _ranking_last = (gen, result)
+        result = {**data, "trade_prices": data["trade_prices"] | prices}
+        result["avg_costs"] = _current_avgs(result)
+        complete = priced and averaged and data["avgs_due"] == math.inf
+        retry_at = math.inf if complete else time.monotonic() + _GAP_RETRY_S
+        _ranking_last = (data, result, retry_at)
         return result
 
-    return await _ranking_flight.run(gen, _run)
+    last = _ranking_last
+    if last is not None and last[0] is data:
+        if time.monotonic() >= last[2]:
+            fire_and_forget(_ranking_flight.run(id(data), _run), "ark_ranking_retry")
+        return last[1]
+    return await _ranking_flight.run(id(data), _run)
 
 
 _recent_tickers_cache = TTLKeyCache(_PANEL_TTL_S)
@@ -627,18 +791,8 @@ async def fetch_ark_ticker_trades(ticker: str, lookback_days: int = 30) -> list[
                     all_trades.append({**t, "_etf": etf})
     all_trades.sort(key=lambda x: x.get("date", ""), reverse=True)
 
-    pairs = list({(ticker, t["date"]) for t in all_trades if t.get("date")})
-    if pairs:
-        session = _get_session()
-        outcomes = await asyncio.gather(
-            *[_fetch_historical_close(session, tkr, d) for tkr, d in pairs],
-            return_exceptions=True,
-        )
-        price_map: dict[tuple[str, str], float] = {}
-        for (tkr, d), outcome in zip(pairs, outcomes):
-            if isinstance(outcome, float):
-                price_map[(tkr, d)] = outcome
-        for t in all_trades:
-            t["_price"] = price_map.get((ticker, t.get("date")))
+    prices, _complete = await _fetch_closes({(ticker, t["date"]) for t in all_trades})
+    for t in all_trades:
+        t["_price"] = prices.get((ticker, t["date"]))
 
     return all_trades

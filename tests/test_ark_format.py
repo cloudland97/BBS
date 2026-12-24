@@ -14,6 +14,6 @@ class TestCombinedFromHoldings:
         }
         combined = _combined_from_holdings(holdings)
 
-        assert combined["TSLA"] == {"rank": 1, "market_value": 700.0}
+        assert combined["TSLA"] == {"rank": 1, "market_value": 700.0, "shares": 13}
         assert combined["HOOD"]["rank"] == 2
         assert combined["COIN"]["rank"] == 3

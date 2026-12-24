@@ -120,7 +120,7 @@ async def _sec_get(
             _rec_edgar_success(what)
             return body
     except Exception as e:
-        logger.warning("EDGAR %s fetch failed (%s): %s", what, url, e)
+        logger.warning("EDGAR %s fetch failed (%s): %s %s", what, url, type(e).__name__, e)
         _rec_edgar_failure(what, f"{type(e).__name__}: {e}")
         return None
 
@@ -174,6 +174,7 @@ async def _fetch_text(
     text = re.sub(r"<[^>]+>", " ", raw)
     text = re.sub(r"&nbsp;", " ", text)
     text = re.sub(r"&amp;", "&", text)
+    text = re.sub(r"&(?:#821[12]|#x201[34]|[mn]dash);", "-", text, flags=re.IGNORECASE)
     text = re.sub(r"&#\d+;", "", text)
     return re.sub(r"\s+", " ", text)
 
@@ -234,14 +235,38 @@ def _avg_ok(qty: float | None, agg: float | None, avg: float | None) -> bool:
     )
 
 
+_BTC_FLOW_HDR = re.compile(r"BTC\s+(?:Purchased|Acquired|Sold)", re.IGNORECASE)
+
+
+def _sum_periods(periods: list[dict]) -> dict:
+    # A filing that spans a quarter end splits one week into two periods.
+    result = {k: periods[-1][k] for k in ("total_held", "total_avg_price")}
+    flows = [p for p in periods if p.get("acquired")]
+    qty = sum(p["acquired"] for p in flows)
+    if not qty:
+        return result
+    result["acquired"] = qty
+    # Purchases netted against sales have no meaningful average price.
+    one_way = len({p["acquired"] > 0 for p in flows}) == 1
+    if one_way and all("avg_price" in p for p in flows):
+        result["avg_price"] = round(sum(p["acquired"] * p["avg_price"] for p in flows) / qty, 2)
+    if qty < 0:
+        result["is_sale"] = True
+    return result
+
+
 def _parse_strategy_table(section: str) -> dict | None:
     # Header wording varies by week (8-Ks 2026-03..10, checked 2026-11-02): "BTC Acquired", "BTC
     # Purchased", "BTC Sold", "BTC Purchased / (Sold)"; flow and holdings in one row or split by "As of".
     clean = re.sub(r"\(\d\)|\*", " ", section)
+    clean = re.sub(r"[\N{EN DASH}\N{EM DASH}]", "-", clean)
     periods = []
+    earlier_unread = last_unread = False
     for chunk in re.split(r"During\s+Period", clean, flags=re.IGNORECASE)[1:]:
         if not re.search(r"\bBTC\b", chunk):
             continue
+        earlier_unread = earlier_unread or last_unread
+        last_unread = bool(_BTC_FLOW_HDR.search(chunk))
         vals: list[str] = []
         for hdr in _AVG_PRICE_HDR.finditer(chunk):
             run = _VALUE_RUN.match(chunk, hdr.end())
@@ -262,7 +287,7 @@ def _parse_strategy_table(section: str) -> dict | None:
             hold[0] < 100_000
             or abs(qty or 0) >= hold[0]
             or not _avg_ok(hold[0], hold[1], hold[2])
-            or not _avg_ok(qty, flow[1], flow[2])
+            or (any(flow) and not (qty and _avg_ok(qty, flow[1], flow[2])))
         ):
             # A shifted column window yields numbers like total_held=22; drop rather than DM them.
             logger.warning(
@@ -277,10 +302,13 @@ def _parse_strategy_table(section: str) -> dict | None:
             if qty < 0:
                 result["is_sale"] = True
         periods.append(result)
-    if not periods:
+        last_unread = False
+    if not periods or last_unread:
         return None
-    with_flow = [r for r in periods if r.get("acquired")]
-    return (with_flow or periods)[-1]
+    if earlier_unread:
+        # The total is right but the flow is not the whole week's; the caller must not send it unchecked.
+        return {**periods[-1], "unread": True}
+    return _sum_periods(periods)
 
 
 def _parse_strategy_btc(text: str) -> dict | None:
@@ -349,7 +377,7 @@ async def _iter_company_filings(
     total_prefix = f"{company_key}_total_"
     alerted_prefix = f"{company_key}_alerted_"
     last_total: int | None = None
-    totals: dict[str, int] = {}
+    totals: dict[str, int | None] = {}
     alerted: list[tuple[int, int]] = []
     if dedup:
         from utils.db_storage import (
@@ -359,12 +387,12 @@ async def _iter_company_filings(
         )
 
         sent_keys = _load_category("treasury")
-        # "{company}_total_{acc_nodash}_{total_held}" for every filing whose total parsed;
+        # "{company}_total_{acc_nodash}_{total_held}" for every BTC filing, 0 when its total is unread;
         # "{company}_alerted_{acc_nodash}_{acquired}_{total_held}" for every sent one.
         for key in sent_keys:
             if key.startswith(total_prefix):
                 acc_part, total_part = key[len(total_prefix) :].split("_")
-                totals[acc_part] = int(total_part)
+                totals[acc_part] = int(total_part) or None
             elif key.startswith(alerted_prefix):
                 _acc, acq_part, total_part = key[len(alerted_prefix) :].split("_")
                 alerted.append((int(acq_part), int(total_part)))
@@ -394,7 +422,7 @@ async def _iter_company_filings(
         last_key = latest_notification_key("treasury", total_prefix)
         listed = {acc.replace("-", "") for acc in accs}
         if last_key and last_key[len(total_prefix) :].split("_")[0] not in listed:
-            last_total = int(last_key.rsplit("_", 1)[1])
+            last_total = int(last_key.rsplit("_", 1)[1]) or None
     for form, acc, date_str, items_str, primary_doc in rows:
         base_total = last_total
         last_total = totals.get(acc.replace("-", ""), last_total)
@@ -464,12 +492,15 @@ async def _iter_company_filings(
             if text:
                 purchase["parsed"] = _parse_strategy_btc(text)
             parsed = purchase.get("parsed") or {}
-            if (
-                dedup
-                and _strategy_doc_has_btc_update(text)
+            if parsed.get("unread") and base_total is None:
+                parsed.pop("acquired", None)
+            total_unread = (
+                _strategy_doc_has_btc_update(text)
                 and not parsed.get("total_held")
                 and not re.search(r"did\s+not\s+purchase\s+or\s+sell", text, re.IGNORECASE)
-            ):
+            )
+            flow_unread = parsed.get("unread") and not parsed.get("acquired")
+            if dedup and (total_unread or flow_unread):
                 from utils.failure_alert import record_failure
 
                 record_failure("Strategy 8-K parse", after_s=0, detail=f"{acc} {date_str}")
@@ -478,10 +509,11 @@ async def _iter_company_filings(
                 # Text with no BTC update won't change, so mark it separately to stop re-downloading.
                 if dedup and text:
                     mark_notification_sent("treasury", unparsed_key)
-                    if parsed.get("total_held"):
-                        last_total = parsed["total_held"]
+                    if total_unread or parsed.get("total_held"):
+                        # None: the next filing has no base to check against, not a stale one.
+                        last_total = parsed.get("total_held")
                         mark_notification_sent(
-                            "treasury", f"{total_prefix}{acc_nodash}_{last_total}"
+                            "treasury", f"{total_prefix}{acc_nodash}_{last_total or 0}"
                         )
                 continue
         except Exception as fetch_err:

@@ -54,8 +54,8 @@
 
 ## ARK Notes
 
-- 순위·비중·보유 수량은 cathiesark(수량 = 평가액 ÷ 가격), 죽으면 arkfunds 펀드별 보유 합산. arkfunds는 ARKW 보유 목록이 2026-10-06에 멈춰 있다(2026-12-23 확인). 평균매입가는 arkfunds 매매 이력(2020-09부터) × 종가의 이동평균(대조: arktradetiming.com/fund/combined). 이력 합계가 보유 수량보다 적으면(TSLA 등) stockcircle — 판 물량까지 평균에 넣고 분기마다 바뀐다.
-- 매매는 arkfunds가 정본이고 1~2일 늦다. 더 새로운 날짜만 cathiesark에서 통째로 더한다(두 곳의 티커 표기가 다르고, 페이지의 가장 오래된 날짜는 잘려 있다).
+- 순위·보유 수량은 cathiesark, 죽으면 arkfunds 펀드별 보유 합산. cathiesark 가격은 1달러 단위로 반올림돼 있어(평가액 ÷ 가격은 싼 종목에서 30%까지 틀린다) arkfunds 합산이 그 반올림 범위 안이면 합산을 쓴다. arkfunds는 ARKW 보유 목록이 2026-10-06에 멈춰 있다(2026-12-23 확인). 평균매입가는 arkfunds 매매 이력(2020-09부터) × 종가의 이동평균(대조: arktradetiming.com/fund/combined). 이력 합계가 보유 수량보다 적으면(TSLA 등) stockcircle — 판 물량까지 평균에 넣고 분기마다 바뀐다.
+- 매매는 arkfunds가 정본이고 1~2일 늦거나 하루를 통째로 빠뜨린다(2026-12-18). arkfunds에 없는 날짜만 cathiesark에서 통째로 더한다(두 곳의 티커 표기가 다르고, 페이지의 가장 오래된 날짜는 잘려 있다).
 - stockcircle `?page=2&format=json`은 보유 배열이 아니라 `html` 조각과 `nextPage`를 준다.
 - 한글 이름은 `utils/ark_names_ko.json`에 추가한다. 없는 티커는 텔레그램이 한 번 알려 준다.
 - 출력이 깨지면 cathiesark 페이지 형식 → stockcircle 2페이지 JSON → `html` 조각 → `ark_stockcircle.py` 정규식 순으로 본다.

@@ -27,7 +27,7 @@ async def _fetch_companies(session: aiohttp.ClientSession, url: str) -> list[dic
             companies = data.get("companies")
             return companies if isinstance(companies, list) else []
     except Exception as e:
-        logger.warning("treasury fetch failed (%s): %s", url, e)
+        logger.warning("treasury fetch failed (%s): %s %s", url, type(e).__name__, e)
         return None
 
 

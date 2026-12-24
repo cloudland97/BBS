@@ -351,12 +351,16 @@ async def ark_loop():
         _ark_running = False
 
 
-def _ark_slot_date() -> _date:
+def _ark_slot() -> datetime:
     from utils.loop_registry import get_definition, previous_scheduled_run
 
     hm = get_definition("ark_loop").daily_at or "20:00"
     # The lead keeps a scheduled fire that wakes a moment before 20:00 on its own day.
-    return previous_scheduled_run(datetime.now(KST) + timedelta(minutes=10), hm).date()
+    return previous_scheduled_run(datetime.now(KST) + timedelta(minutes=10), hm)
+
+
+def _ark_slot_date() -> _date:
+    return _ark_slot().date()
 
 
 async def _report_missing_ark_names(tickers: list[str]) -> None:
@@ -411,7 +415,7 @@ async def _deliver_ark_day(data: dict, trade_date: str) -> bool:
 
 
 async def _ark_fetch_phase() -> "tuple[bool | None, list[tuple[dict, str]], bool]":
-    from utils.ark_fetch import _fetch_ark_raw, _fetch_trade_prices
+    from utils.ark_fetch import _fetch_ark_raw, _fetch_trade_prices, wait_for_first_averages
     from utils.db_storage import has_notification_key
 
     _ark_trades_cache.clear()
@@ -420,7 +424,7 @@ async def _ark_fetch_phase() -> "tuple[bool | None, list[tuple[dict, str]], bool
         logger.info("ark_loop: arkfunds.io is down")
         return False, [], False
 
-    data = await fetch_ark_trades()
+    data = await fetch_ark_trades(wait_averages=False)
     dates = data.get("dates", [])
     if not dates:
         logger.warning("ark_loop: ARK fetch returned no trade dates")
@@ -437,6 +441,10 @@ async def _ark_fetch_phase() -> "tuple[bool | None, list[tuple[dict, str]], bool
         logger.info("ark_loop: stale trade date %s, skip DM", latest_trade_date)
         return True, [], True
 
+    if datetime.now(KST) - _ark_slot() > timedelta(minutes=5):
+        # Only a run that is already late (a catch-up after a restart) may wait for averages.
+        await wait_for_first_averages(data, 20)
+
     gap = [
         d.isoformat()
         for d in (today - timedelta(days=n) for n in range(_ARK_MAX_AGE_DAYS, 0, -1))
@@ -448,7 +456,9 @@ async def _ark_fetch_phase() -> "tuple[bool | None, list[tuple[dict, str]], bool
         older = await _fetch_ark_raw(
             lookback_days=7, date_selector=lambda ds: sorted(d for d in ds if d in gap)
         )
-        if older.get("failed"):
+        # The second fetch can lose a day that only cathiesark has; the hourly retry gets it.
+        lost = set(gap) & set(data.get("seen_dates", [])) - set(older.get("dates", []))
+        if older.get("failed") or lost:
             ok = False
         for trade_date in older.get("dates", []):
             prices = await _fetch_trade_prices(older["by_etf"], [trade_date])

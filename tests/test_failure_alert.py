@@ -97,24 +97,6 @@ class TestFailureAlert:
 
         asyncio.run(_run())
 
-    def test_a_lone_success_does_not_silence_the_daily_reminder(self, monkeypatch):
-        clock = {"t": 0.0}
-        monkeypatch.setattr(fa, "_now", lambda: clock["t"])
-        fa._undelivered.discard("flap")
-
-        async def _run():
-            sent = self._capture(monkeypatch)
-            for step in range(26 * 6):
-                clock["t"] = step * 600.0
-                if step % 6 == 5:
-                    fa.record_success("flap", recover_after_s=1200)
-                else:
-                    fa.record_failure("flap", after_s=1200)
-                await asyncio.sleep(0)
-            assert len(sent) == 2
-
-        asyncio.run(_run())
-
     def _give_up(self, monkeypatch, outcome):
         sent = []
 

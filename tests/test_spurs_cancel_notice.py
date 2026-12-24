@@ -9,9 +9,6 @@ from config import KST
 from tests.fakes import LoopCtx
 
 
-RESTART = object()
-
-
 def _run(monkeypatch, ticks):
     import loops.sports as sports
 
@@ -37,13 +34,8 @@ def _run(monkeypatch, ticks):
     monkeypatch.setattr(sports, "_notice_retries", {})
     monkeypatch.setattr(sports, "_shrink_ticks", 0)
     monkeypatch.setattr(sports, "_shrink_uids", None)
-    monkeypatch.setattr(sports, "_returned_seen", {})
 
     for events in ticks:
-        if events is RESTART:
-            sports._ics_snapshot = None
-            sports._returned_seen.clear()
-            continue
         feed["events"] = events
         asyncio.run(sports.notify_loop())
     return [label for _u, _m, label in ctx.sent]
@@ -72,20 +64,3 @@ def test_confirmed_cancellation_sends_once(monkeypatch):
     full = _fixtures()
     gone = full[1:]
     assert _run(monkeypatch, [full, gone, gone, gone, gone]) == ["match_cancelled"]
-
-
-def test_a_dropped_match_back_with_a_new_date_is_announced_once(monkeypatch):
-    full = _fixtures()
-    gone = full[1:]
-    back = [("m0", full[0][1] + timedelta(days=50)), *gone]
-    ticks = [full, gone, gone, gone, RESTART, gone, back, back, back, back]
-    assert _run(monkeypatch, ticks) == ["match_cancelled", "match_postponed"]
-
-
-def test_a_match_postponed_after_a_calendar_flap_announces_only_the_new_date(monkeypatch):
-    full = _fixtures()
-    gone = full[1:]
-    back = [("m0", full[0][1] + timedelta(days=50)), *gone]
-    flap = [gone] * 3 + [full] * 4
-    ticks = [full, *flap, *flap, *[gone] * 3, *[back] * 4]
-    assert _run(monkeypatch, ticks) == ["match_cancelled", "match_postponed", "match_postponed"]

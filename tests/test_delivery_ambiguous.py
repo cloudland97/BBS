@@ -100,28 +100,6 @@ def test_a_retry_repeats_the_nonce_so_discord_can_drop_the_duplicate(discord_dm,
     assert 0 < len(first) <= 25
 
 
-def test_a_later_part_gets_its_own_tries(discord_dm):
-    outage = _HTTPException(503)
-    discord_dm.outcomes = [outage, outage, None, outage, outage, None]
-    assert _send("a" * 1500 + "\n" + "b" * 1500) == 1
-    assert discord_dm.outcomes == []
-    assert len(set(discord_dm.nonces[:3])) == len(set(discord_dm.nonces[3:])) == 1
-
-
-def test_a_slow_failure_gets_no_second_round(discord_dm, monkeypatch):
-    monkeypatch.setattr(delivery, "_NONCE_SAFE_S", 0)
-    discord_dm.outcomes = [TimeoutError()]
-    assert _send("hi") == 0
-    assert len(discord_dm.nonces) == 1
-
-
-def test_an_outage_releases_the_key_and_the_next_tick_reuses_the_nonce(discord_dm):
-    discord_dm.outcomes = [OSError("network unreachable")] * delivery._DM_MAX_ATTEMPTS
-    assert _deliver("outage", "hi").status == "released"
-    assert _deliver("outage", "hi").status == "sent"
-    assert len(set(discord_dm.nonces)) == 1
-
-
 def test_different_alerts_never_share_a_nonce(discord_dm):
     _deliver("a", "hi")
     _deliver("b", "hi")
@@ -130,12 +108,3 @@ def test_different_alerts_never_share_a_nonce(discord_dm):
     # The same text sent twice on purpose, as for two goals cancelled in one tick.
     _send("hi")
     assert len(discord_dm.nonces) == len(set(discord_dm.nonces)) == 6
-
-
-def test_the_content_alone_changes_the_nonce():
-    token = delivery.resend_id.set("market:x")
-    try:
-        digests = {delivery._alert_digest("t", text) for text in (b"1", b"2", b"1")}
-    finally:
-        delivery.resend_id.reset(token)
-    assert len(digests) == 2

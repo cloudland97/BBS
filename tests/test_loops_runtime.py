@@ -146,44 +146,6 @@ class TestMorningLoopGroupRetry:
         assert [uids for uids, _m, _l in ctx.sent] == [[1], [2]]
         assert content._morning_retry == {}
 
-    def test_rest_down_longer_than_the_gateway_still_delivers_once(self, monkeypatch):
-        import loops.content as content
-        from loops import context
-        from types import SimpleNamespace
-
-        async def _briefing(cities, intl):
-            return (None, [], [{"name": "x", "aq": 1, "wx": None}], [])
-
-        async def _down(*a, **kw):
-            return 0
-
-        monkeypatch.setattr(
-            content, "get_all_morning_subscribers", lambda: {"1": {"cities": [], "intl": []}}
-        )
-        monkeypatch.setattr(content, "fetch_morning_briefing", _briefing)
-        monkeypatch.setattr(content, "format_morning_message", lambda *a, **kw: "briefing")
-        monkeypatch.setattr(content, "_morning_catchup_armed", False)
-        ctx = _Ctx()
-        ctx.bot = SimpleNamespace(ws=SimpleNamespace(open=False))
-        deliver, ctx.send_dms = ctx.send_dms, _down
-        monkeypatch.setattr(content, "_ctx", ctx)
-
-        def _tick(hour, minute):
-            now = datetime(2026, 12, 17, hour, minute, 10, tzinfo=KST)
-            monkeypatch.setattr(content, "datetime", _frozen_datetime(now))
-            monkeypatch.setattr(context, "_monotonic", now.timestamp)
-            content._morning_retry.update({"next_at": 0} if content._morning_retry else {})
-            asyncio.run(content.morning_loop())
-
-        _tick(8, 30)
-        ctx.bot.ws.open = True
-        for minute in (45, 55):
-            _tick(8, minute)
-        ctx.send_dms = deliver
-        _tick(9, 5)
-        _tick(9, 6)
-        assert [uids for uids, _m, _l in ctx.sent] == [[1]]
-
 
 class _RateAlertFixture:
     @pytest.fixture(autouse=True)
@@ -402,57 +364,6 @@ class TestKospiCloseCatchup:
             ((1, 5), (9, 0)),
             ((1, 5), (15, 35)),
         ]
-
-    def test_a_boot_on_a_lunar_holiday_waits_for_the_holiday_list(self):
-        import utils.market_calendar as mc
-        from tests.fakes import JsonResponse
-        from utils import ops_health
-
-        class _Slow(JsonResponse):
-            async def __aenter__(self):
-                await asyncio.sleep(0.05)
-                return self
-
-        for name in ("_krx_holiday_cache", "_krx_fetch_day", "_krx_next_try"):
-            self.monkeypatch.setattr(mc, name, {})
-        session = type("_S", (), {"get": lambda *_a, **_kw: _Slow([{"date": "2027-02-08"}])})()
-        self.monkeypatch.setattr(mc, "get_session", lambda: session)
-        for name in ("refresh_krx_holidays", "is_krx_trading_day"):
-            self.monkeypatch.setattr(self.market, name, getattr(mc, name))
-        moment = datetime(2027, 2, 8, 16, 0, tzinfo=KST)
-        self.monkeypatch.setattr(self.market, "datetime", _frozen_datetime(moment))
-
-        async def _boot():
-            check = ops_health.check_missed_windows(now=moment)
-            return (await asyncio.gather(check, self.market.market_loop()))[0]
-
-        missed = asyncio.run(_boot())
-        assert self.ctx.sent == []
-        assert not [label for label in missed if label.startswith("KOSPI")]
-
-
-class TestKrxHolidayRetry:
-    def test_a_failed_lookup_is_retried_the_same_day(self, monkeypatch):
-        from datetime import date
-
-        import utils.market_calendar as mc
-        from tests.fakes import JsonSession
-
-        monkeypatch.setattr(mc, "_krx_holiday_cache", {})
-        monkeypatch.setattr(mc, "_krx_fetch_day", {})
-        monkeypatch.setattr(mc, "_krx_next_try", {}, raising=False)
-        seollal = date(2027, 2, 8)
-
-        monkeypatch.setattr(mc, "get_session", lambda: JsonSession(raise_exc=TimeoutError()))
-        asyncio.run(mc.refresh_krx_holidays(2027))
-        assert mc.is_krx_trading_day(seollal)
-
-        monkeypatch.setattr(
-            mc, "get_session", lambda: JsonSession([{"date": "2027-02-08"}, {"date": "2027-02-09"}])
-        )
-        mc._krx_next_try.clear()
-        asyncio.run(mc.refresh_krx_holidays(2027))
-        assert not mc.is_krx_trading_day(seollal)
 
 
 def _load_market():

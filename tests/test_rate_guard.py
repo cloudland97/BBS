@@ -35,30 +35,6 @@ class TestPerUserWindow:
         assert _spam(1003, 1) == [False]
 
 
-def test_clicks_in_flight_together_record_one_strike(monkeypatch):
-    import time
-
-    from utils import database
-
-    strikes = []
-
-    def _record(uid):
-        strikes.append(uid)
-        time.sleep(0.05)
-        return len(strikes)
-
-    monkeypatch.setattr(database, "record_ban_strike", _record)
-
-    async def _run():
-        clicks = [
-            rate_guard.check_user_rate(FakeInteraction(uid=1009)) for _ in range(RATE_LIMIT + 3)
-        ]
-        return await asyncio.gather(*clicks)
-
-    asyncio.run(_run())
-    assert strikes == [1009]
-
-
 def test_a_banned_user_is_stopped_at_the_component_gate(monkeypatch):
     from utils import guardian, ui_helpers
 

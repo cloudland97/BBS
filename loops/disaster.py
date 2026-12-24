@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import math
+import time
 from datetime import datetime, timedelta, timezone
 
 from discord.ext import tasks
@@ -9,7 +10,7 @@ from loops.context import LoopContext, deliver_or_release
 from utils.bongnews import get_bongnews_subscribers
 from utils.db_storage import _load_category, mark_notification_sent
 from utils.decorators import loop_error_handler
-from utils.disaster_fetch import FETCHERS, judge_quake, quakes_near, strongest
+from utils.disaster_fetch import FETCHERS, judge_quake, level_rank, quakes_near, strongest
 from utils.disaster_format import format_disaster
 from utils.failure_alert import notify_reseed
 
@@ -21,6 +22,10 @@ _MAX_AGE = timedelta(hours=48)
 # Longer than _MAX_AGE plus the same_quake window, so a muted quake never outlives what muted it.
 _EQ_MEMORY = timedelta(hours=51)
 _RETRY_MAX_AGE = timedelta(hours=3)
+_LOCATE_WAIT = timedelta(minutes=10)
+_SLOW_SOURCES = frozenset({"gdacs", "usgs"})
+_SLOW_EVERY_S = 590.0
+_slow_polled_at = -math.inf
 
 _ctx: "LoopContext | None" = None
 
@@ -98,14 +103,36 @@ def _known_quakes(seen: dict, events: list[dict], now: datetime) -> list[dict]:
     return list(known.values())
 
 
-@tasks.loop(seconds=600)
+def _awaits_location(ev: dict, recent: list[dict], now: datetime) -> bool:
+    """A JMA flash report without an epicentre, no stronger than a JMA quake of the last two hours:
+    likely an aftershock, so it waits to be located. A stronger one never waits."""
+    return (
+        ev["source"] == "jma"
+        and ev["lat"] is None
+        and now - ev["ts"] < _LOCATE_WAIT
+        and any(
+            q["source"] == "jma"
+            and abs(ev["ts"] - q["ts"]) <= timedelta(hours=2)
+            and level_rank(q) >= level_rank(ev)
+            for q in recent
+        )
+    )
+
+
+@tasks.loop(seconds=120)
 @loop_error_handler("disaster_loop")
 async def disaster_loop():
+    global _slow_polled_at
     if _ctx is None:
         return
 
+    fetchers = FETCHERS
+    if time.monotonic() - _slow_polled_at < _SLOW_EVERY_S:
+        fetchers = [f for f in FETCHERS if f[0] not in _SLOW_SOURCES]
+    else:
+        _slow_polled_at = time.monotonic()
     # Handled as each source answers: GDACS can take two minutes and must not hold up a JMA alert.
-    polls = [asyncio.ensure_future(_poll(source, fetch)) for source, fetch in FETCHERS]
+    polls = [asyncio.ensure_future(_poll(source, fetch)) for source, fetch in fetchers]
     try:
         for poll in asyncio.as_completed(polls):
             source, found = await poll
@@ -151,6 +178,8 @@ async def _handle(source: str, events: list[dict]) -> None:
             continue
         if ev["ts"] < cutoff:
             _mark([ev])
+            continue
+        if _awaits_location(ev, recent, now):
             continue
         near = quakes_near(ev, recent) if _is_quake(ev) else []
         verdict = judge_quake(ev, near)

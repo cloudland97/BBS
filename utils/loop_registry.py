@@ -202,9 +202,9 @@ LOOP_REGISTRY: list[LoopDefinition] = [
     ),
     LoopDefinition(
         id="disaster_loop",
-        interval_sec=600,
+        interval_sec=120,
         criticality="low",
-        description="GDACS / USGS PAGER / JMA casualty-level disaster polling for bongnews subscriber DMs (10 min interval)",
+        description="JMA (2 min) and GDACS / USGS PAGER (10 min) casualty-level disaster polling for bongnews subscriber DMs",
     ),
     LoopDefinition(
         id="booth_loop",

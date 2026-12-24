@@ -44,7 +44,7 @@ def live(monkeypatch):
         return list(state["feed"])
 
     async def _envelope(_kickoff):
-        return None
+        return {"homeTeam": {"score": 0}, "awayTeam": {"score": 0}}
 
     match = {
         "uid": "m1",

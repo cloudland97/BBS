@@ -43,16 +43,19 @@ from utils.cards import ACCENT_F1, ACCENT_KOR, ACCENT_SPURS, Card, as_section, h
 from utils.f1db import format_circuit_card, load_circuit_card
 from utils.fotmob import implied_pct, ko_player_name, ko_team_name
 from utils.football_data import fetch_espn_pickcenter
+from utils.formatters import fd_score
 from utils.fpl_fetch import fetch_fpl_availability
 from utils.fpl_format import absentees_section
 from utils.ics import f1_is_race, ko_match_title
 from utils.lineup_chain import fetch_lineup_any
 from utils.matchcentre_format import matchcentre_lineup_card
 from utils.db_storage import (
+    clear_notification_sent,
     get_kor_nt_subscribers,
     get_spurs_key_only_uids,
     has_notification_key,
     mark_notification_sent,
+    notification_keys_with_prefix,
 )
 from utils.decorators import loop_error_handler
 from utils.i18n import t as _t_i18n, weekday_ko
@@ -77,7 +80,10 @@ from utils.spurs_live_format import (
     _new_live_events,
     _score_line,
     _unique_by_key,
+    is_scoreless,
+    match_over,
 )
+from utils.tasks import fire_and_forget
 
 logger = logging.getLogger(__name__)
 
@@ -92,9 +98,16 @@ class _LiveState:
     goal_alert_tick: dict[tuple[str, str], int] = {}
     due_fetched: frozenset[tuple[str, str]] = frozenset()
     due_fetch_tick: int = 0
+    over_ticks: int = 0
+    phase: tuple | None = None
 
 
 _live = _LiveState()
+
+# The live window reaches past extra time, so polling ends on the feed's own verdict instead,
+# a few ticks late to catch rows filed after the whistle.
+_LIVE_OVER_CHECK_AFTER = timedelta(minutes=105)
+_LIVE_OVER_GRACE_TICKS = 5
 
 _MINOR_LIVE_LABELS = frozenset({"yellow_card", "sub_alert"})
 
@@ -288,7 +301,49 @@ async def live_score_loop():
         _live.goal_alert_tick = {}
         _live.due_fetched = frozenset()
         _live.due_fetch_tick = 0
+        _live.over_ticks = 0
+        _live.phase = None
         return
+
+    if _live.match_uid == live_event["uid"] and _live.over_ticks > _LIVE_OVER_GRACE_TICKS:
+        return
+    await _spurs_live_tick(live_event)
+    await _note_live_over(live_event["start_kst"])
+
+
+async def _note_live_over(kickoff: datetime) -> None:
+    since = datetime.now(KST) - kickoff
+    if since < _LIVE_OVER_CHECK_AFTER:
+        return
+    try:
+        envelope = await asyncio.wait_for(fetch_pulselive_envelope(kickoff), 4)
+    except Exception as e:
+        logger.warning("full-time check skipped: %s", type(e).__name__)
+        return
+    if not envelope:
+        return
+    phase = (envelope.get("period"), envelope.get("resultType"))
+    if phase != _live.phase:
+        _live.phase = phase
+        logger.info(
+            "Spurs phase at +%dmin (%s): period=%s resultType=%s",
+            since.total_seconds() // 60,
+            envelope.get("competition"),
+            *phase,
+        )
+    _live.over_ticks = _live.over_ticks + 1 if match_over(envelope) else 0
+
+
+async def _is_scoreless_so_far(kickoff: datetime) -> bool:
+    try:
+        return is_scoreless(await asyncio.wait_for(fetch_pulselive_envelope(kickoff), 4))
+    except Exception as e:
+        logger.warning("seed score check failed: %s", type(e).__name__)
+        return False
+
+
+async def _spurs_live_tick(live_event: dict) -> None:
+    from utils.failure_alert import record_failure, record_success
 
     kickoff = live_event["start_kst"]
     events = await fetch_pulselive_events(kickoff)
@@ -306,6 +361,10 @@ async def live_score_loop():
     # bot restart mid-match never re-DMs events from before the restart.
     rows = _unique_by_key(events)
     if _live.match_uid != live_event["uid"]:
+        # An empty seed mid-match would send everything that already happened as new.
+        if not rows and datetime.now(KST) > kickoff and not await _is_scoreless_so_far(kickoff):
+            logger.info("live seed postponed: empty feed without a 0-0 score")
+            return
         _live.match_uid = live_event["uid"]
         _live.alerted_keys = {e["key"] for e in rows}
         _live.alerted_slots = {}
@@ -317,6 +376,7 @@ async def live_score_loop():
         _live.goal_alert_tick = {}
         _live.due_fetched = frozenset()
         _live.due_fetch_tick = 0
+        _live.over_ticks = 0
         return
 
     _live.tick += 1
@@ -394,7 +454,8 @@ async def live_score_loop():
             if g[0].startswith(prefix) and _live.tick - t <= _GOAL_CANCEL_TICKS
         }
         for g in side_due:
-            if recent - {g}:
+            credited = sum(len(p) for s, p in slots.items() if s.startswith(prefix))
+            if recent - {g} and credited > scores[side]:
                 slots[g[0]].remove(g[1])
                 del _live.goal_missing[g]
         due = [g for g in due if g in _live.goal_missing]
@@ -445,8 +506,50 @@ async def _notify_cancelled(
             _missing_uid_ticks[uid] = _CANCEL_CONFIRM_TICKS - 1
         return
     _notice_retries.pop(notice_key, None)
-    if result.status == "sent":
-        logger.info("match cancellation detected: uid=%s summary=%s", uid, old_summary)
+    if result.status in ("sent", "duplicate"):
+        # "duplicate" sent nothing, so readers still hold old_start: back on it is not news.
+        told = f"{_RETURN_PREFIX}{uid}:{old_start.isoformat()}"
+        for key in notification_keys_with_prefix("notify", f"{_RETURN_PREFIX}{uid}:"):
+            if result.status == "sent" or key != told:
+                clear_notification_sent("notify", key)
+        mark_notification_sent("notify", _DROPPED_PREFIX + uid)
+        logger.info("match dropped (%s): uid=%s summary=%s", result.status, uid, old_summary)
+
+
+# FotMob drops a postponed match until it has a new date (2026-11-14 League One). The key
+# carries no date, or prune_dated_notification_keys would delete it before the match returns.
+_DROPPED_PREFIX = "dropped:"
+_RETURN_PREFIX = "return:"
+_returned_seen: dict[str, tuple[datetime, int]] = {}
+
+
+def _dropped_uids() -> set[str]:
+    keys = notification_keys_with_prefix("notify", _DROPPED_PREFIX)
+    return {k.removeprefix(_DROPPED_PREFIX) for k in keys}
+
+
+def _confirm_returned(
+    uids: set[str], current_map: dict[str, tuple[datetime, str]], now: datetime
+) -> "list[_Postponed]":
+    items = []
+    for uid in uids:
+        start, summary = current_map[uid]
+        if start <= now:
+            continue
+        seen_start, seen_n = _returned_seen.get(uid, (None, 0))
+        seen_n = seen_n + 1 if seen_start == start else 1
+        _returned_seen[uid] = (start, seen_n)
+        if seen_n >= _CANCEL_CONFIRM_TICKS:
+            key = f"{_RETURN_PREFIX}{uid}:{start.isoformat()}"
+            items.append(_Postponed(uid, key, start, start, summary))
+    return items
+
+
+def _settle_returned(items: "list[_Postponed]") -> None:
+    for it in items:
+        if has_notification_key("notify", it.key):
+            clear_notification_sent("notify", _DROPPED_PREFIX + it.uid)
+            _returned_seen.pop(it.uid, None)
 
 
 class _Postponed(NamedTuple):
@@ -589,12 +692,19 @@ async def _detect_spurs_changes(
         _shrink_ticks = 0
         _shrink_uids = None
         spurs_uids = get_subscribers_for_source("spurs")
-        postponed: list[_Postponed] = []
+        dropped = _dropped_uids()
+        for uid in _returned_seen.keys() - current_map.keys():
+            del _returned_seen[uid]
+        returned = _confirm_returned(dropped & current_map.keys(), current_map, now)
+        postponed = list(returned)
         try:
             try:
                 for uid, (old_start, old_summary) in _ics_snapshot.items():
                     if uid not in current_map:
                         await _notify_cancelled(uid, old_start, old_summary, now, spurs_uids)
+                    elif uid in dropped:
+                        _missing_uid_ticks.pop(uid, None)
+                        _postpone_seen.pop(uid, None)
                     else:
                         _missing_uid_ticks.pop(uid, None)
                         new_start, new_summary = current_map[uid]
@@ -604,6 +714,7 @@ async def _detect_spurs_changes(
             finally:
                 if postponed:
                     await _send_postponed(postponed, spurs_uids)
+                    _settle_returned(returned)
         finally:
             # Advance the snapshot even when a send raised, or the next tick
             # re-detects the same change and DMs it again. UIDs still awaiting
@@ -632,12 +743,20 @@ async def notify_loop():
         fetch_ics_bytes_cached(KOR_NT_ICS_URL),
         return_exceptions=True,
     )
+    feeds = []
     for name, res in (("Spurs", spurs_ics), ("F1", f1_ics), ("KOR", kor_ics)):
+        if not isinstance(res, BaseException):
+            try:
+                parse_events(res)
+            except Exception as e:
+                res = e
         if isinstance(res, BaseException):
             if not isinstance(res, Exception):
                 raise res
             # Type name only: str(e) can carry the private subscription URL.
-            logger.warning("notify_loop: %s ICS fetch failed: %s", name, type(res).__name__)
+            logger.warning("notify_loop: %s ICS unusable: %s", name, type(res).__name__)
+        feeds.append(res)
+    spurs_ics, f1_ics, kor_ics = feeds
     if _ctx.update_presence and not any(not t.done() for t in _bg_tasks):
         _presence_task = asyncio.create_task(_ctx.update_presence())
         _bg_tasks.add(_presence_task)
@@ -898,6 +1017,9 @@ async def _send_result(
         return
     record_success("Spurs result")
     logger.info("result notification sent%s: %s", via, summary)
+    from commands_sports import refresh_fd_snapshot
+
+    fire_and_forget(refresh_fd_snapshot(), "fd_snapshot_after_result")
     await _ctx.update_presence()
 
 
@@ -976,9 +1098,9 @@ async def result_loop():
                         if mc_result and (
                             mc_result["home_score"] < 0 or mc_result["away_score"] < 0
                         ):
-                            score = match_detail.get("score", {}).get("fullTime", {})
-                            mc_result["home_score"] = score.get("home") or 0
-                            mc_result["away_score"] = score.get("away") or 0
+                            home, away, _pens = fd_score(match_detail)
+                            mc_result["home_score"] = home or 0
+                            mc_result["away_score"] = away or 0
                     except Exception as e:
                         logger.warning(
                             "pulselive result fetch failed, fallback: %s %s",

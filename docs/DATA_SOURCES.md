@@ -42,6 +42,6 @@ URL·파라미터·타임아웃은 각 fetch 모듈에 있다. 여기에는 상�
 
 - 카드 `type`: `Yellow` / `StraightRed` / `SecondYellow`. `Red`는 없다.
 - `goalType`: `Goal` / `Penalty` / `Own`. `Own`은 이득 본 팀 쪽에 상대 선수 id로 들어온다.
-- 경기 `period`는 90분 종료와 연장 종료가 똑같이 `FullTime`이다. 승부가 갈린 뒤에만 붙는 `resultType`(`NormalResult` / `AfterExtraTime` / `PenaltyShootout`)으로 종료를 판정한다.
+- 끝난 경기의 `period`는 연장·승부차기까지 갔어도 `FullTime`이고, `resultType`(`NormalResult` / `AfterExtraTime` / `PenaltyShootout`)으로 구분한다. 연장으로 가는 경기의 90분 종료 때 두 값이 어떻게 오는지는 **미확인**이다(끝난 경기만 봤다). 그래서 실시간 알림은 리그가 아니면 `NormalResult`로 멈추지 않고, 값이 바뀔 때마다 `Spurs phase` 로그를 남긴다.
 - 승부차기 스코어는 `homePenaltyScore` / `awayPenaltyScore`. 킥은 `goals[]`에 없고, `ShootOut` 행은 그 시간대 경고다.
 - 경기는 킥오프 ±10분에서 팀명 `Tottenham Hotspur` 정확일치로 찾는다(여자팀·U21 제외).

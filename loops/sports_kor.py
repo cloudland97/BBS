@@ -20,6 +20,7 @@ from utils.espn_kor import (
     score_line as espn_score_line,
 )
 from utils.fotmob import ko_team_name
+from utils.ics import _has_event_within
 from utils.matchcentre_format import format_fotmob_result_card
 from utils.db_storage import get_kor_nt_subscribers, has_notification_key, mark_notification_sent
 from utils.i18n import t as _t_i18n
@@ -39,6 +40,7 @@ logger = logging.getLogger(__name__)
 _KOR_NOTIFY_AHEAD = timedelta(days=8)
 
 _KOR_RESULT_MAX_AGE = timedelta(days=3)
+_RESULTS_IDLE_TTL_S = 6 * 3600
 
 _ctx: "LoopContext | None" = None
 
@@ -54,9 +56,12 @@ class _KorLive:
     alerted_sigs: set[tuple] = set()
     held_ticks: dict[str, int] = {}
     sub_hold: dict[tuple, list] = {}
+    over_uid: str | None = None
+    over_ticks: int = 0
 
 
 _kor_live = _KorLive()
+_LIVE_OVER_GRACE_TICKS = 5
 # ESPN files one minute's substitutions over several minutes (2026-11-17 QAT-KOR 60': 00:19-00:26).
 _SUB_QUIET_TICKS = 2
 
@@ -105,6 +110,11 @@ async def _kor_live_tick() -> list[tuple[Card, str]]:
     live = find_live_match(parse_events(await fetch_ics_bytes_cached(KOR_NT_ICS_URL)))
     if not live:
         _kor_live.event_id = None
+        _kor_live.over_uid = None
+        return _drain_kor_subs(flush=True)
+    if _kor_live.over_uid != live["uid"]:
+        _kor_live.over_uid, _kor_live.over_ticks = live["uid"], 0
+    elif _kor_live.over_ticks > _LIVE_OVER_GRACE_TICKS:
         return _drain_kor_subs(flush=True)
     from utils.failure_alert import record_failure, record_success
 
@@ -130,11 +140,13 @@ async def _kor_live_tick() -> list[tuple[Card, str]]:
     _kor_espn_misses.pop(live["uid"], None)
     record_success("KOR live events")
     events = parse_espn_events(summary)
+    try:
+        status = summary["header"]["competitions"][0]["status"]["type"]
+        pre, over = status["state"] == "pre", bool(status.get("completed"))
+    except (KeyError, TypeError, IndexError, AttributeError):
+        pre = over = False
+    _kor_live.over_ticks = _kor_live.over_ticks + 1 if over else 0
     if _kor_live.event_id != event_id:
-        try:
-            pre = summary["header"]["competitions"][0]["status"]["type"]["state"] == "pre"
-        except (KeyError, TypeError, IndexError):
-            pre = False
         # A started match always lists at least its kickoff; an empty seed would replay history.
         if not pre and not summary.get("keyEvents"):
             return []
@@ -262,7 +274,13 @@ async def _report_missing_ko_names() -> None:
 async def _kor_result_check() -> None:
     from utils.failure_alert import record_failure, record_success
 
-    events = await fetch_kor_results()
+    try:
+        ics = await fetch_ics_bytes_cached(KOR_NT_ICS_URL)
+        idle = not _has_event_within(ics, _KOR_RESULT_MAX_AGE)
+    except Exception as e:
+        logger.warning("kor result idle check failed: %s", type(e).__name__)
+        idle = False
+    events = await fetch_kor_results(_RESULTS_IDLE_TTL_S if idle else None)
     if events is None:
         record_failure("KOR result", after_s=60 * 60, detail="ESPN results")
         return

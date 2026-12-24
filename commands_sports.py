@@ -50,10 +50,10 @@ _fd_snapshot: dict = {}
 _fd_snapshot_flight = SingleFlight()
 
 
-async def _build_fd_bundle(kickoff: "datetime | None") -> dict:
+async def _build_fd_bundle(kickoff: "datetime | None", fresh: bool = False) -> dict:
     key = kickoff.isoformat() if kickoff else ""
     prev = _fd_snapshot.get(key, (0.0, {}))[1]
-    bundle = {"recent": await fetch_spurs_recent_matches(5)}
+    bundle = {"recent": await fetch_spurs_recent_matches(5, fresh=fresh)}
     fd_match = await find_fd_match_cached(kickoff) if kickoff else None
     if fd_match:
         (bundle["mini"], bundle["pos"]), bundle["h2h"], bundle["opp"] = await asyncio.gather(
@@ -82,6 +82,14 @@ async def _fd_bundle(kickoff: "datetime | None") -> dict:
 
 _CLICK_ICS_MAX_STALE_S = 6 * 3600
 _CLICK_PL_STATS_MAX_STALE_S = 24 * 3600
+
+
+async def refresh_fd_snapshot() -> None:
+    spurs_bytes = await fetch_ics_bytes_cached(SPURS_ICS_URL, max_stale_s=_CLICK_ICS_MAX_STALE_S)
+    nxt = find_next_event(parse_events(spurs_bytes))
+    kickoff = nxt["start_kst"] if nxt else None
+    key = kickoff.isoformat() if kickoff else ""
+    await _fd_snapshot_flight.run(key, lambda: _build_fd_bundle(kickoff, fresh=True))
 
 
 async def _fetch_bbtt_content() -> tuple[Card, "int | None", bool]:

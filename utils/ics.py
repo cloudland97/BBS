@@ -22,7 +22,9 @@ _ics_cache = TTLKeyCache(default_ttl=ICS_CACHE_TTL)
 _ics_flight = SingleFlight()
 _ics_last_good: dict[str, tuple[float, bytes]] = {}
 _ICS_LAST_GOOD_MAX_AGE = 24 * 3600
-_ICS_TIMEOUT = aiohttp.ClientTimeout(total=40)
+# Must stay under the 20 s live tick, or a hanging host never reaches the last good copy.
+_ICS_TIMEOUT = aiohttp.ClientTimeout(total=10)
+_F1_ICS_TIMEOUT = aiohttp.ClientTimeout(total=40)
 # The margin must exceed the D-1 reminder's lead plus the TTL, or a moved session is alerted late.
 _F1_IDLE_MARGIN = timedelta(days=3)
 _F1_IDLE_TTL_S = 6 * 3600
@@ -57,7 +59,8 @@ async def fetch_ics_bytes(url: str, session: aiohttp.ClientSession | None = None
     from utils.http_session import get_session
 
     s = session or get_session()
-    async with s.get(url, timeout=_ICS_TIMEOUT) as r:
+    timeout = _F1_ICS_TIMEOUT if "f1" in url.lower() else _ICS_TIMEOUT
+    async with s.get(url, timeout=timeout) as r:
         r.raise_for_status()
         return await r.read()
 
@@ -112,6 +115,14 @@ async def _fetch_ics_uncached(url: str) -> bytes:
         _ics_last_good[url] = (time.monotonic(), data)
     else:
         record_failure(label, after_s=5 * 60, detail=detail)
+        last = _ics_last_good.get(url)
+        if last is not None and time.monotonic() - last[0] <= _ICS_LAST_GOOD_MAX_AGE:
+            logger.warning("%s body unusable (%s), serving last good copy", label, detail)
+            _ics_cache.set(url, last[1])
+            return last[1]
+    if url == KOR_NT_ICS_URL and timed and not _has_event_within(data, _F1_IDLE_MARGIN):
+        _ics_cache.set(url, data, ttl=_F1_IDLE_TTL_S)
+        return data
     idle_f1 = label.startswith("F1") and timed and not _has_event_within(data, _F1_IDLE_MARGIN)
     _ics_cache.set(url, data, ttl=_F1_IDLE_TTL_S if idle_f1 else None)
     return data
@@ -168,9 +179,9 @@ def find_next_event(events) -> dict | None:
     return future[0] if future else None
 
 
-def _earliest_in_window(events, ahead_min: int) -> dict | None:
+def _earliest_in_window(events, ahead_min: int, behind_min: int = 150) -> dict | None:
     now = datetime.now(KST)
-    window_start = now - timedelta(minutes=150)
+    window_start = now - timedelta(minutes=behind_min)
     window_end = now + timedelta(minutes=ahead_min)
     candidates = sorted(
         [e for e in events if window_start <= e["start_kst"] <= window_end],
@@ -194,8 +205,12 @@ def find_recent_spurs_match(events, hours: int = 3) -> dict | None:
     return recent[0] if recent else None
 
 
+# Extra time ended at kickoff+158 (2026-12-06 Crewe v Plymouth) and +172 (2024-01-30 KSA v KOR).
+_LIVE_BEHIND_MIN = 190
+
+
 def find_live_match(events) -> dict | None:
-    return _earliest_in_window(events, 5)
+    return _earliest_in_window(events, 5, _LIVE_BEHIND_MIN)
 
 
 _F1_SESSIONS = (

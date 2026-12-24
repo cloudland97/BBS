@@ -1,10 +1,20 @@
 import logging
 import os
+import time
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from functools import lru_cache
 
-from config import ET, KST
+from config import (
+    ET,
+    KOSPI_CLOSE_HM,
+    KOSPI_OPEN_HM,
+    KRX_CSAT_DAYS,
+    KRX_SESSION_END_HM,
+    KST,
+)
 from utils import failure_alert
+from utils.cache import SingleFlight
 from utils.http_session import T_FAST, get_session
 
 logger = logging.getLogger(__name__)
@@ -136,20 +146,51 @@ def get_us_holiday_name(dt_et: datetime) -> str | None:
 # Fail-open: without holiday data a weekday trades, so a lookup failure never drops an alert.
 _krx_holiday_cache: dict[int, frozenset] = {}
 _krx_fetch_day: dict[int, str] = {}
+_krx_next_try: dict[int, float] = {}
+_KRX_RETRY_SEC = 600
+_krx_flight = SingleFlight()
+
+_KR_FIXED_HOLIDAYS = (
+    (1, 1),
+    (3, 1),
+    (5, 1),
+    (5, 5),
+    (6, 6),
+    (7, 17),
+    (8, 15),
+    (10, 3),
+    (10, 9),
+    (12, 25),
+)
 
 
-def _krx_static_closures(year: int) -> set:
-    return {
-        date(year, 5, 1),
-        date(year, 12, 31),
-    }
+@lru_cache(maxsize=4)
+def _krx_static_closures(year: int) -> frozenset:
+    # KRX also closes on the last weekday of the year.
+    year_end = date(year, 12, 31)
+    year_end -= timedelta(days=max(year_end.weekday() - 4, 0))
+    return frozenset({date(year, mo, day) for mo, day in _KR_FIXED_HOLIDAYS} | {year_end})
+
+
+def krx_holidays_loaded(year: int) -> bool:
+    return year in _krx_holiday_cache
 
 
 async def refresh_krx_holidays(year: int) -> None:
     today = datetime.now(KST).date().isoformat()
     if _krx_fetch_day.get(year) == today:
         return
-    _krx_fetch_day[year] = today
+    # The retry gate sits inside the flight: at boot market_loop and the missed-window check
+    # overlap, and a second caller turned away here would read a holiday as a trading day.
+    await _krx_flight.run(year, lambda: _fetch_krx_holidays(year, today))
+
+
+async def _fetch_krx_holidays(year: int, today: str) -> None:
+    if krx_holidays_loaded(year):
+        _krx_fetch_day[year] = today
+    elif time.monotonic() < _krx_next_try.get(year, 0.0):
+        return
+    _krx_next_try[year] = time.monotonic() + _KRX_RETRY_SEC
 
     url = f"https://date.nager.at/api/v3/PublicHolidays/{year}/KR"
     try:
@@ -170,6 +211,7 @@ async def refresh_krx_holidays(year: int) -> None:
         if not days:
             raise ValueError("empty holiday list")
         _krx_holiday_cache[year] = frozenset(days | _krx_static_closures(year))
+        _krx_fetch_day[year] = today
     except Exception as e:
         logger.warning("KRX holiday fetch failed (%d): %s %s", year, type(e).__name__, e)
         failure_alert.record_failure(
@@ -190,3 +232,19 @@ def is_krx_trading_day(d: date) -> bool:
     if holidays is None:
         return True
     return d not in holidays
+
+
+@dataclass(frozen=True)
+class KrxSession:
+    open_hm: str = KOSPI_OPEN_HM
+    end_hm: str = KRX_SESSION_END_HM
+    close_alert_hm: str = KOSPI_CLOSE_HM
+
+
+def krx_session(d: date) -> KrxSession:
+    if d in KRX_CSAT_DAYS:
+        return KrxSession("10:00", "16:30", "16:35")
+    # The first trading day of a year opens an hour late and closes as usual.
+    if d.month == 1 and not any(is_krx_trading_day(date(d.year, 1, n)) for n in range(1, d.day)):
+        return KrxSession(open_hm="10:00")
+    return KrxSession()

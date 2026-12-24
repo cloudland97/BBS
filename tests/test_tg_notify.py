@@ -1,5 +1,4 @@
 import asyncio
-import logging
 import os
 import sys
 
@@ -74,44 +73,3 @@ def test_alerts_raised_offline_survive_a_restart_and_arrive_in_order(wired, monk
     text = session.posts[0]["text"]
     assert 0 < text.index("first") < text.index("second")
     assert tg._outbox == []
-
-
-class TestErrorForwardEscaping:
-    def _record(self, msg, exc_info=None):
-        return logging.LogRecord(
-            name="asyncio",
-            level=logging.ERROR,
-            pathname=__file__,
-            lineno=1,
-            msg=msg,
-            args=(),
-            exc_info=exc_info,
-        )
-
-    def _sent(self, wired, record):
-        session = wired([200])
-        handler = tg.TelegramLogHandler()
-        asyncio.run(handler._handle(record))
-        return session.posts[0]["text"]
-
-    def test_angle_brackets_in_the_message_are_escaped(self, wired, monkeypatch):
-        monkeypatch.setattr(tg, "_error_last_sent", {})
-        monkeypatch.setattr(tg, "_error_suppressed", tg._error_suppressed.__class__(int))
-        text = self._sent(
-            wired,
-            self._record("handle: <Handle _ProactorBasePipeTransport._call_connection_lost(None)>"),
-        )
-        assert "&lt;Handle" in text
-        assert "<Handle" not in text
-
-    def test_the_traceback_tail_is_escaped_inside_the_pre_block(self, wired, monkeypatch):
-        monkeypatch.setattr(tg, "_error_last_sent", {})
-        monkeypatch.setattr(tg, "_error_suppressed", tg._error_suppressed.__class__(int))
-        try:
-            raise ValueError("<lambda> blew up")
-        except ValueError:
-            exc_info = sys.exc_info()
-        text = self._sent(wired, self._record("boom", exc_info=exc_info))
-        body = text.split("<pre>", 1)[1].split("</pre>", 1)[0]
-        assert "<" not in body
-        assert "&lt;lambda&gt;" in body

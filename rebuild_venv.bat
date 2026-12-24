@@ -27,7 +27,7 @@ echo Upgrading pip...
 if errorlevel 1 exit /b 1
 
 echo Installing dependencies...
-".venv\Scripts\python.exe" -m pip install -r requirements.txt -c requirements.lock
+".venv\Scripts\python.exe" -m pip install -r requirements.txt -r requirements-dev.txt -c requirements.lock
 if errorlevel 1 exit /b 1
 
 echo Done.

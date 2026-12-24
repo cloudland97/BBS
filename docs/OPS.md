@@ -6,7 +6,7 @@
 
 - **운영 호스트**: 두 봇은 이 PC에서 돈다. 다른 PC는 DR 대기(시작프로그램 없음, 토큰 `.home-disabled`). `start-bots.vbs`는 `data/bots_host.txt`(git 미포함) 첫 줄이 그 PC의 `COMPUTERNAME`과 같을 때만 봇을 띄운다 — 파일이 없거나 이름이 다르면 조용히 안 띄운다. 호스트를 옮길 땐 옛 PC의 파일을 먼저 지우고 새 PC에 만든다(둘 다 있으면 같은 토큰으로 봇이 두 벌 뜬다).
 
-- **런처**: 시작프로그램 `BBS_Bots.lnk` → `C:\DEV\BBS\start-bots.vbs`(숨김) → `BBS\run.bat` + `BBS-SCV\start_bot.bat`. vbs/bat 모두 멱등 — 이미 도는 봇은 건너뜀. 둘 다 재시작 루프다 — `start_bot.bat`은 종료코드 3(다른 브리지가 단일 인스턴스 락 보유)이면 멈춘다. 예약 작업 `BBS_Bots_Watch`(2026-12-20)가 같은 vbs를 10분마다 다시 돌려 죽은 런처를 되살린다 — 봇을 일부러 세워 둘 땐 `schtasks /change /tn BBS_Bots_Watch /disable`.
+- **런처**: 시작프로그램 `BBS_Bots.lnk` → `C:\DEV\BBS\start-bots.vbs`(숨김) → `BBS\run.bat` + `BBS-SCV\start_bot.bat`. vbs/bat 모두 멱등 — 이미 도는 봇은 건너뜀. 둘 다 재시작 루프다 — `start_bot.bat`은 종료코드 3(다른 브리지가 단일 인스턴스 락 보유)이면 멈춘다. 예약 작업 `BBS_Bots_Watch`(2026-12-20)가 같은 vbs를 10분마다 다시 돌려 죽은 런처를 되살린다 — 봇을 일부러 세워 둘 땐 [RECOVERY.md](RECOVERY.md) 0단계대로 한다(이 작업만 끄면 SCV가 20분 뒤 BBS를 다시 띄운다).
 - **멈춤 자동 복구**(2026-12-20): BBS 루프가 20분 멈추면 SCV가 `!re`와 같은 절차로 재시작(1시간 간격, 계속 실패하면 2·4·6시간), SCV 생존 신호가 60분 끊기면 BBS가 브리지 프로세스를 종료해 `start_bot.bat`이 다시 띄운다. 둘 다 텔레그램으로 알린다.
 - **재부팅 = 자동 복귀**: 자동 로그인(AutoAdminLogon=1, 2026-12-19 레지스트리 확인)이 켜져 있어 재부팅 뒤 시작프로그램이 두 봇을 띄운다(12-05·12-09·12-12 업데이트 재부팅 모두 약 1분 안에 복귀). 봇이 안 돌아오면 크롬 원격(서비스라 로그인 화면에서도 뜸)으로 들어가 로그인 상태부터 본다.
 - **감시자 2개 = 크래시 루프**: `run.bat` 두 개가 뜨면 서로의 `bot.py`를 5분마다 죽인다. `logs/watchdog.lock` + 선행 감시자 카운트로 두 번째 인스턴스가 물러남. 진단: `logs/startup_error.txt` 꼬리 + `Get-CimInstance Win32_Process | ? CommandLine -like '*run.bat*'`.

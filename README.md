@@ -23,3 +23,5 @@
 ## 라이선스
 
 MIT — [LICENSE](LICENSE). 외부 API 키는 포함되지 않는다.
+
+F1 서킷 정보는 [F1DB](https://github.com/f1db/f1db) 데이터를 골라 가공한 것이다([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).

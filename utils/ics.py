@@ -1,4 +1,5 @@
 import asyncio
+import functools
 import logging
 import re
 import time
@@ -8,7 +9,7 @@ from typing import TYPE_CHECKING
 import aiohttp
 from icalendar import Calendar
 
-from config import ICS_CACHE_TTL, KOR_NT_ICS_URL, KST
+from config import F1_SKIP_GPS, ICS_CACHE_TTL, KOR_NT_ICS_URL, KST
 from utils.cache import SingleFlight, TTLKeyCache
 from utils.http_session import T_NORMAL
 from utils.tasks import fire_and_forget
@@ -241,16 +242,34 @@ def f1_gp_name(summary: str) -> str:
     return summary
 
 
-def find_next_gp_sessions(events) -> tuple[str, list] | tuple[None, None]:
-    from config import F1_SKIP_GPS
+_F1_SKIP_ENTRY = re.compile(r"(\d{4})\s*:\s*(\S.*)")
 
+
+@functools.lru_cache(maxsize=4)
+def _parse_f1_skips(entries: frozenset[str]) -> tuple[tuple[int, str], ...]:
+    parsed = [m for m in map(_F1_SKIP_ENTRY.fullmatch, entries) if m]
+    # Never fall back to matching without a year: it would mute the same GP next season.
+    # The value stays out of the message: this line goes to Telegram and env values can be secret.
+    if len(parsed) < len(entries):
+        logger.error(
+            "F1_SKIP_GPS: %d entry(ies) ignored, expected YEAR:NAME, e.g. 2026:Bahrain",
+            len(entries) - len(parsed),
+        )
+    return tuple((int(m[1]), m[2].lower()) for m in parsed)
+
+
+def f1_skipped(ev: dict) -> bool:
+    summary, year = ev["summary"].lower(), ev["start_kst"].year
+    return any(y == year and n in summary for y, n in _parse_f1_skips(frozenset(F1_SKIP_GPS)))
+
+
+def find_next_gp_sessions(events) -> tuple[str, list] | tuple[None, None]:
     now = datetime.now(KST)
     groups: dict[str, list] = {}
     for ev in events:
-        gp = f1_gp_name(ev["summary"])
-        if any(skip.lower() in gp.lower() for skip in F1_SKIP_GPS):
+        if f1_skipped(ev):
             continue
-        groups.setdefault(gp, []).append(ev)
+        groups.setdefault(f1_gp_name(ev["summary"]), []).append(ev)
 
     upcoming: dict[str, list] = {}
     for gp, sessions in groups.items():
@@ -383,9 +402,13 @@ def standings_fetch_error(season: str = "current") -> str | None:
 
 
 async def fetch_f1_standings(
-    session: aiohttp.ClientSession, season: str = "current", *, max_stale_s: float | None = None
+    session: aiohttp.ClientSession,
+    season: str = "current",
+    *,
+    max_stale_s: float | None = None,
+    fresh: bool = False,
 ) -> tuple:
-    cached = _standings_cache.get(season)
+    cached = None if fresh else _standings_cache.get(season)
     if cached is not None:
         return cached
     if max_stale_s is not None:
@@ -409,10 +432,28 @@ async def fetch_f1_standings(
     return result
 
 
+class _SeasonNotLoaded(Exception):
+    pass
+
+
+def _has_this_seasons_standings(season: str) -> bool:
+    _at, good = _standings_last_good.get(season, (0.0, None))
+    return good is not None and good[3] == str(datetime.now(timezone.utc).year)
+
+
 async def _fetch_f1_standings_uncached(session: aiohttp.ClientSession, season: str) -> tuple | None:
+
+    def _empty_season() -> tuple:
+        empty = ([], [], None, None)
+        _standings_cache.set(season, empty)
+        _standings_error[season] = None
+        return empty
 
     async def _get_json(url: str):
         async with session.get(url, timeout=T_NORMAL) as r:
+            # Body check: any other 404 is a moved endpoint and must still alert.
+            if r.status == 404 and "round not found" in (await r.text()).lower():
+                raise _SeasonNotLoaded("404 round not found")
             r.raise_for_status()
             return await r.json(content_type=None)
 
@@ -422,6 +463,8 @@ async def _fetch_f1_standings_uncached(session: aiohttp.ClientSession, season: s
             _get_json(_JOLPICA_CONSTRUCTOR_URL.format(season=season)),
         )
     except Exception as _e:
+        if isinstance(_e, _SeasonNotLoaded) and not _has_this_seasons_standings(season):
+            return _empty_season()
         import logging as _logging
 
         _logging.getLogger(__name__).warning(
@@ -433,10 +476,10 @@ async def _fetch_f1_standings_uncached(session: aiohttp.ClientSession, season: s
     try:
         standings_lists = driver_json["MRData"]["StandingsTable"]["StandingsLists"]
         if not standings_lists:
-            empty = ([], [], None, None)
-            _standings_cache.set(season, empty, ttl=600)
-            _standings_error[season] = None
-            return empty
+            if _has_this_seasons_standings(season):
+                _standings_error[season] = "empty standings after the season started"
+                return None
+            return _empty_season()
         round_no = int(standings_lists[0].get("round", 0)) or None
         season_year = standings_lists[0].get("season")
         driver_list = standings_lists[0].get("DriverStandings", [])
@@ -492,7 +535,10 @@ async def fetch_f1_last_result(session: aiohttp.ClientSession) -> dict | None:
 
 
 def format_f1_race_result(
-    race_data: dict, sent_positions: dict[str, int] | None = None, extra_section: str = ""
+    race_data: dict,
+    sent_positions: dict[str, int] | None = None,
+    extra_section: str = "",
+    points_only: bool = False,
 ) -> "Card":
     from utils.cards import ACCENT_F1, Card
     from utils.i18n import t as _t
@@ -507,7 +553,7 @@ def format_f1_race_result(
         subtitle = _t("f1_grid_legend")
     else:
         title = f"{_t('f1_result_revised').replace('**', '')} · {gp_label}"
-        subtitle = _t("f1_result_revised_note")
+        subtitle = _t("f1_result_points_note" if points_only else "f1_result_revised_note")
     lines = []
 
     classified = [e for e in results if str(e.get("positionText", "")).isdigit()]

@@ -36,6 +36,7 @@ _CARD_SOURCE = "F1DB card"
 _EXPECT_AHEAD = timedelta(days=8)
 
 _last_refresh: float | None = None
+_empty_build: tuple[str, int] | None = None
 
 
 def _read_cards_file() -> dict | None:
@@ -118,8 +119,16 @@ def _rebuild(blob: bytes, tag: str, year: int) -> int:
     return len(cards)
 
 
-async def refresh_f1db_cards() -> None:
-    global _last_refresh
+def _alert_zero_cards(tag: str, next_race: datetime | None) -> None:
+    from utils.failure_alert import record_failure
+
+    # Early in the year the newest release has no races for the new season yet.
+    if next_race is not None and next_race - datetime.now(timezone.utc) <= _EXPECT_AHEAD:
+        record_failure(_SOURCE, after_s=_ALERT_AFTER_S, detail=f"zero cards built from {tag}")
+
+
+async def refresh_f1db_cards(next_race: datetime | None = None) -> None:
+    global _last_refresh, _empty_build
     from utils.failure_alert import record_failure, record_success
 
     now = time.monotonic()
@@ -159,6 +168,9 @@ async def refresh_f1db_cards() -> None:
             _last_refresh = now
             record_success(_SOURCE)
             return
+        if _empty_build == (tag, year):
+            _alert_zero_cards(tag, next_race)
+            return
         async with get_session().get(url, headers=_HEADERS, timeout=_DOWNLOAD_TIMEOUT) as r:
             r.raise_for_status()
             if (r.content_length or 0) > _MAX_ZIP_BYTES:
@@ -172,7 +184,8 @@ async def refresh_f1db_cards() -> None:
         count = await asyncio.to_thread(_rebuild, blob, tag, year)
         if count == 0:
             logger.warning("F1DB %s built zero cards", tag)
-            record_failure(_SOURCE, after_s=_ALERT_AFTER_S, detail=f"zero cards built from {tag}")
+            _empty_build = (tag, year)
+            _alert_zero_cards(tag, next_race)
             return
         _last_refresh = now
         record_success(_SOURCE)

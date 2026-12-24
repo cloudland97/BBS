@@ -19,6 +19,8 @@ _HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"}
 _SOURCE = "OpenF1"
 _MIN_GAP_SEC = 0.5
 
+_SESSIONS_FALLBACK_TTL_S = 600
+
 _sessions_cache = TTLKeyCache(default_ttl=3600)
 _drivers_cache = TTLKeyCache(default_ttl=3600)
 _rc_cache = TTLKeyCache(default_ttl=600)
@@ -54,7 +56,10 @@ async def fetch_openf1_sessions(year: int) -> list[dict] | None:
     if data is None:
         # Free tier gets 401 from 30 min before a session to 30 min after it
         # (openf1.org, checked 2026-10-31); the season list is still valid then.
-        return _last_sessions.get(key)
+        last = _last_sessions.get(key)
+        if last is not None:
+            _sessions_cache.set(key, last, ttl=_SESSIONS_FALLBACK_TTL_S)
+        return last
     _sessions_cache.set(key, data)
     _last_sessions[key] = data
     return data

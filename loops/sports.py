@@ -10,7 +10,6 @@ from config import (
     KOR_NT_ICS_URL,
     SPURS_ICS_URL,
     F1_ICS_URL,
-    F1_SKIP_GPS,
     KST,
 )
 from utils import (
@@ -45,7 +44,7 @@ from utils.fotmob import implied_pct, ko_player_name, ko_team_name
 from utils.football_data import fetch_espn_pickcenter
 from utils.fpl_fetch import fetch_fpl_availability
 from utils.fpl_format import absentees_section
-from utils.ics import f1_is_race, ko_match_title
+from utils.ics import f1_is_race, f1_skipped, ko_match_title
 from utils.lineup_chain import fetch_lineup_any
 from utils.matchcentre_format import matchcentre_lineup_card
 from utils.db_storage import (
@@ -654,7 +653,7 @@ async def notify_loop():
     f1_events = [
         e
         for e in (parse_events(f1_ics) if not isinstance(f1_ics, BaseException) else [])
-        if not any(skip.lower() in e["summary"].lower() for skip in F1_SKIP_GPS)
+        if not f1_skipped(e)
     ]
     f1_next = find_next_event(f1_events)
 

@@ -62,32 +62,37 @@ async def collect_feed_data() -> dict:
                 "special": none_if_exc(special),
             }
         except Exception as e:
-            logger.warning("Feed morning data fetch failed: %s", e)
+            logger.warning("Feed morning data fetch failed: %s %s", type(e).__name__, e)
             return None
 
     async def _market():
         try:
             return await fetch_market_data(fresh=True)
         except Exception as e:
-            logger.warning("Feed market data fetch failed: %s", e)
+            logger.warning("Feed market data fetch failed: %s %s", type(e).__name__, e)
             return None
 
     async def _schedule():
-        try:
-            spurs_raw = await fetch_ics_bytes_cached(SPURS_ICS_URL)
-            f1_raw = await fetch_ics_bytes_cached(F1_ICS_URL)
-            spurs_ev = find_next_event(parse_events(spurs_raw))
-            f1_sessions = find_next_gp_sessions(parse_events(f1_raw))
-        except Exception as e:
-            logger.warning("Feed schedule fetch failed: %s", e)
-            return None
-        try:
-            kor_ev = find_next_event(parse_events(await fetch_ics_bytes_cached(KOR_NT_ICS_URL)))
-        except Exception as e:
-            # Type name only: str(e) can carry the calendar URL.
-            logger.warning("Feed KOR NT schedule fetch failed: %s", type(e).__name__)
-            kor_ev = None
-        return {"spurs": spurs_ev, "f1": f1_sessions, "kor": kor_ev}
+        feeds = (
+            ("spurs", SPURS_ICS_URL, find_next_event),
+            ("f1", F1_ICS_URL, find_next_gp_sessions),
+            ("kor", KOR_NT_ICS_URL, find_next_event),
+        )
+        raws = await asyncio.gather(
+            *(fetch_ics_bytes_cached(url) for _key, url, _pick in feeds), return_exceptions=True
+        )
+        out: dict = {}
+        failed: list[str] = []
+        for (key, _url, pick), raw in zip(feeds, raws, strict=True):
+            try:
+                if isinstance(raw, BaseException):
+                    raise raw
+                out[key] = pick(parse_events(raw))
+            except Exception as e:
+                # Type name only: str(e) can carry the calendar URL.
+                logger.warning("Feed %s schedule fetch failed: %s", key, type(e).__name__)
+                failed.append(key)
+        return {**out, "failed": failed} if out else None
 
     async def _ark():
         try:
@@ -97,7 +102,7 @@ async def collect_feed_data() -> dict:
                 return {"_source_down": True}
             return await fetch_ark_trades()
         except Exception as e:
-            logger.warning("Feed ARK trades fetch failed: %s", e)
+            logger.warning("Feed ARK trades fetch failed: %s %s", type(e).__name__, e)
             return None
 
     def _bongnews():

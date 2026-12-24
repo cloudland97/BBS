@@ -13,12 +13,14 @@ from utils import (
     get_subscribers_for_source,
     parse_events,
 )
-from config import F1_ICS_URL, F1_SKIP_GPS, KST
+from config import F1_ICS_URL, KST
 from utils.f1db import refresh_f1db_cards
 from utils.ics import (
     f1_gp_name,
     f1_session_short,
+    f1_skipped,
     fetch_f1_last_result,
+    find_next_event,
     format_f1_race_result,
 )
 from utils.openf1 import (
@@ -39,11 +41,14 @@ logger = logging.getLogger(__name__)
 
 async def _f1_ics_events() -> list[dict]:
     ics = await fetch_ics_bytes_cached(F1_ICS_URL)
-    return [
-        e
-        for e in parse_events(ics)
-        if not any(skip.lower() in e["summary"].lower() for skip in F1_SKIP_GPS)
-    ]
+    return [e for e in parse_events(ics) if not f1_skipped(e)]
+
+
+async def _next_race_start() -> datetime | None:
+    from utils.ics import f1_is_race
+
+    race = find_next_event([e for e in await _f1_ics_events() if f1_is_race(e["summary"])])
+    return race["start_kst"] if race else None
 
 
 _inactive_until: datetime | None = None
@@ -167,13 +172,17 @@ async def f1_standings_loop():
     if not await _f1_active_window() and not await _late_check_due("standings"):
         return
     try:
-        await refresh_f1db_cards()
+        next_race = await _next_race_start()
+    except Exception:
+        next_race = None
+    try:
+        await refresh_f1db_cards(next_race)
     except Exception as e:
         logger.warning("f1db refresh raised: %s %s", type(e).__name__, e)
     global _f1_standings_hash
 
     session = _get_session()
-    drivers, constructors, round_no, _ = await fetch_f1_standings(session)
+    drivers, constructors, round_no, _ = await fetch_f1_standings(session, fresh=True)
     from utils.failure_alert import record_failure, record_success
     from utils.ics import standings_fetch_error
 
@@ -305,6 +314,8 @@ async def _check_jolpica_behind_ics(race_data: dict | None) -> None:
         # consecutive Grands Prix are at least a week apart.
         ics_date = ics_race["start_kst"].astimezone(timezone.utc).date()
         if race_data is None:
+            if _race_result_sent(ics_date):
+                return
             # None also covers a transient network error, so require two ticks in a row.
             record_failure(
                 _RACE_RESULT_SOURCE,
@@ -317,6 +328,8 @@ async def _check_jolpica_behind_ics(race_data: dict | None) -> None:
         except ValueError:
             jolpica_date = None
         if jolpica_date is None or jolpica_date < ics_date - timedelta(days=1):
+            if _race_result_sent(ics_date):
+                return
             record_failure(
                 _RACE_RESULT_SOURCE,
                 after_s=0,
@@ -344,7 +357,12 @@ def _result_snapshot(race_data: dict) -> dict:
                 positions[code] = int(e.get("position"))
             except (TypeError, ValueError):
                 pass
-    return {"n": len(results), "positions": positions, "points": points}
+    return {
+        "n": len(results),
+        "race_date": race_data.get("date", ""),
+        "positions": positions,
+        "points": points,
+    }
 
 
 def _top10(snap: dict) -> dict:
@@ -362,6 +380,15 @@ def _load_result_snapshot(season: str, round_no: str) -> dict | None:
 
     key = f"{season}-R{round_no}"
     return next((s for s in get_snapshots(_RESULT_SNAPSHOT_TYPE, 30) if s["date"] == key), None)
+
+
+def _race_result_sent(race_date: _date) -> bool:
+    from utils.context_store import get_snapshots
+
+    floor = (race_date - timedelta(days=1)).isoformat()
+    return any(
+        (s.get("race_date") or "") >= floor for s in get_snapshots(_RESULT_SNAPSHOT_TYPE, 30)
+    )
 
 
 def _race_start_utc(race_data: dict) -> datetime | None:
@@ -411,7 +438,11 @@ async def _check_result_revision(
         category="f1_result_rev",
         key=f"f1_result_rev:{season}:{round_no}:{digest}",
         uids=uids,
-        builder=lambda: format_f1_race_result(race_data, sent_positions=sent_positions),
+        builder=lambda: format_f1_race_result(
+            race_data,
+            sent_positions=sent_positions,
+            points_only=cur["positions"] == sent_positions,
+        ),
         label="f1_result_rev",
         source="f1",
         give_up_after_s=60 * 60,
@@ -549,7 +580,8 @@ async def f1_result_loop():
 
 
 _SESSION_SOURCE = "OpenF1 session result"
-_SESSION_MIN_AGE = timedelta(minutes=10)
+# OpenF1 free tier answers 401 until 30 min after the session ends.
+_SESSION_MIN_AGE = timedelta(minutes=30)
 _SESSION_MAX_AGE = timedelta(hours=3)
 _SESSION_ALERT_AGE = timedelta(hours=2, minutes=30)
 _ICS_MATCH_TOLERANCE = timedelta(minutes=30)

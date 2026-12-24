@@ -4,13 +4,14 @@ import logging
 from collections import defaultdict
 from datetime import datetime, timedelta
 
-from config import F1_ICS_URL, F1_SKIP_GPS, KOR_NT_ICS_URL, SPURS_ICS_URL
+from config import F1_ICS_URL, KOR_NT_ICS_URL, SPURS_ICS_URL
 from utils.cards import ACCENT_MORNING, Card, heading
 from utils.db_storage import get_kor_nt_subscribers, get_subscribers_for_source
 from utils.i18n import t as _t
 from utils.ics import (
     f1_gp_name,
     f1_session_short,
+    f1_skipped,
     fetch_ics_bytes_cached,
     parse_events,
     plain_match_title,
@@ -45,14 +46,13 @@ def build_schedule(
     events: dict[str, list[dict]],
     subs: dict[str, list[int]],
     now: datetime,
-    skip_gps: set[str] | frozenset[str] = frozenset(),
 ) -> dict[int, list[str]]:
     per_user: dict[int, list[tuple[datetime, str]]] = defaultdict(list)
     for feed, feed_events in events.items():
         for ev in feed_events:
             if not now <= ev["start_kst"] < now + _WINDOW:
                 continue
-            if feed == "f1" and any(s.lower() in ev["summary"].lower() for s in skip_gps):
+            if feed == "f1" and f1_skipped(ev):
                 continue
             line = _line(feed, ev, now)
             for uid in subs.get(feed, ()):
@@ -117,7 +117,7 @@ async def load_schedule(now: datetime) -> dict[int, list[str]]:
             "f1": get_subscribers_for_source("f1"),
         }
         events = await _fetch_events([feed for feed, uids in subs.items() if uids])
-        return build_schedule(events, subs, now, F1_SKIP_GPS)
+        return build_schedule(events, subs, now)
     except Exception as e:
         logger.error("today schedule: build failed: %s", type(e).__name__)
         return {}

@@ -272,6 +272,7 @@ def _match_title(summary: str) -> str:
 
 
 _SCHEDULE_HORIZON_DAYS = 60
+_SCHEDULE_NAMES = {"spurs": "src_spurs", "f1": "sub_btn_f1", "kor": "sub_btn_kor_nt"}
 
 
 def _fmt_schedule(data, now: datetime) -> str:
@@ -426,8 +427,14 @@ def build_feed_container(
     if weather:
         _add(_t("feed_sec_weather"), weather)
 
-    schedule = _safe(_fmt_schedule, data.get("schedule"), now) or _t("feed_sched_none")
-    _add(_t("feed_sec_sched"), schedule)
+    sched = data.get("schedule")
+    schedule = _safe(_fmt_schedule, sched, now)
+    failed = _SCHEDULE_NAMES if sched is None else sched.get("failed") or ()
+    if failed:
+        names = "·".join(_t(_SCHEDULE_NAMES[key]) for key in failed)
+        note = _t("feed_sched_fail").format(names=names)
+        schedule = f"{schedule}\n-# {note}" if schedule else note
+    _add(_t("feed_sec_sched"), schedule or _t("feed_sched_none"))
 
     mkt = data.get("market")
     exrate = mkt.get("exrate") if isinstance(mkt, dict) else None

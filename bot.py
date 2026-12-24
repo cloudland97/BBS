@@ -192,14 +192,10 @@ async def update_presence():
             logger.warning("presence Spurs fetch failed: %s %s", type(e).__name__, e)
 
         try:
-            from config import F1_SKIP_GPS
+            from utils.ics import f1_skipped
 
             f1_ics = await fetch_ics_bytes_cached(F1_ICS_URL)
-            f1_events = [
-                e
-                for e in parse_events(f1_ics)
-                if not any(skip.lower() in e["summary"].lower() for skip in F1_SKIP_GPS)
-            ]
+            f1_events = [e for e in parse_events(f1_ics) if not f1_skipped(e)]
             f1_next = find_next_event(f1_events)
             if f1_next:
                 label = f1_session_short(f1_next["summary"])

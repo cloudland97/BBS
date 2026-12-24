@@ -197,8 +197,9 @@ class _PubgManageView(BotLayoutView):
                     ephemeral=True,
                 )
             elif error_type:
+                key = "pubg_not_found" if error_type == "not_found" else "pubg_api_error"
                 await interaction.followup.send(
-                    f"⚠️ **{sub['nickname']}**\n{_t('pubg_api_error')}",
+                    f"⚠️ **{sub['nickname']}**\n{_t(key)}",
                     ephemeral=True,
                 )
 

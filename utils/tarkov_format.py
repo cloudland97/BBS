@@ -23,7 +23,10 @@ _NEWS_TAG = "tarkov_tag_news"
 _TELEGRAM_TEXT_MAX = 1200
 _CODE_REWARD_MAX = 150
 _CODE_MODE_COUNT = 3
-_ARENA_RE = re.compile(r"#TarkovArena|Tarkov: Arena|\bMINICUP\b|\bGROUP [A-Z]\b|SniperPoint", re.I)
+# Arena is still versioned 0.x; the main game left 0.x at release.
+_ARENA_RE = re.compile(
+    r"#TarkovArena|Tarkov: Arena|\bMINICUP\b|\bGROUP [A-Z]\b|SniperPoint|\bupdate 0\.\d", re.I
+)
 _SERVER_WORK_RE = re.compile(
     r"technical update|maintenance on|technical maintenance|installation of (?:patch|update)", re.I
 )

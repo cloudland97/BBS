@@ -6,7 +6,7 @@ from discord.ext import tasks
 from loops.context import LoopContext, deliver_or_release
 from utils.db_storage import _load_category, mark_notification_sent
 from utils.decorators import loop_error_handler
-from utils.failure_alert import record_failure
+from utils.failure_alert import notify_reseed, record_failure, record_success
 from utils.tarkov_fetch import (
     fetch_tarkov_code_notes,
     fetch_tarkov_codes,
@@ -36,6 +36,9 @@ _STATUS_SEED_KEY = "status:seeded"
 _TELEGRAM_SEED_KEY = "tg:seeded"
 _CODE_SEED_KEY = "code:seeded"
 _CODE_MAX_AGE = timedelta(days=3)
+_STEAM_TWIN_GAP = timedelta(hours=2)
+_site_times: list[datetime] = []
+_steam_sent: list[dict] = []
 
 _ctx: "LoopContext | None" = None
 
@@ -116,11 +119,7 @@ async def _check_promo_codes() -> None:
     if len(fresh) > _BURST_MAX:
         for entry in fresh:
             mark_notification_sent(_CATEGORY, _code_key(entry))
-        record_failure(
-            "Tarkov codes burst",
-            after_s=0,
-            detail=f"{len(fresh)} new codes in one poll; reseeded without DMs",
-        )
+        notify_reseed("Tarkov codes", f"{len(fresh)} new codes in one poll")
         return
 
     notes = await fetch_tarkov_code_notes() if any(e["note_key"] for e in fresh) else {}
@@ -168,11 +167,7 @@ async def _check_telegram() -> None:
     if len(fresh) > _BURST_MAX:
         for post in fresh:
             mark_notification_sent(_CATEGORY, post["key"])
-        record_failure(
-            "Tarkov Telegram burst",
-            after_s=0,
-            detail=f"{len(fresh)} new posts in one poll; reseeded without DMs",
-        )
+        notify_reseed("Tarkov Telegram", f"{len(fresh)} new posts in one poll")
         return
 
     for post in sorted(fresh, key=lambda p: p["ts"]):
@@ -202,20 +197,29 @@ async def _check_site_news() -> None:
         return
 
     unseen = [it for it in items if not any(k in seen for k in _news_keys(it))]
+    # Steam titles can differ from the site's for the same post. Skip without marking, so the
+    # site still sends a post that was only close in time.
+    if items[0]["key"] == items[0]["alt_key"]:
+        unseen = [
+            it for it in unseen if all(abs(it["ts"] - ts) > _STEAM_TWIN_GAP for ts in _site_times)
+        ]
+    else:
+        _site_times[:] = [it["ts"] for it in items]
+        titles = {it["alt_key"] for it in items}
+        for ts in [s["ts"] for s in _steam_sent if s["alt_key"] not in titles]:
+            near = [it for it in unseen if abs(it["ts"] - ts) <= _STEAM_TWIN_GAP]
+            if near:
+                twin = min(near, key=lambda it, ts=ts: abs(it["ts"] - ts))
+                unseen.remove(twin)
+                _mark_news([twin])
+                logger.info("tarkov news %s skipped: already sent from Steam", twin["key"])
+        _steam_sent.clear()
     cutoff = datetime.now(timezone.utc) - _NEWS_MAX_AGE
     _mark_news([it for it in unseen if it["ts"] < cutoff])
     fresh = [it for it in unseen if it["ts"] >= cutoff]
     if len(fresh) > _BURST_MAX:
         _mark_news(fresh)
-        logger.warning(
-            "tarkov news loop reseeded %d fresh posts in one poll (no alerts)", len(fresh)
-        )
-        # Own source name: the fetch's record_success("Tarkov site") would send a false recovery notice.
-        record_failure(
-            "Tarkov site burst",
-            after_s=0,
-            detail=f"{len(fresh)} new items in one poll; reseeded without DMs",
-        )
+        notify_reseed("Tarkov site", f"{len(fresh)} new items in one poll")
         return
 
     uids = get_tarkov_subscribers()
@@ -236,6 +240,8 @@ async def _check_site_news() -> None:
         if result.status != "released":
             mark_notification_sent(_CATEGORY, item["alt_key"])
         if result.status == "sent":
+            if item["key"] == item["alt_key"]:
+                _steam_sent.append(item)
             logger.info("tarkov news sent: %s -> %d users", item["key"], result.delivered)
 
 
@@ -260,6 +266,17 @@ async def tarkov_status_loop():
         return
     messages = [m for m in messages if m.get("_id") and isinstance(m.get("type"), int)]
     now = datetime.now(timezone.utc)
+    bad_time = next(
+        (m for m in messages if m["type"] >= 1 and parse_status_time(m.get("time")) is None), None
+    )
+    if bad_time is None:
+        record_success("Tarkov status format")
+    else:
+        record_failure(
+            "Tarkov status format",
+            after_s=0,
+            detail=f"unparseable time {bad_time.get('time')!r} on message {bad_time['_id']}",
+        )
 
     seen = _load_category(_CATEGORY)
     if _STATUS_SEED_KEY not in seen:
@@ -301,12 +318,7 @@ async def tarkov_status_loop():
             if mode == "both":
                 mark_notification_sent(_CATEGORY, f"status:{msg['_id']}:solved")
         todo = [t for t in todo if t[1] == "solved"]
-        logger.warning("tarkov status loop reseeded %d messages in one poll", len(starts))
-        record_failure(
-            "Tarkov status burst",
-            after_s=0,
-            detail=f"{len(starts)} new messages in one poll; reseeded without DMs",
-        )
+        notify_reseed("Tarkov status", f"{len(starts)} new messages in one poll")
 
     uids = get_tarkov_subscribers()
     for msg, mode, solved_at in todo:
@@ -317,12 +329,6 @@ async def tarkov_status_loop():
             if mode == "both":
                 mark_notification_sent(_CATEGORY, f"{key}:solved")
             continue
-        if mode != "solved" and parse_status_time(msg.get("time")) is None:
-            record_failure(
-                "Tarkov status format",
-                after_s=0,
-                detail=f"unparseable time {msg.get('time')!r} on message {msg['_id']}",
-            )
         result = await deliver_or_release(
             _ctx,
             category=_CATEGORY,

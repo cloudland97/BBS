@@ -9,7 +9,7 @@ from utils.decorators import loop_error_handler
 from utils.pubg import (
     get_pubg_subscribers,
     fetch_pubg_season_stats,
-    fetch_pubg_recent_matches_last_day,
+    fetch_pubg_unreported_matches,
     format_pubg_stats,
     format_pubg_recent_summary,
     pubg_wait_seconds,
@@ -71,9 +71,9 @@ async def pubg_daily_loop():
     try:
         from utils.pubg_fetch import _season_cache
 
-        _season_cache.clear()
+        _season_cache.expire()
     except Exception as e:
-        logger.debug("pubg_daily_loop: season cache clear failed: %s", e)
+        logger.debug("pubg_daily_loop: season cache expire failed: %s", e)
 
     subs = get_pubg_subscribers()
     if not subs:
@@ -86,12 +86,12 @@ async def pubg_daily_loop():
             nickname = info.get("nickname", "?")
             uid = int(uid_str)
 
-            recent_matches, last_day_str, _prev_day_str = await fetch_pubg_recent_matches_last_day(
-                account_id, PUBG_API_KEY
-            )
-
             snapshot = info.get("season_snapshot", {})
             cutoff = _reported_cutoff(snapshot, now)
+            recent_matches, last_day_str = await fetch_pubg_unreported_matches(
+                account_id, PUBG_API_KEY, cutoff
+            )
+
             dated = [(_parse_created_at(m.get("createdAt", "")), m) for m in recent_matches]
             new_matches = [
                 (dt, m) for dt, m in dated if dt is not None and (cutoff is None or dt > cutoff)
@@ -101,7 +101,7 @@ async def pubg_daily_loop():
             if (
                 not last_day_str
                 or not new_matches
-                or last_day_str not in (today_str, yesterday_str)
+                or (cutoff is None and last_day_str not in (today_str, yesterday_str))
             ):
                 logger.info(
                     "PUBG daily skip uid=%s account=%s: last_match=%s cutoff=%s new=%d today=%s",
@@ -114,7 +114,10 @@ async def pubg_daily_loop():
                 )
                 return
 
-            season_stats = await fetch_pubg_season_stats(account_id, PUBG_API_KEY)
+            # The day is already claimed, so one failed call would drop the DM until tomorrow.
+            season_stats = await fetch_pubg_season_stats(
+                account_id, PUBG_API_KEY
+            ) or await fetch_pubg_season_stats(account_id, PUBG_API_KEY)
             if not season_stats:
                 logger.error("PUBG daily DM skipped (uid=%s): season stats unavailable", uid)
                 return

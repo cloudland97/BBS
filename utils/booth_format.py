@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 
 from config import KST
@@ -25,6 +26,9 @@ def format_booth_alert(events: list[dict]) -> Card | None:
 
     first = events[0]
     title = first.get("title") or ""
+    # Reposts carry only the source post number as a title.
+    if re.fullmatch(r"DCInside #\d+", title):
+        title = ""
     date_str = _format_kst_date(first.get("detectedAt") or "")
     if date_str:
         card_title = (

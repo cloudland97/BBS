@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 # The feed returns HTTP 403 for non-browser user agents, so send a browser UA.
 # Events come oldest-first; eventId ("sha256:...") is the dedup key and carries no ISO
 # timestamp, so only the 180-day age prune ever removes it.
-_FEED_API = "https://wasans.cloud/api/booth-signal/v1/events?limit=50"
+_FEED_API = "https://wasans.cloud/api/booth-signal/v1/events?limit=100"
 _HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "

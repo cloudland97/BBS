@@ -528,6 +528,7 @@
   "stat_save": "선방",
   "tg_upstream_failing": "📡 <b>외부 데이터 장애</b>\n소스: <code>{source}</code>\n{minutes}분째 실패 ({n}회)\n{detail}시각: {time}",
   "tg_upstream_still_failing": "📡 <b>외부 데이터 장애 계속</b>\n소스: <code>{source}</code>\n{hours}시간째 실패 ({n}회)\n{detail}시각: {time}",
+  "tg_reseeded": "📦 <b>새 글이 한꺼번에 몰려 발송 안 함</b>\n소스: <code>{source}</code>\n{detail}시각: {time}",
   "tg_upstream_detail":"상세: <code>{detail}</code>\n",
   "tg_ark_name_missing": "ARK 종목 한글 이름 없음 — utils/ark_names_ko.json에 추가 필요",
   "tg_bridge_killed": "브리지가 멈춰 있어 프로세스를 종료했습니다. 감시 배치가 다시 띄웁니다.",

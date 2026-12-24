@@ -286,7 +286,12 @@ def setup(ctx=None) -> None:
                     int(time.monotonic() - gateway_down_since),
                 )
                 await asyncio.sleep(2)
-                await bot.close()
+                try:
+                    await asyncio.wait_for(bot.close(), 10)
+                finally:
+                    # connect() can still be asleep in its backoff (up to 1024s), and run.bat
+                    # only restarts a process that has exited.
+                    os._exit(1)
         except Exception as e:
             keep_alive_failures += 1
             now = time.monotonic()

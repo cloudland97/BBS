@@ -28,6 +28,12 @@ class TestFilterMasksEncodedForm:
         assert "s3cret%2Bkey" not in record.msg
         assert "<redacted>" in record.msg
 
+    def test_the_form_aiohttp_puts_in_a_query_is_masked(self):
+        f = _fresh_filter(lr._variants("s3cret+key/v:a@lue="))
+        record = _record("fetch failed: https://x/?key=s3cret%2Bkey/v:a@lue%3D")
+        f.filter(record)
+        assert record.msg == "fetch failed: https://x/?key=<redacted>"
+
 
 class TestTracebackIsRedacted:
     SECRET = "fake-secret-0123456789"

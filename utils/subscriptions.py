@@ -1,4 +1,5 @@
 import logging
+import threading
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
@@ -66,6 +67,10 @@ def _simple(key, add_fn, remove_fn, is_on_fn, button, welcome) -> Subscription:
     return Subscription(key, key, is_on_fn, remove_fn, remove_fn, add_fn, button, welcome)
 
 
+# Two subscriptions share one mode column, so an unlocked read-then-write loses one of them.
+_pair_lock = threading.Lock()
+
+
 def _pair(key, this, other, source, row_fns, button, welcome) -> Subscription:
     get_mode, add_fn, remove_fn = row_fns
 
@@ -73,15 +78,22 @@ def _pair(key, this, other, source, row_fns, button, welcome) -> Subscription:
         return get_mode(uid) in ("all", this)
 
     def turn_on(uid: int) -> None:
-        add_fn(uid, "all" if get_mode(uid) == other else this)
+        with _pair_lock:
+            add_fn(uid, this if get_mode(uid) in (None, this) else "all")
 
     def turn_off(uid: int) -> None:
-        if get_mode(uid) == "all":
-            add_fn(uid, other)
-        else:
+        with _pair_lock:
+            mode = get_mode(uid)
+            if mode == "all":
+                add_fn(uid, other)
+            elif mode == this:
+                remove_fn(uid)
+
+    def remove_all(uid: int) -> None:
+        with _pair_lock:
             remove_fn(uid)
 
-    return Subscription(key, source, is_on, turn_off, remove_fn, turn_on, button, welcome)
+    return Subscription(key, source, is_on, turn_off, remove_all, turn_on, button, welcome)
 
 
 _SPORTS_ROW = (get_subscriber_mode, add_subscriber, remove_subscriber)
@@ -199,26 +211,40 @@ def is_on(uid: int, key: str) -> bool:
 
 
 def turn_off_subscription(uid: int, key: str) -> bool:
-    sub = _BY_KEY.get(key)
-    group = [sub] if sub is not None else [s for s in REGISTRY if s.source == key]
-    head = next(iter(group))
-    if not any(s.is_on(uid) for s in group):
+    sub = _BY_KEY[key]
+    if not sub.is_on(uid):
         return False
-    if sub is not None:
-        sub.turn_off(uid)
-    else:
-        head.remove_all(uid)
+    sub.turn_off(uid)
     try:
-        record_subscription_event(uid, head.source, "unsubscribe")
+        record_subscription_event(uid, sub.source, "unsubscribe")
     except Exception as e:
         logger.warning(
-            "unsubscribe event not recorded (%s %s): %s %s", uid, head.source, type(e).__name__, e
+            "unsubscribe event not recorded (%s %s): %s %s", uid, sub.source, type(e).__name__, e
         )
     return True
 
 
-def unsubscribe_all(uid: int) -> list[str]:
-    active = list(dict.fromkeys(sub.source for sub in REGISTRY if sub.is_on(uid)))
-    for remove in dict.fromkeys(sub.remove_all for sub in REGISTRY):
-        remove(uid)
-    return active
+def _keys_on(uid: int) -> list[str]:
+    keys = []
+    for sub in REGISTRY:
+        try:
+            on = sub.is_on(uid)
+        except Exception as e:
+            logger.warning("subscription check failed (%s): %s %s", sub.key, type(e).__name__, e)
+            on = True
+        if on:
+            keys.append(sub.key)
+    return keys
+
+
+def unsubscribe_all(uid: int) -> tuple[list[str], list[str]]:
+    """Return (sources turned off, keys still on or unreadable); one failed removal never stops the rest."""
+    before = _keys_on(uid)
+    for key in before:
+        try:
+            _BY_KEY[key].remove_all(uid)
+        except Exception as e:
+            logger.warning("unsubscribe failed (%s): %s %s", key, type(e).__name__, e)
+    left = _keys_on(uid)
+    off = dict.fromkeys(_BY_KEY[k].source for k in before if k not in left)
+    return list(off), left

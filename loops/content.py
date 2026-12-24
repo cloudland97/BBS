@@ -22,6 +22,7 @@ from utils import (
     format_morning_message,
     FeedView,
     get_all_morning_subscribers,
+    get_guild_channel_id,
     get_guild_feed_message,
     set_guild_feed_message,
 )
@@ -305,9 +306,7 @@ async def feed_loop():
     today = now.strftime("%Y-%m-%d")
 
     settings = load_guild_settings()
-    guilds_with_feed = [
-        (gid, entry["channel_id"]) for gid, entry in settings.items() if entry.get("channel_id")
-    ]
+    guilds_with_feed = [gid for gid, entry in settings.items() if entry.get("channel_id")]
     if not guilds_with_feed:
         try:
             await fetch_market_data(fresh=True)
@@ -321,10 +320,14 @@ async def feed_loop():
     past_alert = now >= alert_dt
     sem = asyncio.Semaphore(20)
 
-    async def _update_guild(guild_id_str: str, feed_channel_id: int) -> None:
+    async def _update_guild(guild_id_str: str) -> None:
         source = f"Feed edit ({guild_id_str})"
         async with sem:
             try:
+                # /bbset may have moved the feed while collect_feed_data ran.
+                feed_channel_id = get_guild_channel_id(int(guild_id_str))
+                if not feed_channel_id:
+                    return
                 channel = _ctx.bot.get_channel(feed_channel_id)
                 if not channel:
                     failure_alert.record_failure(
@@ -386,6 +389,4 @@ async def feed_loop():
                 )
                 logger.warning("feed_loop guild %s error: %s %s", guild_id_str, type(e).__name__, e)
 
-    await asyncio.gather(
-        *[_update_guild(gid, ch) for gid, ch in guilds_with_feed], return_exceptions=True
-    )
+    await asyncio.gather(*[_update_guild(gid) for gid in guilds_with_feed], return_exceptions=True)

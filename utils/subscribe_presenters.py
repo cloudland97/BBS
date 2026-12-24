@@ -2,6 +2,8 @@ import asyncio
 import logging
 from typing import Any
 
+import discord
+
 from config import KOR_NT_ICS_URL, SPURS_ICS_URL
 from utils import (
     fetch_ics_bytes_cached,
@@ -181,7 +183,8 @@ async def _welcome_bongnews(user: Any) -> None:
         await user.send(f"\U0001f4f0 {text}")
 
 
-async def send_subscribe_dm(user: Any, category: str) -> None:
+async def send_subscribe_dm(user: Any, category: str) -> bool:
+    """Return False only when Discord refused the DM because the user does not accept them."""
     from utils.subscriptions import REGISTRY
 
     logger.info("Sending subscribe welcome DM (category=%s, uid=%s)", category, user.id)
@@ -206,6 +209,8 @@ async def send_subscribe_dm(user: Any, category: str) -> None:
             type(e).__name__,
             e,
         )
+        return not isinstance(e, discord.Forbidden)
+    return True
 
 
 def describe_quiet(setting: tuple[int, int, str]) -> dict[str, str]:

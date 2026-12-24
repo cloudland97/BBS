@@ -135,7 +135,7 @@ def _event_key_expired(key: str, cutoff: datetime) -> bool:
 def prune_dated_notification_keys() -> int:
     """Delete match keys 7+ days past kickoff and market day keys over 2 days old; return the count.
 
-    Undated keys (rate_*, REER) stay: dropping one would re-send its alert."""
+    Undated keys (rate_*) stay: dropping one would re-send its alert."""
     from config import KST
 
     event_cutoff = datetime.now(timezone.utc) - timedelta(days=7)

@@ -342,7 +342,6 @@ def _run_market_data(kis_indices, yf_price=2505.0, yf_change=1.05):
         patch.object(mf, "fetch_investor_trends", _empty_dict),
         patch.object(mf, "fetch_kis_indices", _kis),
         patch.object(mf, "fetch_exrate", _empty_dict),
-        patch.object(mf, "fetch_reer", _empty_dict),
     ):
         return asyncio.run(mf.fetch_market_data())
 

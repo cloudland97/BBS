@@ -239,7 +239,6 @@ async def market_loop():
                     _t(label_key),
                     show_exrate=True,
                     show_rates=True,
-                    show_reer=False,
                     treasury=treasury,
                 ),
                 label="market_scheduled",

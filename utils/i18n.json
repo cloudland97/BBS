@@ -75,8 +75,6 @@
   "inv_retail": "개인",
   "inv_foreign": "외인",
   "inv_inst": "기관",
-  "market_reer_header": "실질실효환율",
-  "mkt_reer_month": "{m}월",
   "presence_hour": "{h}시",
   "mkt_mstr_line": "₿ MSTR 보유 {btc} BTC · 평단 ${avg}",
   "card_mkt_title": "📊 {m}.{d} 시황",

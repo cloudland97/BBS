@@ -230,8 +230,6 @@ _EX_LABELS = [
     for e in (_EX_BY_SYMBOL[sym] for sym in EXRATE_CARD_ORDER)
 ]
 
-_EX_TO_REER = {e["symbol"]: e["reer_cc"] for e in EXRATE_SPEC}
-
 
 def krw_per_don_from_usd_oz(usd_per_oz: float, usd_krw: float) -> float:
     return usd_per_oz * usd_krw / 31.1035 * 3.75
@@ -281,15 +279,6 @@ def _ex_date_tag(ex_date: str) -> str:
         return ""
     date_parts = ex_date.replace("-", ".").split(".")
     return f" {date_parts[-2]}/{date_parts[-1]}" if len(date_parts) >= 2 else f" {ex_date}"
-
-
-def _reer_name(reer: dict) -> str:
-    period_label = next((v[2] for v in reer.values()), "") or ""
-    try:
-        period_label = _t("mkt_reer_month").format(m=int(period_label.split("-")[1]))
-    except (IndexError, ValueError):
-        pass
-    return _t("market_reer_header") + (f"({period_label})" if period_label else "")
 
 
 def _card_quote(label: str, price_str: str, pct, unit: str = "") -> str:
@@ -364,7 +353,6 @@ def build_market_card(
     label: str,
     show_exrate: bool = True,
     show_rates: bool = True,
-    show_reer: bool = True,
     treasury: dict | None = None,
 ) -> "Card":
     from utils.cards import ACCENT_MARKET, Card
@@ -378,7 +366,6 @@ def build_market_card(
     ex_diffs = _exrate.get("diffs", {})
     ex_ups = _exrate.get("updowns", {})
     rates = data.get("rates", {})
-    reer = data.get("reer") or {}
 
     sections = []
     if show_rates:
@@ -411,16 +398,6 @@ def build_market_card(
             dot, arrow = EXRATE_DOT.get(up, "⚪"), EXRATE_ARROW.get(up, "─")
             move = arrow + format(diff, _EX_BY_SYMBOL[sym]["diff_fmt"])
             lines.append(f"{dot} {name} **{format(val, fmt)}** {move}")
-        if show_reer and reer:
-            cells = [
-                f"{sym} {int(round(reer[_EX_TO_REER[sym]][0]))}"
-                for sym, _, _ in _EX_LABELS
-                if reer.get(_EX_TO_REER[sym])
-            ]
-            if reer.get("KR"):
-                cells.append(f"KRW {int(round(reer['KR'][0]))}")
-            if cells:
-                lines.append(f"-# {_reer_name(reer)} " + " · ".join(cells))
         sections.append("\n".join(lines))
 
     index_rows = _index_rows(yf)

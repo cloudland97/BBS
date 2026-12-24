@@ -19,7 +19,7 @@ URL·파라미터·타임아웃은 각 fetch 모듈에 있다. 여기에는 상�
 | Yahoo Finance | 지수·종목·차트 | `chartPreviousClose`는 2세션 전 값이라 못 쓴다. `=F` 연속 선물은 롤오버 날 옛 계약 종가가 섞여 근월물을 직접 읽는다 |
 | CoinGecko | 코인 시세, 기업 BTC 보유량 | |
 | smbs.biz | 고시환율 | [PATTERNS.md](PATTERNS.md#환율-캐시) |
-| 한은 / ECOS / 연준 / BIS | 기준금리, REER | 결정일 판정은 [OPS.md](OPS.md) "데이터·값" |
+| 한은 / ECOS / 연준 | 기준금리 | 결정일 판정은 [OPS.md](OPS.md) "데이터·값" |
 | SEC EDGAR | Strategy 공시 | UA에 연락처 필수(`SEC_CONTACT_EMAIL`). 접수는 평일 06~22시 ET |
 | data.go.kr (기상청·천문연) | 단기예보, 특일 | 간헐 타임아웃이 흔하다. 키 만료로 오인하지 말 것 |
 | Open-Meteo | 해외 날씨 | 지원하지 않는 timezone은 400 |

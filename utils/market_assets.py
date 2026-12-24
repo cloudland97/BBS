@@ -29,7 +29,6 @@ EXRATE_SPEC = (
         "card_label": "USD",
         "card_fmt": ",.2f",
         "diff_fmt": ".1f",
-        "reer_cc": "US",
     },
     {
         "symbol": "JPY",
@@ -39,7 +38,6 @@ EXRATE_SPEC = (
         "card_label": "JPY100",
         "card_fmt": ",.2f",
         "diff_fmt": ".1f",
-        "reer_cc": "JP",
     },
     {
         "symbol": "EUR",
@@ -48,7 +46,6 @@ EXRATE_SPEC = (
         "card_label": "EUR",
         "card_fmt": ",.2f",
         "diff_fmt": ".1f",
-        "reer_cc": "XM",
     },
     {
         "symbol": "CNH",
@@ -57,7 +54,6 @@ EXRATE_SPEC = (
         "card_label": "CNH",
         "card_fmt": ",.2f",
         "diff_fmt": ".2f",
-        "reer_cc": "CN",
     },
 )
 

@@ -1,7 +1,6 @@
 import asyncio
 import logging
 import math
-import re
 import time
 from datetime import datetime, timedelta
 from urllib.parse import quote as url_quote
@@ -13,7 +12,6 @@ from config import (
     ET,
     KST,
     MARKET_YF_SYMBOLS,
-    REER_COUNTRIES,
     YF_HEADERS,
 )
 from utils import failure_alert
@@ -67,7 +65,7 @@ def get_market_subscriber_mode(user_id: int):
 
 _COINGECKO_IDS = COINGECKO_IDS
 
-from utils.cache import TTLCache, TTLKeyCache
+from utils.cache import TTLCache
 
 _coin_cache = TTLCache(ttl=60)
 _COIN_STALE_MAX_AGE = 3600
@@ -259,63 +257,6 @@ async def fetch_yf_history(
         return None
 
 
-_REER_COUNTRIES = REER_COUNTRIES
-_BIS_REER_BASE = "https://stats.bis.org/api/v1/data/BIS,WS_EER,1.0/M.R.B."
-_BIS_REER_PARAMS = "?detail=dataonly&lastNObservations=2"
-_REER_REFRESH_S = 86400
-_REER_RETRY_S = 3600
-_REER_WAIT_S = 3.0
-_reer_values = TTLKeyCache(default_ttl=7 * 86400)
-_reer_next_fetch = 0.0
-_reer_flight = SingleFlight()
-
-
-async def fetch_reer() -> dict[str, tuple[float, float | None, str]]:
-    if time.monotonic() >= _reer_next_fetch:
-        try:
-            # Scheduled DMs share this fetch but never show REER, so a slow BIS must not hold them;
-            # the refresh keeps running and the next card picks it up.
-            await asyncio.wait_for(_reer_flight.run("reer", _refresh_reer), _REER_WAIT_S)
-        except TimeoutError:
-            logger.info("REER refresh still running after %.0fs", _REER_WAIT_S)
-    values = {c: _reer_values.get(c) for c in _REER_COUNTRIES}
-    return {c: v for c, v in values.items() if v is not None}
-
-
-async def _refresh_reer() -> None:
-    global _reer_next_fetch
-
-    async def _fetch_one(country: str) -> tuple[str, float, float | None, str] | None:
-        url = _BIS_REER_BASE + country + _BIS_REER_PARAMS
-        try:
-            session = get_session()
-            async with session.get(url, timeout=T_FAST) as r:
-                r.raise_for_status()
-                text = await r.text()
-            obs = re.findall(r'TIME_PERIOD="([^"]+)"[^/]*OBS_VALUE="([^"]+)"', text)
-            if not obs:
-                return None
-            obs.sort(key=lambda x: x[0])
-            period, cur_val = obs[-1][0], float(obs[-1][1])
-            prev_val = float(obs[-2][1]) if len(obs) >= 2 else None
-            return country, cur_val, prev_val, period
-        except Exception as e:
-            logger.warning("REER fetch failed (%s): %s %s", country, type(e).__name__, e)
-            return None
-
-    from utils.failure_alert import record_failure, record_success
-
-    results = [r for r in await asyncio.gather(*map(_fetch_one, _REER_COUNTRIES)) if r]
-    for country, value, prev_value, period in results:
-        _reer_values.set(country, (value, prev_value, period))
-    complete = len(results) == len(_REER_COUNTRIES)
-    _reer_next_fetch = time.monotonic() + (_REER_REFRESH_S if complete else _REER_RETRY_S)
-    if results:
-        record_success("BIS REER")
-    else:
-        record_failure("BIS REER", after_s=20 * 60, detail="no country returned an observation")
-
-
 async def _fetch_yf_all() -> list:
     session = get_session()
     results = await asyncio.gather(*[_fetch_yf(session, sym) for sym in _YF_SYMBOLS])
@@ -448,12 +389,11 @@ async def _fetch_market_data_uncached() -> dict:
             fetch_investor_trends(),
             fetch_kis_indices(),
             fetch_exrate(),
-            fetch_reer(),
             return_exceptions=True,
         ),
     )
 
-    _names = ["fed", "bok", "coin_data", "investors", "kis_indices", "exrate", "reer"]
+    _names = ["fed", "bok", "coin_data", "investors", "kis_indices", "exrate"]
     for name, val in zip(_names, inner_results):
         if isinstance(val, Exception):
             logger.warning(
@@ -462,7 +402,7 @@ async def _fetch_market_data_uncached() -> dict:
                 type(val).__name__,
                 val,
             )
-    fed_tuple, bok_tuple, coin_data, investors, kis_indices, exrate, reer = [
+    fed_tuple, bok_tuple, coin_data, investors, kis_indices, exrate = [
         none_if_exc(v) for v in inner_results
     ]
 
@@ -538,7 +478,6 @@ async def _fetch_market_data_uncached() -> dict:
         "coin": coin_data,
         "investors": investors,
         "exrate": exrate,
-        "reer": reer or {},
     }
     degraded = any(isinstance(v, Exception) for v in inner_results)
     stored = not degraded and coin_data and any(q is not None for q in yf_results)

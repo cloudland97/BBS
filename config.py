@@ -137,6 +137,5 @@ MARKET_YF_SYMBOLS = [
 COINGECKO_IDS = {
     "BTC-USD": "bitcoin",
 }
-REER_COUNTRIES = ["KR", "US", "JP", "CN", "XM"]
 
 YINZCAM_DEVICE_ID = os.getenv("YINZCAM_DEVICE_ID", "25398e67-4f18-4fba-ac85-ce0a83e1e743")

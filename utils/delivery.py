@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import html
 import io
 import json
@@ -7,10 +8,12 @@ import os
 import time
 import uuid
 from collections.abc import Callable
+from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import aiohttp
 import discord
 
 from utils.database import get_db
@@ -20,8 +23,25 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+
+def _is_transient(e: Exception) -> bool:
+    if isinstance(e, discord.HTTPException):
+        return e.status >= 500
+    return isinstance(e, (aiohttp.ClientError, OSError))
+
+
+# Names the alert, so a resend from a later tick gets the same nonce while the content is unchanged.
+# Unset, each send_dms call is its own alert: live events send the same text twice on purpose
+# (two cancelled goals).
+resend_id: ContextVar[str | None] = ContextVar("resend_id", default=None)
+
 _DM_CONCURRENCY = 15
 _DM_MAX_ATTEMPTS = 3
+# send_dms returns when its slowest user is done, so every retry delays everyone's next alert.
+# discord.py has already retried a part that fails this slowly. It is also far below Discord's
+# nonce memory ("the past few minutes"), past which a retry could post twice.
+_NONCE_SAFE_S = 20
+_DM_BUDGET_S = 60
 MUTE_EMOJI = "\U0001f515"
 
 _dm_cache: dict[str, int] | None = None
@@ -238,7 +258,7 @@ def split_message(msg: str, limit: int = 1900) -> list:
     in_code = False
     for line in msg.split("\n"):
         line_len = len(line) + 1
-        if current_len + line_len > limit - (4 if in_code else 0) and current:
+        if current_len + line_len > limit - 4 and current:
             if in_code:
                 current.append("```")
                 chunks.append("\n".join(current))
@@ -249,7 +269,7 @@ def split_message(msg: str, limit: int = 1900) -> list:
                 current, current_len = [], 0
         if line.startswith("```"):
             in_code = not in_code
-        if line_len > limit:
+        if line_len > limit - (8 if in_code else 0):
             if in_code:
                 seg_size = max(1, limit - len("```\n\n```"))
                 for i in range(0, len(line), seg_size):
@@ -373,7 +393,8 @@ async def send_dms(
     label: str,
     source: str | None = None,
 ) -> int:
-    """DM each uid concurrently, retrying HTTP 429; source adds the mute reaction to the last part.
+    """DM each uid concurrently, retrying 429, 5xx and network errors.
+    source adds the mute reaction to the last part.
     Returns the number of uids delivered to; per-user failures are swallowed ("no raise" != "delivered").
     """
     if not uids:
@@ -384,7 +405,7 @@ async def send_dms(
         parts = [lambda kwargs=kwargs: ((), kwargs) for kwargs in card_messages(msg)]
     else:
         parts = [lambda c=c: ((c,), {}) for c in split_message(msg)]
-    return await _fan_out(bot, uids, parts, label, source)
+    return await _fan_out(bot, uids, parts, label, source, repr(msg).encode())
 
 
 async def send_dms_file(
@@ -396,7 +417,18 @@ async def send_dms_file(
     def _part():
         return (), {"file": discord.File(io.BytesIO(file_bytes), filename=filename)}
 
-    return await _fan_out(bot, uids, [_part], label, None)
+    return await _fan_out(bot, uids, [_part], label, None, filename.encode() + file_bytes)
+
+
+def _alert_digest(label: str, content: bytes) -> str:
+    # The whole message, not the single part: two alerts may share a headline and differ in links.
+    name = resend_id.get() or uuid.uuid4().hex
+    return hashlib.sha256(f"{name}\n{label}\n".encode() + content).hexdigest()
+
+
+def _part_nonce(digest: str, uid: int, idx: int) -> str:
+    """Discord accepts at most 25 characters and matches per author, so the uid must be in it."""
+    return hashlib.sha256(f"{digest}:{uid}:{idx}".encode()).hexdigest()[:24]
 
 
 async def _fan_out(
@@ -405,7 +437,9 @@ async def _fan_out(
     parts: list[Callable[[], tuple[tuple, dict]]],
     label: str,
     source: str | None,
+    content: bytes,
 ) -> int:
+    digest = _alert_digest(label, content)
     dm_cache = _ensure_dm_cache()
     _ensure_forbidden_cache()
     quiet = _ensure_quiet_cache()
@@ -423,61 +457,109 @@ async def _fan_out(
     }
 
     async def _send_one(uid: int) -> None:
-        nonlocal delivered, last_marker_write
         if _is_dm_blocked(uid):
             logger.debug("%s DM skipped (uid=%s): Forbidden limit reached", label, uid)
             return
-        async with sem:
-            sent = 0
-            last_message = None
-            extra = {"silent": True} if is_quiet(quiet.get(uid), _now_kst()) else {}
-            for attempt in range(_DM_MAX_ATTEMPTS):
+        sent = 0
+        failures = 0
+        user_since: float | None = None
+        part_since: float | None = None
+        last_message = None
+
+        def _count_delivered() -> None:
+            nonlocal delivered, last_marker_write
+            delivered += 1
+            marker_state["done"] = delivered
+            now = time.monotonic()
+            if now - last_marker_write >= _MARKER_WRITE_INTERVAL_S:
+                last_marker_write = now
+                _write_fanout_marker(marker, marker_state)
+            if source and last_message is not None:
+                to_mark.append((last_message, uid))
+
+        def _failed(e: Exception) -> None:
+            if not sent:
+                logger.warning("%s DM failed (%s): %s %s", label, uid, type(e).__name__, e)
+                return
+            # The main message landed; counting this uid as failed would resend it.
+            logger.warning(
+                "%s DM partial (%s): %d/%d parts, then %s %s",
+                label,
+                uid,
+                sent,
+                len(parts),
+                type(e).__name__,
+                e,
+            )
+            _count_delivered()
+
+        def _retry_wait(e: Exception, status: int | None) -> int | None:
+            if failures >= _DM_MAX_ATTEMPTS:
+                return None
+            now = time.monotonic()
+            if status == 429:
+                wait = failures * 10
+            elif _is_transient(e):
+                wait = failures * 3 - 1
+                if part_since is not None and now + wait - part_since >= _NONCE_SAFE_S:
+                    return None
+            else:
+                return None
+            return wait if now + wait - user_since < _DM_BUDGET_S else None
+
+        while True:
+            async with sem:
+                if user_since is None:
+                    user_since = time.monotonic()
+                extra = {"silent": True} if is_quiet(quiet.get(uid), _now_kst()) else {}
                 try:
                     channel = await _resolve_dm_channel(bot, uid, dm_cache)
 
                     async def _push(ch):
-                        nonlocal sent, last_message
-                        for part in parts[sent:]:
-                            args, kwargs = part()
-                            last_message = await ch.send(*args, **{**kwargs, **extra})
+                        nonlocal sent, failures, part_since, last_message
+                        for idx in range(sent, len(parts)):
+                            args, kwargs = parts[idx]()
+                            if part_since is None:
+                                part_since = time.monotonic()
+                            nonce = _part_nonce(digest, uid, idx)
+                            last_message = await ch.send(*args, **{**kwargs, **extra}, nonce=nonce)
                             sent += 1
+                            # A partial send is never resent, so every part gets its own tries.
+                            failures = 0
+                            part_since = None
 
                     await _send_recovering(bot, uid, channel, _push)
-                    delivered += 1
-                    marker_state["done"] = delivered
-                    now = time.monotonic()
-                    if now - last_marker_write >= _MARKER_WRITE_INTERVAL_S:
-                        last_marker_write = now
-                        _write_fanout_marker(marker, marker_state)
-                    if source and last_message is not None:
-                        to_mark.append((last_message, uid))
+                    _count_delivered()
                     await _note_dm_success(uid)
                     return
-                except discord.HTTPException as e:
-                    if e.status == 429 and attempt < _DM_MAX_ATTEMPTS - 1:
-                        wait = (attempt + 1) * 10
-                        logger.warning(
-                            "%s DM 429 retry %d/%d (uid=%s, wait=%ds)",
-                            label,
-                            attempt + 1,
-                            _DM_MAX_ATTEMPTS,
-                            uid,
-                            wait,
-                        )
-                        await asyncio.sleep(wait)
-                    else:
-                        logger.warning("%s DM failed (%s): %s %s", label, uid, type(e).__name__, e)
-                        if e.status in (403, 404):
+                except Exception as e:
+                    failures += 1
+                    status = e.status if isinstance(e, discord.HTTPException) else None
+                    wait = _retry_wait(e, status)
+                    if wait is None:
+                        _failed(e)
+                        if status in (403, 404):
                             await asyncio.to_thread(_sync_delete, uid)
                         else:
                             failed_types.append(type(e).__name__)
-                        if e.status == 403:
+                        if status == 403:
                             await _note_dm_forbidden(uid, label)
                         return
-                except Exception as e:
-                    logger.warning("%s DM failed (%s): %s %s", label, uid, type(e).__name__, e)
-                    failed_types.append(type(e).__name__)
-                    return
+                    logger.warning(
+                        "%s DM retry %d/%d (uid=%s, wait=%ds): %s %s",
+                        label,
+                        failures,
+                        _DM_MAX_ATTEMPTS,
+                        uid,
+                        wait,
+                        type(e).__name__,
+                        e,
+                    )
+                if status == 429:
+                    await asyncio.sleep(wait)
+                    continue
+            # Outside the semaphore, so a waiting user does not take a slot from the others.
+            await asyncio.sleep(wait)
 
     _write_fanout_marker(marker, marker_state)
     last_marker_write = time.monotonic()
@@ -500,7 +582,6 @@ async def _fan_out(
     _count_gather_errors(results, label, failed_types)
     if failed_types:
         # Not record_failure: the next subscriber's success would announce a false recovery.
-        # No retry either: a timeout or 5xx may have delivered.
         types = ", ".join(sorted(set(failed_types)))
         logger.error("DM fan-out %s: %d/%d failed: %s", label, len(failed_types), len(uids), types)
     if to_mark:

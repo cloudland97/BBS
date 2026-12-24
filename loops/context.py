@@ -99,6 +99,7 @@ async def deliver_or_release(
     An exception releases the key (send_dms only raises before any delivery); zero deliveries release
     until give_up_after_s (2+ attempts). key=None items in one tick need distinct counter_keys."""
     from utils.db_storage import mark_notification_sent
+    from utils.delivery import resend_id
 
     zero_key = counter_key if counter_key is not None else key
 
@@ -108,6 +109,7 @@ async def deliver_or_release(
     if not uids:
         return Delivery("skipped", 0)
 
+    token = resend_id.set(f"{category}:{zero_key}")
     try:
         total_delivered = await ctx.send_dms(uids, builder(), label, source=source)
         total_delivered = total_delivered or 0
@@ -116,6 +118,8 @@ async def deliver_or_release(
         if claim and key is not None:
             alert_window_release(category, key)
         return Delivery("released", 0)
+    finally:
+        resend_id.reset(token)
 
     if total_delivered == 0:
         if note_zero_delivery(category, zero_key, give_up_after_s):

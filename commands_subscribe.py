@@ -18,13 +18,33 @@ from utils.subscriptions import turn_off_subscription as turn_off_subscription
 from utils.tasks import fire_and_forget
 
 
-def _welcome_due(uid: int, source: str) -> bool:
+def _welcome_key(uid: int, source: str) -> str:
     from datetime import datetime
 
     from config import KST
+
+    return f"{datetime.now(KST):%Y-%m-%d}:{uid}:{source}"
+
+
+def _welcome_due(uid: int, source: str) -> bool:
     from utils.db_storage import mark_notification_sent
 
-    return mark_notification_sent("sub_welcome", f"{datetime.now(KST):%Y-%m-%d}:{uid}:{source}")
+    return mark_notification_sent("sub_welcome", _welcome_key(uid, source))
+
+
+async def send_welcome(interaction: discord.Interaction, source: str) -> None:
+    """Call once the interaction is answered or has failed, so the notice cannot take its answer."""
+    if not await asyncio.to_thread(_welcome_due, interaction.user.id, source):
+        return
+    if await send_subscribe_dm(interaction.user, source):
+        return
+    from commands import _send_guard_msg
+    from utils.db_storage import clear_notification_sent
+
+    # Cleared so that turning it on again the same day checks the DM again.
+    key = _welcome_key(interaction.user.id, source)
+    await asyncio.to_thread(clear_notification_sent, "sub_welcome", key)
+    await _send_guard_msg(interaction, _t("sub_dm_closed"), deferred=False)
 
 
 logger = logging.getLogger(__name__)
@@ -118,24 +138,13 @@ class _OptionSelectView(BotView):
             logger.debug("bbdm panel refresh failed: %s %s", type(e).__name__, e)
 
 
-_ABORTED = object()
-
-
 async def _await_or_defer(interaction: discord.Interaction, task: asyncio.Future) -> tuple:
     try:
         return await asyncio.wait_for(asyncio.shield(task), 2.0), False
     except TimeoutError:
         task.add_done_callback(lambda t: t.cancelled() or t.exception())
         await interaction.response.defer()
-        try:
-            return await task, True
-        except Exception as e:
-            logger.error("subscribe panel toggle failed: %s %s", type(e).__name__, e)
-            try:
-                await interaction.followup.send(_t("cmd_error"), ephemeral=True)
-            except (discord.NotFound, discord.HTTPException):
-                pass
-            return _ABORTED, True
+        return await task, True
 
 
 class _SubscribeToggleView(BotLayoutView):
@@ -143,7 +152,14 @@ class _SubscribeToggleView(BotLayoutView):
         super().__init__(timeout=600)
         self._uid = user_id
         self._snap = snapshot
+        self._buttons: dict[str, discord.ui.Button] = {}
         self._rebuild()
+
+    async def on_error(self, interaction: discord.Interaction, error: Exception, item) -> None:
+        from commands import reply_error
+
+        logger.error("subscribe panel error: %s %s", type(error).__name__, error, exc_info=error)
+        await reply_error(interaction)
 
     @classmethod
     async def create(cls, user_id: int) -> "_SubscribeToggleView":
@@ -156,74 +172,59 @@ class _SubscribeToggleView(BotLayoutView):
         self._snap = await asyncio.to_thread(_snapshot, self._uid)
         self._rebuild()
 
+    def _button(self, key: str, callback, label: str, style, emoji: str | None = None):
+        # Reused across rebuilds: Discord routes clicks to the old button objects until the
+        # panel edit returns, and discord.py drops a click on a button that left the view.
+        btn = self._buttons.get(key)
+        if btn is None:
+            btn = self._buttons[key] = discord.ui.Button(custom_id=f"sub_{key}")
+            btn.callback = callback
+            btn.rate_free = True
+        btn.label, btn.style, btn.emoji = label, style, emoji
+        return btn
+
     def _rebuild(self):
         self.clear_items()
         head, *sections = self._snap["sections"]
         rows = [discord.ui.ActionRow() for _ in sections]
+        grey = discord.ButtonStyle.secondary
         for sub in REGISTRY:
             if sub.button is None:
                 continue
             emoji, label_key, row = sub.button
             key = sub.key
             on = self._is_on(key)
-            btn = discord.ui.Button(
-                label=f"{emoji} {_t(label_key)}",
-                style=discord.ButtonStyle.success if on else discord.ButtonStyle.secondary,
-                emoji="✅" if on else "❌",
-                custom_id=f"sub_{key}",
+            btn = self._button(
+                key,
+                self._make_cb(key),
+                f"{emoji} {_t(label_key)}",
+                discord.ButtonStyle.success if on else grey,
+                "✅" if on else "❌",
             )
-            btn.callback = self._make_cb(key)
-            btn.rate_free = True
             rows[row].add_item(btn)
         if self._is_on("morning"):
-            city_btn = discord.ui.Button(
-                label=_t("sub_btn_morning_cities"), style=discord.ButtonStyle.secondary
+            rows[0].add_item(
+                self._button("cities", self._on_morning_cities, _t("sub_btn_morning_cities"), grey)
             )
-            city_btn.callback = self._on_morning_cities
-            city_btn.rate_free = True
-            rows[0].add_item(city_btn)
-        pubg_btn = discord.ui.Button(
-            label=f"🎮 {_t('sub_btn_pubg')}",
-            style=discord.ButtonStyle.secondary,
-        )
-        pubg_btn.callback = self._on_pubg
-        pubg_btn.rate_free = True
-        rows[3].add_item(pubg_btn)
-        unsub_btn = discord.ui.Button(
-            label=f"🚫 {_t('sub_btn_unsub_all')}",
-            style=discord.ButtonStyle.danger,
-        )
-        unsub_btn.callback = self._on_unsubscribe_all
-        unsub_btn.rate_free = True
-        quiet_btn = discord.ui.Button(
-            label=_t("quiet_btn"),
-            style=discord.ButtonStyle.secondary,
-        )
-        quiet_btn.callback = self._on_quiet
-        quiet_btn.rate_free = True
+        rows[3].add_item(self._button("pubg", self._on_pubg, f"🎮 {_t('sub_btn_pubg')}", grey))
         unsub_row = discord.ui.ActionRow()
         if self._is_on("spurs"):
-            level_btn = discord.ui.Button(
-                label=_t("sub_btn_spurs_level").format(
-                    value=_t(f"spurs_level_{self._snap.get('spurs_level', 'all')}")
-                ),
-                style=discord.ButtonStyle.secondary,
-            )
-            level_btn.callback = self._on_spurs_level
-            level_btn.rate_free = True
-            unsub_row.add_item(level_btn)
+            level = _t(f"spurs_level_{self._snap.get('spurs_level', 'all')}")
+            label = _t("sub_btn_spurs_level").format(value=level)
+            unsub_row.add_item(self._button("spurs_level", self._on_spurs_level, label, grey))
         if self._is_on("booth"):
-            kind_btn = discord.ui.Button(
-                label=_t("sub_btn_booth_kind").format(
-                    value=_t(f"booth_kind_{self._snap.get('booth_kind', 'all')}")
-                ),
-                style=discord.ButtonStyle.secondary,
+            kind = _t(f"booth_kind_{self._snap.get('booth_kind', 'all')}")
+            label = _t("sub_btn_booth_kind").format(value=kind)
+            unsub_row.add_item(self._button("booth_kind", self._on_booth_kind, label, grey))
+        unsub_row.add_item(self._button("quiet", self._on_quiet, _t("quiet_btn"), grey))
+        unsub_row.add_item(
+            self._button(
+                "unsub_all",
+                self._on_unsubscribe_all,
+                f"🚫 {_t('sub_btn_unsub_all')}",
+                discord.ButtonStyle.danger,
             )
-            kind_btn.callback = self._on_booth_kind
-            kind_btn.rate_free = True
-            unsub_row.add_item(kind_btn)
-        unsub_row.add_item(quiet_btn)
-        unsub_row.add_item(unsub_btn)
+        )
 
         container = discord.ui.Container(accent_color=ACCENT_PANEL)
         container.add_item(discord.ui.TextDisplay(head))
@@ -296,12 +297,18 @@ class _SubscribeToggleView(BotLayoutView):
             return
         await interaction.response.defer(ephemeral=True)
         uid = self._uid
-        active = await asyncio.to_thread(unsubscribe_all, uid)
-        for source in active:
+        off, left = await asyncio.to_thread(unsubscribe_all, uid)
+        for source in off:
             fire_and_forget(asyncio.to_thread(_rec_sub, uid, source, "unsubscribe"), "_rec_sub")
+        if left:
+            logger.error("unsubscribe all left subscriptions on: %s", ", ".join(left))
+            names = ", ".join(_t(f"sub_btn_{key}").removesuffix("→").strip() for key in left)
+            text = _t("sub_all_partial").format(names=names)
+        else:
+            text = _t("sub_all_removed")
+        await interaction.followup.send(text, ephemeral=True)
         await self.refresh_state()
         await interaction.edit_original_response(view=self)
-        await interaction.followup.send(_t("sub_all_removed"), ephemeral=True)
 
     async def _on_pubg(self, interaction: discord.Interaction):
         if not await owner_check(interaction, self._uid):
@@ -328,20 +335,13 @@ class _SubscribeToggleView(BotLayoutView):
         view = _PubgManageView(self._uid, self)
         view.message = await interaction.followup.send(view=view, ephemeral=True, wait=True)
 
-    async def _turn_on(self, interaction: discord.Interaction, sub: Subscription) -> None:
+    async def _turn_on(self, sub: Subscription) -> None:
         uid = self._uid
-
-        def _write() -> bool:
-            sub.turn_on(uid)
-            return _welcome_due(uid, sub.source)
-
-        welcome = await asyncio.to_thread(_write)
+        await asyncio.to_thread(sub.turn_on, uid)
         fire_and_forget(asyncio.to_thread(_rec_sub, uid, sub.source, "subscribe"), "_rec_sub")
         _reopen_dms(uid)
-        if welcome:
-            fire_and_forget(send_subscribe_dm(interaction.user, sub.source), "send_subscribe_dm")
 
-    async def _toggle_morning(self, interaction: discord.Interaction) -> bool:
+    async def _toggle_morning(self, interaction: discord.Interaction) -> None:
         uid = self._uid
         already = set(await asyncio.to_thread(get_morning_cities, uid) or [])
         options = [
@@ -353,7 +353,7 @@ class _SubscribeToggleView(BotLayoutView):
         # Without thinking=True the defer is a message update, so edit_original_response
         # still targets this panel and the city selector can refresh it.
         view = _MorningCitySelectView(
-            options, uid, already, parent_view=self, parent_interaction=interaction
+            options, uid, parent_view=self, parent_interaction=interaction
         )
         title = _t("morning_city_select_title")
         hint = _t("morning_city_select_hint")
@@ -364,19 +364,29 @@ class _SubscribeToggleView(BotLayoutView):
             view=view,
             ephemeral=True,
         )
-        return True
 
-    async def _apply_toggle(self, interaction: discord.Interaction, key: str) -> bool:
+    async def _apply_toggle(
+        self, interaction: discord.Interaction, key: str, answered: asyncio.Event
+    ) -> bool:
+        """Return whether the panel needs a redraw."""
         was_on, snap = await asyncio.to_thread(_toggle_off_sync, self._uid, key)
         if was_on:
             self._snap = snap
-            return False
+            return True
         sub = subscriptions.get(key)
         if sub.turn_on is None:
-            return await self._toggle_morning(interaction)
-        await self._turn_on(interaction, sub)
+            await self._toggle_morning(interaction)
+            return False
+        await self._turn_on(sub)
+
+        async def _welcome() -> None:
+            await answered.wait()
+            await send_welcome(interaction, sub.source)
+
+        # Scheduled as soon as the write lands, so a failing snapshot or reply cannot lose it.
+        fire_and_forget(_welcome(), "send_welcome")
         self._snap = await asyncio.to_thread(_snapshot, self._uid)
-        return False
+        return True
 
     async def _redraw(self, interaction: discord.Interaction, deferred: bool) -> None:
         self._rebuild()
@@ -389,14 +399,17 @@ class _SubscribeToggleView(BotLayoutView):
         async def cb(interaction: discord.Interaction):
             if not await owner_check(interaction, self._uid):
                 return
-            task = asyncio.ensure_future(self._apply_toggle(interaction, key))
+            answered = asyncio.Event()
+            task = asyncio.ensure_future(self._apply_toggle(interaction, key, answered))
             deferred = False
-            if key == "morning":
-                skip_edit = await task
-            else:
-                skip_edit, deferred = await _await_or_defer(interaction, task)
-            if skip_edit:
-                return
-            await self._redraw(interaction, deferred)
+            try:
+                if key == "morning":
+                    redraw = await task
+                else:
+                    redraw, deferred = await _await_or_defer(interaction, task)
+                if redraw:
+                    await self._redraw(interaction, deferred)
+            finally:
+                answered.set()
 
         return cb

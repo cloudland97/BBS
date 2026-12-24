@@ -6,6 +6,7 @@ import discord
 from utils.ui_helpers import owner_check, BotView
 from utils import (
     add_morning_city,
+    get_morning_cities,
     get_morning_intl,
     remove_morning_city,
     set_morning_intl,
@@ -30,19 +31,21 @@ async def _refresh_parent_panel(parent_view, parent_interaction) -> None:
 async def _apply_city_selection(
     interaction: discord.Interaction,
     user_id: int,
-    current: set[str],
     selected: set[str],
     parent_view=None,
     parent_interaction=None,
 ) -> None:
 
-    def _apply() -> None:
+    def _apply() -> set[str]:
+        # Read here, not when the selector opened: the panel may have changed the list since.
+        current = set(get_morning_cities(user_id))
         for city in selected - current:
             add_morning_city(user_id, city)
         for city in current - selected:
             remove_morning_city(user_id, city)
+        return current
 
-    await asyncio.to_thread(_apply)
+    current = await asyncio.to_thread(_apply)
 
     lines = []
     for city in sorted(selected - current):
@@ -69,11 +72,10 @@ async def _apply_city_selection(
 
     added = selected - current
     if added and not current and selected:
-        from commands_subscribe import _welcome_due, send_subscribe_dm
+        from commands_subscribe import send_welcome
         from utils.database import record_subscription_event as _rec_sub
 
-        if await asyncio.to_thread(_welcome_due, interaction.user.id, "morning"):
-            fire_and_forget(send_subscribe_dm(interaction.user, "morning"), "send_subscribe_dm")
+        fire_and_forget(send_welcome(interaction, "morning"), "send_welcome")
         fire_and_forget(
             asyncio.to_thread(_rec_sub, interaction.user.id, "morning", "subscribe"), "_rec_sub"
         )
@@ -84,13 +86,11 @@ class _MorningCitySelectView(BotView):
         self,
         options: list,
         user_id: int,
-        current: set[str],
         parent_view=None,
         parent_interaction=None,
     ):
         super().__init__(timeout=600)
         self._user_id = user_id
-        self._current = current
         self._parent_view = parent_view
         self._parent_interaction = parent_interaction
         self._pending_intl: list[str] | None = None
@@ -138,12 +138,10 @@ class _MorningCitySelectView(BotView):
         await _apply_city_selection(
             interaction,
             self._user_id,
-            self._current,
             selected,
             parent_view=self._parent_view,
             parent_interaction=self._parent_interaction,
         )
-        self._current = selected
         if self._pending_intl is not None and await asyncio.to_thread(
             set_morning_intl, self._user_id, self._pending_intl
         ):

@@ -143,13 +143,9 @@ async def _run_bbs_command(
             type(e).__name__,
             e,
         )
-        try:
-            await interaction.followup.send(
-                _t("cmd_error"),
-                ephemeral=True,
-            )
-        except Exception as e:
-            logger.debug("bbs button error-followup send failed: %s", e)
+        from commands import reply_error
+
+        await reply_error(interaction)
 
 
 _UNHANDLED_WAIT = 2.5

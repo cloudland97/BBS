@@ -158,8 +158,10 @@ def record_failure(source: str, *, after_s: float, detail: str = "") -> None:
     wall = _now()
     streak = _streaks.get(source)
     carried = None
-    if streak is not None and wall - streak.get("last_at", streak["first_at"]) > max(
-        2 * after_s, _STREAK_STALE_FLOOR_S
+    if streak is not None and (
+        source in _successes
+        or wall - streak.get("last_at", streak["first_at"])
+        > max(2 * after_s, _STREAK_STALE_FLOOR_S)
     ):
         carried = streak
         streak = None
@@ -239,9 +241,8 @@ def _alert_text(key: str, source: str, n: int, detail: str, **span: int) -> str:
 def record_success(source: str, *, recover_after_s: float = 0.0) -> None:
     _load_state()
     _last_failure_at.pop(source, None)
-    changed = _streaks.pop(source, None) is not None
     if source in _undelivered:
-        for state in (_successes, _send_failures, _undelivered_retry_at):
+        for state in (_streaks, _successes, _send_failures, _undelivered_retry_at):
             state.pop(source, None)
         _alerted.discard(source)
         _undelivered.discard(source)
@@ -252,9 +253,11 @@ def record_success(source: str, *, recover_after_s: float = 0.0) -> None:
     if was_alerted:
         first_ok = _successes.setdefault(source, _now())
         if recover_after_s > 0 and not window_reached(_now() - first_ok, recover_after_s):
+            # The streak stays until recovery is confirmed: it holds the reminder clock.
             _save_state()
             return
         _successes.pop(source, None)
+    changed = _streaks.pop(source, None) is not None
     _alerted.discard(source)
     if changed or was_alerted:
         _save_state()

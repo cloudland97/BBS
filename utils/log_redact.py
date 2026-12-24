@@ -1,15 +1,15 @@
 import logging
 from urllib.parse import quote
 
+from yarl import URL
+
 _MIN_SECRET_LEN = 8
 
 
 def _variants(value: str) -> list[str]:
-    out = [value]
-    encoded = quote(value, safe="")
-    if encoded != value:
-        out.append(encoded)
-    return out
+    # aiohttp leaves "/", ":" and "@" among others unescaped, so ask its own URL class.
+    in_query = URL.build(query={"k": value}).raw_query_string.removeprefix("k=")
+    return list(dict.fromkeys((value, quote(value, safe=""), in_query)))
 
 
 def _known_secrets() -> list[str]:

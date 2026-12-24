@@ -76,6 +76,24 @@ def test_alerts_raised_offline_survive_a_restart_and_arrive_in_order(wired, monk
     assert tg._outbox == []
 
 
+def test_a_different_error_from_the_same_module_is_not_swallowed(monkeypatch):
+    sent = []
+
+    async def _send(text, **_kw):
+        sent.append(text)
+        return True
+
+    monkeypatch.setattr(tg, "_send", _send)
+    monkeypatch.setattr(tg, "_error_last_sent", {})
+    monkeypatch.setattr(tg, "_error_suppressed", tg._error_suppressed.__class__(int))
+    monkeypatch.setattr(tg, "_error_forwarded", [])
+    for msg in ("db locked 1", "db locked 2", "token rejected"):
+        record = logging.LogRecord("mod", logging.ERROR, __file__, 1, msg, (), None)
+        asyncio.run(tg.TelegramLogHandler()._handle(record))
+    assert len(sent) == 2
+    assert "token rejected" in sent[1]
+
+
 class TestErrorForwardEscaping:
     def _record(self, msg, exc_info=None):
         return logging.LogRecord(

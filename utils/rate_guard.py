@@ -87,6 +87,8 @@ async def check_user_rate(interaction, count: bool = True) -> bool:
 
     from utils.guardian import ban_duration_for_strikes
 
+    # Ban before the await: a click arriving during it would record a second strike.
+    _temp_banned[uid] = now + timedelta(seconds=ban_duration_for_strikes(1))
     strikes = 1
     try:
         from utils.database import record_ban_strike

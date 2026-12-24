@@ -304,6 +304,31 @@ _COOLDOWN_SEC = 300
 
 _error_last_sent: dict[str, datetime] = {}
 _error_suppressed: dict[str, int] = defaultdict(int)
+_ERROR_KEYS_MAX = 200
+_ERROR_WINDOW_MAX = 8
+_error_forwarded: list[datetime] = []
+_error_held: dict[str, int] = {}
+
+
+def _error_window_full(now: datetime) -> bool:
+    _error_forwarded[:] = [t for t in _error_forwarded if (now - t).total_seconds() < _COOLDOWN_SEC]
+    return len(_error_forwarded) >= _ERROR_WINDOW_MAX
+
+
+def _hold_error(logger_name: str) -> None:
+    if not _error_held:
+        fire_and_forget(_report_held_errors(), "tg_error_held")
+    _error_held[logger_name] = _error_held.get(logger_name, 0) + 1
+
+
+async def _report_held_errors() -> None:
+    from utils.i18n import t as _t
+
+    await asyncio.sleep(_COOLDOWN_SEC)
+    held = sorted(_error_held.items(), key=lambda kv: -kv[1])
+    _error_held.clear()
+    names = ", ".join(f"{html.escape(name)} {n}" for name, n in held[:5])
+    await _send(_t("tg_errors_held").format(n=sum(n for _, n in held), names=names), log=True)
 
 
 _RECONNECT_FORWARD_AFTER_S = 30 * 60
@@ -347,7 +372,10 @@ class TelegramLogHandler(logging.Handler):
         exc_class = (
             type(record.exc_info[1]).__name__ if record.exc_info and record.exc_info[1] else "Error"
         )
-        key = f"{record.name}:{exc_class}"
+        msg = record.getMessage()
+        # Numbers and addresses vary per occurrence of the same error.
+        shape = re.sub(r"0x[0-9a-fA-F]+|\d+", "#", msg)[:200]
+        key = f"{record.name}:{exc_class}:{shape}"
         now = datetime.now(timezone.utc)
 
         stale = [k for k, v in _error_last_sent.items() if (now - v).total_seconds() > 3600]
@@ -360,8 +388,17 @@ class TelegramLogHandler(logging.Handler):
             _error_suppressed[key] += 1
             return
 
+        if _error_window_full(now):
+            _hold_error(record.name)
+            return
+        _error_forwarded.append(now)
+
         suppressed = _error_suppressed.pop(key, 0)
         _error_last_sent[key] = now
+        while len(_error_last_sent) > _ERROR_KEYS_MAX:
+            oldest = min(_error_last_sent, key=_error_last_sent.__getitem__)
+            _error_last_sent.pop(oldest)
+            _error_suppressed.pop(oldest, None)
 
         tb_text = ""
         if record.exc_info:
@@ -369,7 +406,6 @@ class TelegramLogHandler(logging.Handler):
             tail = [l for l in tb.splitlines() if l.strip()]
             tb_text = "\n<pre>" + html.escape("\n".join(tail[-3:])) + "</pre>"
 
-        msg = record.getMessage()
         if len(msg) > 300:
             msg = msg[:300] + "..."
         # A traceback carries <module>, <lambda>, <Handle ...>; unescaped they

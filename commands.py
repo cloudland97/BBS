@@ -114,5 +114,9 @@ def setup(bot: commands.Bot) -> None:
     async def on_app_command_error(
         interaction: discord.Interaction, error: app_commands.AppCommandError
     ):
-        logger.warning("app command error: %s", error)
+        cause = getattr(error, "original", error)
+        if isinstance(cause, discord.NotFound) and cause.code == 10062:
+            logger.warning("app command expired before the reply: %s", error)
+        else:
+            logger.error("app command error: %s", error, exc_info=error)
         await reply_error(interaction)

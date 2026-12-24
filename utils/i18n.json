@@ -243,6 +243,8 @@
   "panel_wrong_user": "다른 사람이 연 패널임",
   "panel_expired": "-# ⏱ 시간 지나서 버튼 닫힘. /bbs 로 다시 열면 됨",
   "sub_all_removed": "DM 알림 전부 끔. 이제 알림 DM 안 감",
+  "sub_all_partial": "⚠️ 이 알림은 못 껐음: {names}\n잠깐 있다 다시 눌러보셈",
+  "sub_dm_closed": "⚠️ DM이 막혀 있어서 알림을 못 보냄\n서버 이름 → 개인정보 보호 설정에서 다이렉트 메시지 켜면 됨 (봇 차단했으면 차단 해제)",
   "mkt_chart_no_data": "데이터 못 불러옴",
   "mkt_chart_fail": "차트 생성 실패",
   "morning_city_placeholder": "도시 선택 (복수 선택 가능)",
@@ -535,5 +537,6 @@
   "tg_upstream_recovered": "✅ <b>외부 데이터 복구</b>\n소스: <code>{source}</code>\n시각: {time}",
   "tg_outbox_header": "📴 <b>바로 보내지 못해 밀린 알림 {n}건</b>",
   "tg_outbox_dropped": "너무 많아 {n}건은 버렸습니다. 로그에는 남아 있습니다.",
+  "tg_errors_held": "⚠️ <b>오류가 몰려 {n}건은 보내지 않았습니다</b>\n{names}\n자세한 내용은 logs/error.log에 있습니다.",
   "tg_outbox_refused": "(텔레그램이 내용을 거절해 보내지 못한 알림입니다. 로그를 확인하세요.)"
 }

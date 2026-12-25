@@ -98,3 +98,31 @@ def test_released_audience_retry_never_resends_the_other(monkeypatch):
     asyncio.run(booth.booth_loop())
     assert [(u, m) for u, m, _l in ctx.sent] == [([1], ["e1"]), ([2], ["e2"])]
     assert {"e1", "e2"} <= set(_load_category("booth"))
+
+
+def test_item_in_a_second_post_is_not_sent_again(monkeypatch):
+    import loops.booth as booth
+    from utils.booth_fetch import add_booth_subscriber
+    from utils.db_storage import _load_category, mark_notification_sent
+
+    add_booth_subscriber(1)
+    mark_notification_sent("booth", "seed")
+    events = [{"eventId": "e1", "sourcePageId": "p1", "boothId": "9410244", "url": "u/9410244"}]
+
+    async def _events():
+        return list(events)
+
+    ctx = LoopCtx(with_presence=True)
+    monkeypatch.setattr(booth, "fetch_booth_events", _events)
+    monkeypatch.setattr(booth, "format_booth_alert", lambda evs: [e["eventId"] for e in evs])
+    monkeypatch.setattr(booth, "_ctx", ctx)
+
+    asyncio.run(booth.booth_loop())
+    events += [
+        {"eventId": "e2", "sourcePageId": "p2", "boothId": "9410244", "url": "u/9410244"},
+        {"eventId": "e3", "sourcePageId": "p2", "boothId": "9424414", "url": "u/9424414"},
+    ]
+    asyncio.run(booth.booth_loop())
+
+    assert [m for _u, m, _l in ctx.sent] == [["e1"], ["e3"]]
+    assert "e2" in _load_category("booth")

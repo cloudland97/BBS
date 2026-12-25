@@ -1,7 +1,9 @@
 import logging
+from datetime import datetime, timedelta
 
 from discord.ext import tasks
 
+from config import KST
 from loops.context import LoopContext, deliver_or_release
 from utils.booth_fetch import (
     classify_events,
@@ -32,6 +34,10 @@ def setup(ctx: "LoopContext") -> None:
 
 
 _ZERO_DELIVERY_GIVE_UP_S = 4 * 15 * 60
+
+# Each source post gives the same item a new eventId. Three calendar days cover the feed's 36h window;
+# an item given away again later must still be announced.
+_ITEM_DEDUPE_DAYS = 3
 
 
 @tasks.loop(seconds=900)
@@ -80,6 +86,7 @@ async def booth_loop():
             else:
                 evs = [e for e in group if kinds.get(e["eventId"]) in (aud, None)]
             evs = [e for e in evs if not has_notification_key("booth_aud", f"{e['eventId']}:{aud}")]
+            evs = [e for e in evs if not _item_sent_recently(e, aud)]
             if not aud_uids or not evs:
                 continue
             result = await deliver_or_release(
@@ -100,6 +107,9 @@ async def booth_loop():
             if result.status == "released":
                 settled = False
             elif result.status == "sent":
+                for event in evs:
+                    if event.get("boothId"):
+                        mark_notification_sent("booth_aud", _item_key(event, aud, 0))
                 logger.info(
                     "booth alert sent: source=%s aud=%s items=%d -> %d users",
                     group_key,
@@ -110,6 +120,20 @@ async def booth_loop():
         if settled:
             for event in group:
                 mark_notification_sent("booth", event["eventId"])
+
+
+def _item_key(event: dict, aud: str, days_ago: int) -> str:
+    day = datetime.now(KST).date() - timedelta(days=days_ago)
+    return f"item:{event['boothId']}:{aud}:{day.isoformat()}"
+
+
+def _item_sent_recently(event: dict, aud: str) -> bool:
+    if not event.get("boothId"):
+        return False
+    return any(
+        has_notification_key("booth_aud", _item_key(event, aud, n))
+        for n in range(_ITEM_DEDUPE_DAYS)
+    )
 
 
 def _audiences(uids: list[int]) -> dict[str, list[int]]:

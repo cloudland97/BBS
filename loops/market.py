@@ -107,6 +107,54 @@ def _discord_up() -> bool:
     return ws is not None and ws.open
 
 
+async def _send_us_holiday_notice(now: datetime, holiday_name: str) -> None:
+    if not within_window(now, now.replace(hour=9, minute=0, second=0, microsecond=0)):
+        return
+    result = await deliver_or_release(
+        _ctx,
+        category="market",
+        key=f"{now:%Y-%m-%d}:us_holiday",
+        uids=get_market_subscribers_for_time("us"),
+        builder=lambda: "\U0001f4c5 " + _t("nasdaq_closed_holiday").format(name=holiday_name),
+        label="NASDAQ holiday",
+        source="market_us",
+        give_up_after_s=_ZERO_DELIVERY_GIVE_UP_S,
+    )
+    if result.status == "sent":
+        logger.info("NASDAQ holiday alert sent: %s -> %d users", holiday_name, result.delivered)
+
+
+_CLOSE_CHARTS = {
+    _CLOSE_LABEL: ("^KS11", "KOSPI"),
+    "mkt_label_nasdaq_close": ("^IXIC", "NASDAQ"),
+}
+
+
+async def _send_close_chart(symbol: str, name: str, data: dict, uids: list[int]) -> None:
+    try:
+        from utils import fetch_yf_history, generate_market_chart
+        from utils.delivery import send_dms_file
+        from utils.market_fetch import pin_history_to_quote
+
+        history = await fetch_yf_history(symbol, "1mo", "1d")
+        buf = None
+        if history:
+            pin_history_to_quote(symbol, history, (data.get("yf") or {}).get(symbol))
+            buf = await asyncio.to_thread(generate_market_chart, name, history, "1mo")
+        if buf is None:
+            logger.error(
+                "market close chart not sent (%s): %s",
+                symbol,
+                "chart not drawn" if history else "no price history",
+            )
+            return
+        filename = f"{symbol.lstrip('^')}_1mo.png"
+        delivered = await send_dms_file(_ctx.bot, uids, filename, buf.read(), "market_chart")
+        logger.info("market close chart sent: %s -> %d/%d users", symbol, delivered, len(uids))
+    except Exception as e:
+        logger.error("market close chart DM failed (%s): %s %s", symbol, type(e).__name__, e)
+
+
 @tasks.loop(seconds=30)
 @loop_error_handler("market_loop")
 async def market_loop():
@@ -150,29 +198,7 @@ async def market_loop():
     today_key = now.strftime("%Y-%m-%d")
 
     if us_holiday_name and now.weekday() < 5:
-        holiday_state_key = f"{today_key}:us_holiday"
-        holiday_dt = now.replace(hour=9, minute=0, second=0, microsecond=0)
-        if within_window(now, holiday_dt):
-            uids = get_market_subscribers_for_time("us")
-            holiday_name = us_holiday_name
-            result = await deliver_or_release(
-                _ctx,
-                category="market",
-                key=holiday_state_key,
-                uids=uids,
-                builder=lambda: (
-                    "\U0001f4c5 " + _t("nasdaq_closed_holiday").format(name=holiday_name)
-                ),
-                label="NASDAQ holiday",
-                source="market_us",
-                give_up_after_s=_ZERO_DELIVERY_GIVE_UP_S,
-            )
-            if result.status == "sent":
-                logger.info(
-                    "NASDAQ holiday alert sent: %s -> %d users",
-                    us_holiday_name,
-                    result.delivered,
-                )
+        await _send_us_holiday_notice(now, us_holiday_name)
 
     if not alert_times:
         return
@@ -266,53 +292,8 @@ async def market_loop():
 
         logger.info("market alert sent: %s (%s) -> %d users", label_key, alert_hm, result.delivered)
 
-        _close_chart: dict[str, tuple[str, str]] = {
-            "mkt_label_kospi_close": ("^KS11", "KOSPI"),
-            "mkt_label_nasdaq_close": ("^IXIC", "NASDAQ"),
-        }
-        if label_key in _close_chart:
-            chart_symbol, chart_label = _close_chart[label_key]
-            try:
-                from utils import fetch_yf_history, generate_market_chart
-                from utils.delivery import send_dms_file as _send_dms_file
-                from utils.market_fetch import pin_history_to_quote
-
-                history = await fetch_yf_history(chart_symbol, "1mo", "1d")
-                buf = None
-                if history:
-                    pin_history_to_quote(
-                        chart_symbol, history, (data.get("yf") or {}).get(chart_symbol)
-                    )
-                    buf = await asyncio.to_thread(
-                        generate_market_chart, chart_label, history, "1mo"
-                    )
-                if buf is None:
-                    logger.error(
-                        "market close chart not sent (%s): %s",
-                        chart_symbol,
-                        "chart not drawn" if history else "no price history",
-                    )
-                    continue
-                delivered = await _send_dms_file(
-                    _ctx.bot,
-                    uids,
-                    f"{chart_symbol.lstrip('^')}_1mo.png",
-                    buf.read(),
-                    "market_chart",
-                )
-                logger.info(
-                    "market close chart sent: %s -> %d/%d users",
-                    chart_symbol,
-                    delivered,
-                    len(uids),
-                )
-            except Exception as _chart_err:
-                logger.error(
-                    "market close chart DM failed (%s): %s %s",
-                    chart_symbol,
-                    type(_chart_err).__name__,
-                    _chart_err,
-                )
+        if label_key in _CLOSE_CHARTS:
+            await _send_close_chart(*_CLOSE_CHARTS[label_key], data, uids)
 
 
 _ARK_RETRY_LAST_HOUR = 23

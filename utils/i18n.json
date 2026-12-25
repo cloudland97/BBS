@@ -239,7 +239,7 @@
   "pubg_sub_on": "등록 완료. 배그 한 다음 날 10:00 KST에 전적 DM으로 옴",
   "pubg_invalid_nick": "❌ 닉네임 형식 안 맞음",
   "pubg_generic_error": "오류 남. 잠깐 있다 다시 해보셈",
-  "nasdaq_closed_holiday": "오늘은 미국 {name}이라 NASDAQ 휴장",
+  "nasdaq_closed_holiday": "오늘은 미국 {name}라 NASDAQ 휴장",
   "panel_wrong_user": "다른 사람이 연 패널임",
   "panel_expired": "-# ⏱ 시간 지나서 버튼 닫힘. /bbs 로 다시 열면 됨",
   "sub_all_removed": "DM 알림 전부 끔. 이제 알림 DM 안 감",

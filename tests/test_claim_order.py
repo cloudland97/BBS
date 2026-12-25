@@ -50,6 +50,7 @@ def _epic(monkeypatch, start, end):
     game = {"id": "g1", "title": "Game", "start": start, "end": end}
     mark_notification_sent("epic", epic._SEED_KEY)
     monkeypatch.setattr(epic, "_recheck", True)
+    monkeypatch.setattr(epic, "_POLL_MINUTES", 60)
     monkeypatch.setattr(epic, "fetch_epic_free_games", _returns(([game], [])))
     monkeypatch.setattr(epic, "get_epic_subscribers", _fails_once([1]))
     monkeypatch.setattr(epic, "format_epic_free", lambda *_a: "free")

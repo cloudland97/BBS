@@ -106,8 +106,9 @@ async def morning_loop():
             return
         # Spend the permit here, not on the process's first tick: a tick before
         # the horizon opens must leave the one attempt for a tick that can use it.
+        claimed = mark_notification_sent("morning_daily", today)
         _morning_catchup_armed = False
-        if not mark_notification_sent("morning_daily", today):
+        if not claimed:
             return
         logger.info("morning_loop: catch-up sending morning_daily for %s", today)
 

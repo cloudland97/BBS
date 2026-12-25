@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from datetime import datetime, timedelta
+from functools import partial
 from typing import NamedTuple
 
 from discord.ext import tasks
@@ -834,13 +835,13 @@ async def notify_loop():
             label = _t_i18n(_NOTIFY_KEYS[kind])
             dm_title = f1_session_label(title_src) if source == "f1" else ""
             accent = {"spurs": ACCENT_SPURS, "kor_nt": ACCENT_KOR}.get(source, ACCENT_F1)
-            card = notify_card(label, dm_title, ev, sections, accent)
+            # Built inside the send, so one bad card cannot stop the other events' notices.
             await deliver_or_release(
                 _ctx,
                 category="notify",
                 key=k,
                 uids=uids,
-                builder=lambda card=card: card,
+                builder=partial(notify_card, label, dm_title, ev, sections, accent),
                 label=kind,
                 source=source,
                 give_up_after_s=8 * 60,

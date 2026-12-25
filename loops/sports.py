@@ -827,9 +827,10 @@ async def notify_loop():
             if not within(target):
                 continue
             k = make_key(source, ev["uid"], start_iso, kind)
-            if not mark_notification_sent("notify", k):
+            if has_notification_key("notify", k):
                 continue
             if not uids:
+                mark_notification_sent("notify", k)
                 continue
 
             sections = [s for s in await get_suffix() if s]
@@ -837,7 +838,7 @@ async def notify_loop():
             dm_title = f1_session_label(title_src) if source == "f1" else ""
             accent = {"spurs": ACCENT_SPURS, "kor_nt": ACCENT_KOR}.get(source, ACCENT_F1)
             card = notify_card(label, dm_title, ev, sections, accent)
-            result = await deliver_or_release(
+            await deliver_or_release(
                 _ctx,
                 category="notify",
                 key=k,
@@ -845,11 +846,8 @@ async def notify_loop():
                 builder=lambda card=card: card,
                 label=kind,
                 source=source,
-                claim=False,
                 give_up_after_s=8 * 60,
             )
-            if result.status == "released":
-                alert_window_release("notify", k)
 
 
 @tasks.loop(seconds=300)

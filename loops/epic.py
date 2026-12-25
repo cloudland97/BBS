@@ -50,11 +50,11 @@ async def _remind_ending(games: list[dict]) -> bool:
         if now + _REMIND_MIN_LEFT < g["end"] <= now + _REMIND_WINDOW
         and g["end"] - g["start"] > _REMIND_MIN_SPAN
     ]
+    uids = get_epic_subscribers()
     claimed_games = [g for g in due if mark_notification_sent(_CATEGORY, "remind:" + _game_key(g))]
     if not claimed_games:
         return False
     keys = ["remind:" + _game_key(g) for g in claimed_games]
-    uids = get_epic_subscribers()
     if not uids:
         return False
     result = await deliver_or_release(
@@ -126,12 +126,12 @@ async def _check_free_games() -> bool:
         notify_reseed("Epic", f"{len(fresh)} new free games in one tick")
         return retry
 
+    uids = get_epic_subscribers()
     claimed_games = [g for g in fresh if mark_notification_sent(_CATEGORY, _game_key(g))]
     if not claimed_games:
         return retry
     claimed = [_game_key(g) for g in claimed_games]
     later = [u for u in upcoming if u["start"] > now]
-    uids = get_epic_subscribers()
     if not uids:
         return retry
     result = await deliver_or_release(

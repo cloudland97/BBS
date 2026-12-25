@@ -152,7 +152,7 @@ async def market_loop():
     if us_holiday_name and now.weekday() < 5:
         holiday_state_key = f"{today_key}:us_holiday"
         holiday_dt = now.replace(hour=9, minute=0, second=0, microsecond=0)
-        if within_window(now, holiday_dt) and mark_notification_sent("market", holiday_state_key):
+        if within_window(now, holiday_dt):
             uids = get_market_subscribers_for_time("us")
             holiday_name = us_holiday_name
             result = await deliver_or_release(
@@ -165,12 +165,9 @@ async def market_loop():
                 ),
                 label="NASDAQ holiday",
                 source="market_us",
-                claim=False,
                 give_up_after_s=_ZERO_DELIVERY_GIVE_UP_S,
             )
-            if result.status == "released":
-                alert_window_release("market", holiday_state_key)
-            elif result.status == "sent":
+            if result.status == "sent":
                 logger.info(
                     "NASDAQ holiday alert sent: %s -> %d users",
                     us_holiday_name,
@@ -737,9 +734,6 @@ async def rate_alert_loop():
                 )
             continue
 
-        if not mark_notification_sent("market", state_key):
-            continue
-
         uids = get_market_subscribers_for_time(time_type)
         _prev, _cur, _date_str, _label_key = prev, cur, date_str, label_key
         _arrow, _word = ("▲", _t("rate_alert_up")) if cur > prev else ("▼", _t("rate_alert_down"))
@@ -759,12 +753,8 @@ async def rate_alert_loop():
             ),
             label="rate_alert",
             source=f"market_{time_type}",
-            claim=False,
             give_up_after_s=2 * _RATE_POLL_SLOW_SEC,
         )
-        if result.status == "released":
-            alert_window_release("market", state_key)
-            continue
         if result.status != "sent":
             continue
 

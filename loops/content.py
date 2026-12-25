@@ -111,9 +111,14 @@ async def morning_loop():
             return
         logger.info("morning_loop: catch-up sending morning_daily for %s", today)
 
-    all_subs = get_all_morning_subscribers()
+    try:
+        all_subs = get_all_morning_subscribers()
+        city_groups = _morning_city_groups(all_subs)
+    except Exception:
+        _morning_catchup_armed = True
+        alert_window_release("morning_daily", today)
+        raise
     schedule = await today_schedule.load_schedule(now)
-    city_groups = _morning_city_groups(all_subs)
 
     failed_groups: dict[tuple, list[int]] = {}
     for group_key, uids in city_groups.items():

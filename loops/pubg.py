@@ -15,7 +15,7 @@ from utils.pubg import (
     pubg_wait_seconds,
     update_pubg_snapshot,
 )
-from loops.context import LoopContext, alert_window_ok
+from loops.context import LoopContext, alert_window_ok, alert_window_release
 
 logger = logging.getLogger(__name__)
 
@@ -75,7 +75,11 @@ async def pubg_daily_loop():
     except Exception as e:
         logger.debug("pubg_daily_loop: season cache expire failed: %s", e)
 
-    subs = get_pubg_subscribers()
+    try:
+        subs = get_pubg_subscribers()
+    except Exception:
+        alert_window_release("pubg_daily", today)
+        raise
     if not subs:
         return
 

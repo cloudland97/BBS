@@ -219,9 +219,9 @@ async def f1_standings_loop():
     if current_hash == _f1_standings_hash:
         return
 
+    uids = get_subscribers_for_source("f1")
     baseline_hash = _f1_standings_hash
     _f1_standings_hash = current_hash
-    uids = get_subscribers_for_source("f1")
 
     driver_deltas: dict[str, int | float] = {}
     constructor_deltas: dict[str, int | float] = {}

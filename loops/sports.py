@@ -13,6 +13,7 @@ from config import (
     KST,
 )
 from utils import (
+    failure_alert,
     fetch_fd_h2h,
     fetch_fd_match,
     fetch_ics_bytes_cached,
@@ -273,16 +274,14 @@ async def _opponent_brief_suffix(kickoff: datetime, source: str) -> str:
 async def live_score_loop():
     if _ctx is None:
         return
-    from utils.failure_alert import record_failure, record_success
-
     try:
         pending = await asyncio.wait_for(_kor_live_tick(), 20)
     except Exception as e:
         pending = []
         logger.warning("kor live tick failed: %s %s", type(e).__name__, e)
-        record_failure("KOR live tick", after_s=10 * 60, detail=type(e).__name__)
+        failure_alert.record_failure("KOR live tick", after_s=10 * 60, detail=type(e).__name__)
     else:
-        record_success("KOR live tick")
+        failure_alert.record_success("KOR live tick")
     for card, label in pending:
         try:
             await _ctx.send_dms(get_kor_nt_subscribers(), card, label, source="kor_nt")
@@ -342,19 +341,17 @@ async def _is_scoreless_so_far(kickoff: datetime) -> bool:
 
 
 async def _spurs_live_tick(live_event: dict) -> None:
-    from utils.failure_alert import record_failure, record_success
-
     kickoff = live_event["start_kst"]
     events = await fetch_pulselive_events(kickoff)
     if events is None:
-        record_failure(
+        failure_alert.record_failure(
             "Spurs live events",
             after_s=2 * 60,
             detail=f"no event feed during live match: {live_event['summary']}"[:120],
         )
         return
 
-    record_success("Spurs live events")
+    failure_alert.record_success("Spurs live events")
 
     # First detection: record every key already in the feed without sending, so a
     # bot restart mid-match never re-DMs events from before the restart.
@@ -855,16 +852,14 @@ async def notify_loop():
 async def lineup_loop():
     if _ctx is None:
         return
-    from utils.failure_alert import record_failure, record_success
-
     try:
         pending = await asyncio.wait_for(_kor_lineup_check(), 40)
     except Exception as e:
         pending = None
         logger.warning("kor lineup check failed: %s %s", type(e).__name__, e)
-        record_failure("KOR lineup check", after_s=30 * 60, detail=type(e).__name__)
+        failure_alert.record_failure("KOR lineup check", after_s=30 * 60, detail=type(e).__name__)
     else:
-        record_success("KOR lineup check")
+        failure_alert.record_success("KOR lineup check")
     if pending:
         card, key = pending
         try:
@@ -896,9 +891,7 @@ async def lineup_loop():
         data = await fetch_lineup_any(kickoff)
 
         if data:
-            from utils.failure_alert import record_success
-
-            record_success("Spurs lineup")
+            failure_alert.record_success("Spurs lineup")
             try:
                 fpl = await asyncio.wait_for(asyncio.shield(fpl_task), 5)
             except Exception as e:
@@ -935,11 +928,9 @@ async def lineup_loop():
                     result.delivered,
                 )
         elif datetime.now(KST) >= kickoff + timedelta(minutes=5):
-            from utils.failure_alert import record_failure
-
             minutes_since = int((datetime.now(KST) - kickoff).total_seconds() // 60)
             detail = f"no confirmed XI {minutes_since}min after kickoff: {spurs_next['summary']}"
-            record_failure("Spurs lineup", after_s=0, detail=detail[:120])
+            failure_alert.record_failure("Spurs lineup", after_s=0, detail=detail[:120])
 
 
 def _pulselive_settled(pl_result: dict | None, kickoff: datetime) -> bool:
@@ -975,7 +966,6 @@ async def _send_result(
     state_key: str, msg, summary: str, via: str, kickoff: datetime | None = None
 ) -> None:
     from utils.espn_match_stats import fetch_espn_match_stats, format_match_stats_sections
-    from utils.failure_alert import record_success
 
     if kickoff is not None and isinstance(msg, Card):
         try:
@@ -1012,7 +1002,7 @@ async def _send_result(
     if result.status == "gave_up":
         logger.warning("result notification reached nobody after retries%s: %s", via, summary)
         return
-    record_success("Spurs result")
+    failure_alert.record_success("Spurs result")
     logger.info("result notification sent%s: %s", via, summary)
     from commands_sports import refresh_fd_snapshot
 
@@ -1020,17 +1010,130 @@ async def _send_result(
     await _ctx.update_presence()
 
 
-async def _send_pulselive_result(
-    pl_result: dict, kickoff: datetime, spurs_events: list, state_key: str, summary: str, via: str
-) -> None:
+class _ResultMatch(NamedTuple):
+    kickoff: datetime
+    state_key: str
+    summary: str
+    spurs_events: list
+
+    def next_fixtures(self) -> list:
+        return find_next_n_events(self.spurs_events, 1)
+
+
+async def _send_settled_pulselive(match: _ResultMatch, pl_result: dict | None, via: str) -> bool:
+    if not _pulselive_settled(pl_result, match.kickoff) or not mark_notification_sent(
+        "result", match.state_key
+    ):
+        return False
     try:
-        next_fixtures = find_next_n_events(spurs_events, 1)
-        next_fx = next_fixtures[0] if next_fixtures else None
-        msg = format_matchcentre_result_message(pl_result, "", next_fx)
+        msg = format_matchcentre_result_message(
+            pl_result, "", next(iter(match.next_fixtures()), None)
+        )
     except Exception:
-        alert_window_release("result", state_key)
+        alert_window_release("result", match.state_key)
         raise
-    await _send_result(state_key, msg, summary, via, kickoff)
+    await _send_result(match.state_key, msg, match.summary, via, match.kickoff)
+    return True
+
+
+async def _matchcentre_result(kickoff: datetime, match_detail: dict) -> dict | None:
+    """Pulselive's finished result, with football-data filling in a missing score or scorers."""
+    result = None
+    try:
+        result = await fetch_pulselive_result(kickoff)
+        if result and not result["is_finished"]:
+            result = None
+        if result and (result["home_score"] < 0 or result["away_score"] < 0):
+            home, away, _pens = fd_score(match_detail)
+            result["home_score"] = home or 0
+            result["away_score"] = away or 0
+    except Exception as e:
+        logger.warning("pulselive result fetch failed, fallback: %s %s", type(e).__name__, e)
+    if not result:
+        return None
+
+    if not result.get("unnamed"):
+        rows = len(result["home_scorers"]), len(result["away_scorers"])
+        score = result["home_score"], result["away_score"]
+        if rows == score:
+            failure_alert.record_success("Spurs result scorers")
+            return result
+        detail = f"scorer rows {rows[0]}-{rows[1]} vs score {score[0]}-{score[1]}"
+        logger.warning("result scorers mismatch: %s", detail)
+        failure_alert.record_failure("Spurs result scorers", after_s=0, detail=detail)
+    fd_scorers = _fd_scorers(match_detail)
+    if fd_scorers:
+        result["home_scorers"], result["away_scorers"] = fd_scorers
+    return result
+
+
+async def _build_fd_result(match: _ResultMatch, match_detail: dict, is_home: bool):
+    standings = await fetch_standings_mini(match_detail, n=3, after_match=True)
+    table, spurs_pos = standings if standings else ([], None)
+    next_fixtures = match.next_fixtures()
+    mc_result = await _matchcentre_result(match.kickoff, match_detail)
+    if not mc_result:
+        return format_result_message(match_detail, is_home, standings, next_fixtures)
+    return format_matchcentre_result_message(
+        mc_result,
+        format_standings_mini(table, spurs_pos) if table else "",
+        next(iter(next_fixtures), None),
+    )
+
+
+async def _check_fd_result(match: _ResultMatch, fd_match: dict) -> None:
+    is_home = fd_match.get("homeTeam", {}).get("id") == FOOTBALL_DATA_TEAM_ID
+    building = False
+    try:
+        match_detail = await fetch_fd_match(fd_match["id"])
+        status = match_detail.get("status", "")
+        if status == "FINISHED":
+            if mark_notification_sent("result", match.state_key):
+                building = True
+                msg = await _build_fd_result(match, match_detail, is_home)
+                building = False
+                await _send_result(match.state_key, msg, match.summary, "", match.kickoff)
+        elif datetime.now(KST) >= match.kickoff + _RESULT_SETTLED_AFTER:
+            # FD can stay non-FINISHED past the result window (2026-10-25 Chelsea v
+            # Tottenham), so a settled Pulselive result is sent in its place.
+            try:
+                pl_result = await fetch_pulselive_result(match.kickoff)
+            except Exception as e:
+                logger.warning("pulselive result fallback fetch failed: %s %s", type(e).__name__, e)
+                pl_result = None
+            via = f" (pulselive fallback, FD status={status})"
+            if (
+                not await _send_settled_pulselive(match, pl_result, via)
+                and status not in ("POSTPONED", "CANCELLED", "SUSPENDED", "AWARDED")
+                and datetime.now(KST) >= match.kickoff + _RESULT_GIVE_UP_AFTER
+            ):
+                failure_alert.record_failure(
+                    "Spurs result", after_s=0, detail=f"FD status={status}"
+                )
+        failure_alert.record_success("Spurs result check")
+    except Exception as e:
+        if building:
+            alert_window_release("result", match.state_key)
+            logger.error("result build failed, key released: %s %s", type(e).__name__, e)
+        else:
+            logger.warning("result status check failed: %s %s", type(e).__name__, e)
+            failure_alert.record_failure(
+                "Spurs result check", after_s=30 * 60, detail=type(e).__name__
+            )
+
+
+async def _check_pulselive_only_result(match: _ResultMatch) -> None:
+    try:
+        pl_result = await fetch_pulselive_result(match.kickoff)
+        if (
+            not await _send_settled_pulselive(match, pl_result, " (pulselive-only)")
+            and datetime.now(KST) >= match.kickoff + _RESULT_GIVE_UP_AFTER
+        ):
+            failure_alert.record_failure(
+                "Spurs result", after_s=0, detail=f"no settled result: {match.summary}"[:120]
+            )
+    except Exception as e:
+        logger.error("pulselive-only result check failed: %s %s", type(e).__name__, e)
 
 
 @tasks.loop(seconds=300)
@@ -1038,161 +1141,30 @@ async def _send_pulselive_result(
 async def result_loop():
     if _ctx is None:
         return
-    from utils.failure_alert import record_failure, record_success
-
     try:
         await asyncio.wait_for(_kor_result_check(), 30)
     except Exception as e:
         logger.warning("kor result check failed: %s %s", type(e).__name__, e)
-        record_failure("KOR result check", after_s=60 * 60, detail=type(e).__name__)
+        failure_alert.record_failure("KOR result check", after_s=60 * 60, detail=type(e).__name__)
     else:
-        record_success("KOR result check")
+        failure_alert.record_success("KOR result check")
     await _report_missing_ko_names()
-    spurs_ics = await fetch_ics_bytes_cached(SPURS_ICS_URL)
-    spurs_events = parse_events(spurs_ics)
-    recent_match = find_recent_spurs_match(spurs_events, hours=_RESULT_WINDOW_HOURS)
 
-    if recent_match:
-        kickoff = recent_match["start_kst"]
-        state_key = f"spurs_result:{recent_match['uid']}:{kickoff.isoformat()}"
-
-        if has_notification_key("result", state_key):
-            return
-
-        try:
-            fd_match = await find_fd_match_cached(kickoff)
-        except Exception as e:
-            logger.warning(
-                "result football-data match fetch failed: %s %s",
-                type(e).__name__,
-                e,
-            )
-            fd_match = None
-
-        if fd_match:
-            match_id = fd_match["id"]
-            is_home = fd_match.get("homeTeam", {}).get("id") == FOOTBALL_DATA_TEAM_ID
-
-            from utils.failure_alert import record_failure, record_success
-
-            claimed = False
-            try:
-                match_detail = await fetch_fd_match(match_id)
-                status = match_detail.get("status", "")
-
-                if status == "FINISHED" and mark_notification_sent("result", state_key):
-                    claimed = True
-                    standings_data = await fetch_standings_mini(match_detail, n=3, after_match=True)
-                    mini_table, spurs_pos = standings_data if standings_data else ([], None)
-                    next_fixtures = find_next_n_events(spurs_events, 1)
-                    next_fx = next_fixtures[0] if next_fixtures else None
-
-                    mc_result = None
-                    try:
-                        mc_result = await fetch_pulselive_result(kickoff)
-                        if mc_result and not mc_result["is_finished"]:
-                            mc_result = None
-                        if mc_result and (
-                            mc_result["home_score"] < 0 or mc_result["away_score"] < 0
-                        ):
-                            home, away, _pens = fd_score(match_detail)
-                            mc_result["home_score"] = home or 0
-                            mc_result["away_score"] = away or 0
-                    except Exception as e:
-                        logger.warning(
-                            "pulselive result fetch failed, fallback: %s %s",
-                            type(e).__name__,
-                            e,
-                        )
-
-                    if mc_result and mc_result.get("unnamed"):
-                        fd_scorers = _fd_scorers(match_detail)
-                        if fd_scorers:
-                            mc_result["home_scorers"], mc_result["away_scorers"] = fd_scorers
-                    elif mc_result and (
-                        len(mc_result["home_scorers"]) != mc_result["home_score"]
-                        or len(mc_result["away_scorers"]) != mc_result["away_score"]
-                    ):
-                        detail = (
-                            f"scorer rows {len(mc_result['home_scorers'])}-"
-                            f"{len(mc_result['away_scorers'])} vs score "
-                            f"{mc_result['home_score']}-{mc_result['away_score']}"
-                        )
-                        logger.warning("result scorers mismatch: %s", detail)
-                        record_failure("Spurs result scorers", after_s=0, detail=detail)
-                        fd_scorers = _fd_scorers(match_detail)
-                        if fd_scorers:
-                            mc_result["home_scorers"], mc_result["away_scorers"] = fd_scorers
-                    elif mc_result:
-                        record_success("Spurs result scorers")
-
-                    standings_str_l = (
-                        format_standings_mini(mini_table, spurs_pos) if mini_table else ""
-                    )
-                    if mc_result:
-                        msg = format_matchcentre_result_message(mc_result, standings_str_l, next_fx)
-                    else:
-                        msg = format_result_message(
-                            match_detail, is_home, standings_data, next_fixtures
-                        )
-                    claimed = False
-                    await _send_result(state_key, msg, recent_match["summary"], "", kickoff)
-                elif status != "FINISHED" and datetime.now(KST) >= kickoff + _RESULT_SETTLED_AFTER:
-                    # FD can stay non-FINISHED past the result window (2026-10-25 Chelsea v
-                    # Tottenham), so a settled Pulselive result is sent in its place.
-                    try:
-                        pl_result = await fetch_pulselive_result(kickoff)
-                    except Exception as e:
-                        logger.warning(
-                            "pulselive result fallback fetch failed: %s %s", type(e).__name__, e
-                        )
-                        pl_result = None
-                    if _pulselive_settled(pl_result, kickoff) and mark_notification_sent(
-                        "result", state_key
-                    ):
-                        await _send_pulselive_result(
-                            pl_result,
-                            kickoff,
-                            spurs_events,
-                            state_key,
-                            recent_match["summary"],
-                            f" (pulselive fallback, FD status={status})",
-                        )
-                    elif (
-                        status not in ("POSTPONED", "CANCELLED", "SUSPENDED", "AWARDED")
-                        and datetime.now(KST) >= kickoff + _RESULT_GIVE_UP_AFTER
-                    ):
-                        record_failure("Spurs result", after_s=0, detail=f"FD status={status}")
-                record_success("Spurs result check")
-
-            except Exception as e:
-                if claimed:
-                    alert_window_release("result", state_key)
-                    logger.error("result build failed, key released: %s %s", type(e).__name__, e)
-                else:
-                    logger.warning("result status check failed: %s %s", type(e).__name__, e)
-                    record_failure("Spurs result check", after_s=30 * 60, detail=type(e).__name__)
-        else:
-            try:
-                from utils.failure_alert import record_failure
-
-                pl_result = await fetch_pulselive_result(kickoff)
-                if _pulselive_settled(pl_result, kickoff) and mark_notification_sent(
-                    "result", state_key
-                ):
-                    await _send_pulselive_result(
-                        pl_result,
-                        kickoff,
-                        spurs_events,
-                        state_key,
-                        recent_match["summary"],
-                        " (pulselive-only)",
-                    )
-                elif datetime.now(KST) >= kickoff + _RESULT_GIVE_UP_AFTER:
-                    record_failure(
-                        "Spurs result",
-                        after_s=0,
-                        detail=f"no settled result: {recent_match['summary']}"[:120],
-                    )
-            except Exception as e:
-                logger.error("pulselive-only result check failed: %s %s", type(e).__name__, e)
+    spurs_events = parse_events(await fetch_ics_bytes_cached(SPURS_ICS_URL))
+    recent = find_recent_spurs_match(spurs_events, hours=_RESULT_WINDOW_HOURS)
+    if not recent:
+        return
+    kickoff = recent["start_kst"]
+    state_key = f"spurs_result:{recent['uid']}:{kickoff.isoformat()}"
+    if has_notification_key("result", state_key):
+        return
+    match = _ResultMatch(kickoff, state_key, recent["summary"], spurs_events)
+    try:
+        fd_match = await find_fd_match_cached(kickoff)
+    except Exception as e:
+        logger.warning("result football-data match fetch failed: %s %s", type(e).__name__, e)
+        fd_match = None
+    if fd_match:
+        await _check_fd_result(match, fd_match)
+    else:
+        await _check_pulselive_only_result(match)

@@ -207,25 +207,21 @@ class _EdgarHarness:
     async def _index(self, session, cik_num, acc_nodash):
         return []
 
-    def run(self, **kwargs):
-        cfg = tef.COMPANIES["strategy"]
-
-        async def _go():
-            return await tef._iter_company_filings("strategy", cfg, None, **kwargs)
-
+    def run(self):
         with (
+            patch.object(tef, "_get_session", lambda: None),
             patch.object(tef, "_fetch_submissions", self._subs),
             patch.object(tef, "_fetch_text", self._text),
             patch.object(tef, "_fetch_filing_index", self._index),
             patch.object(tef, "_parse_strategy_btc", lambda t: self.parsed if t else None),
         ):
-            return asyncio.run(_go())
+            return asyncio.run(tef.check_new_purchases())
 
 
 class TestFilingDateCutoff:
     def test_old_filings_are_skipped_when_a_cutoff_is_set(self):
         harness = _EdgarHarness([_entry("0001-25-000001", days_ago=400)])
-        assert harness.run(dedup=False, max_age_days=tef._NOTIFY_MAX_FILING_AGE_DAYS) == []
+        assert harness.run() == []
         assert harness.fetched_docs == []
 
 

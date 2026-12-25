@@ -4,10 +4,17 @@ import os
 import re
 import time
 from datetime import date, timedelta
+from typing import NamedTuple
 
 import aiohttp
 
-from utils.db_storage import make_subscriber_crud
+from utils import failure_alert
+from utils.db_storage import (
+    _load_category,
+    latest_notification_key,
+    make_subscriber_crud,
+    mark_notification_sent,
+)
 from utils.cache import SingleFlight, TTLCache, TTLKeyCache
 from utils.http_session import T_FAST, T_NORMAL, get_session as _get_session
 from utils.rate_limit import AsyncRateLimiter
@@ -53,17 +60,13 @@ _last_check_ok = False
 
 
 def _rec_edgar_failure(what: str, detail: str) -> None:
-    from utils.failure_alert import record_failure
-
     global _sec_failure_count
     _sec_failure_count += 1
-    record_failure(_edgar_source(what), after_s=60 * 60, detail=detail[:120])
+    failure_alert.record_failure(_edgar_source(what), after_s=60 * 60, detail=detail[:120])
 
 
 def _rec_edgar_success(what: str) -> None:
-    from utils.failure_alert import record_success
-
-    record_success(_edgar_source(what))
+    failure_alert.record_success(_edgar_source(what))
 
 
 COMPANIES: dict[str, dict] = {
@@ -75,7 +78,6 @@ COMPANIES: dict[str, dict] = {
         "cik_num": "1050446",
         "coin": "BTC",
         "items_filter": {"7.01", "8.01"},
-        "exhibit": None,
     },
 }
 
@@ -363,229 +365,228 @@ def _parse_strategy_btc(text: str) -> dict | None:
     return result if result else None
 
 
-async def _iter_company_filings(
-    company_key: str,
-    cfg: dict,
-    session: aiohttp.ClientSession,
-    *,
-    limit: int | None = None,
-    dedup: bool = False,
-    max_age_days: int | None = None,
+class _Filing(NamedTuple):
+    form: str
+    acc: str
+    date: str
+    items: set[str]
+    primary_doc: str
+
+    @property
+    def acc_nodash(self) -> str:
+        return self.acc.replace("-", "")
+
+
+def _filing_rows(data: dict) -> list[_Filing]:
+    recent = data.get("filings", {}).get("recent", {})
+    cols = ("form", "accessionNumber", "filingDate", "items", "primaryDocument")
+    return [
+        _Filing(form, acc, day, {it.strip() for it in str(items or "").split(",")}, doc)
+        for form, acc, day, items, doc in zip(*(recent.get(c, []) for c in cols))
+    ]
+
+
+def _may_hold_btc_update(filing: _Filing, cfg: dict) -> bool:
+    return filing.form in ("8-K", "8-K/A") and bool(filing.items & cfg["items_filter"])
+
+
+async def _fetch_btc_text(session: aiohttp.ClientSession, cik_num: str, filing: _Filing) -> str:
+    """The filing's BTC update, from the 8-K or its exhibit 99. Empty means retry on the next poll."""
+    acc = filing.acc_nodash
+    text = await _fetch_text(session, cik_num, acc, filing.primary_doc)
+    if _strategy_doc_has_btc_update(text):
+        return text
+    index_items = await _fetch_filing_index(session, cik_num, acc)
+    if index_items is None:
+        return ""
+    ex99_file = _strategy_find_ex99_file(index_items)
+    if not ex99_file:
+        return text
+    ex99_text = await _fetch_text(session, cik_num, acc, ex99_file)
+    return ex99_text if _strategy_doc_has_btc_update(ex99_text) else ""
+
+
+async def _read_filing(
+    session: aiohttp.ClientSession, company_key: str, cfg: dict, filing: _Filing
+) -> tuple[dict, str] | None:
+    try:
+        text = await _fetch_btc_text(session, cfg["cik_num"], filing)
+        parsed = _parse_strategy_btc(text) if text else None
+    except Exception as e:
+        logger.warning("treasury fetch/parse failed (%s/%s): %s", company_key, filing.acc, e)
+        failure_alert.record_failure(
+            "Strategy 8-K fetch", after_s=60 * 60, detail=f"{filing.acc} {type(e).__name__}"
+        )
+        return None
+    purchase = {
+        "company_key": company_key,
+        "name": cfg["name"],
+        "symbol": cfg["symbol"],
+        "flag": cfg["flag"],
+        "coin": cfg["coin"],
+        "date": filing.date,
+        "accession": filing.acc,
+        "cik_num": cfg["cik_num"],
+        "primary_doc": filing.primary_doc,
+        "parsed": parsed,
+    }
+    return purchase, text
+
+
+async def _recent_company_filings(
+    company_key: str, cfg: dict, session: aiohttp.ClientSession, limit: int
 ) -> list[dict]:
-    # dedup marks a filing only after a successful parse, so a transient fetch error never suppresses
-    # an alert; max_age_days stops a pruned dedup key from resurrecting an old 8-K.
-    total_prefix = f"{company_key}_total_"
-    alerted_prefix = f"{company_key}_alerted_"
-    last_total: int | None = None
+    results: list[dict] = []
+    data = await _fetch_submissions(session, cfg["cik"], _subs_caches[company_key])
+    for filing in _filing_rows(data):
+        if len(results) >= limit:
+            break
+        if not _may_hold_btc_update(filing, cfg):
+            continue
+        read = await _read_filing(session, company_key, cfg, filing)
+        if read is None:
+            continue
+        purchase, _text = read
+        parsed = purchase["parsed"] or {}
+        if parsed.get("unread") or not parsed.get("acquired") or not parsed.get("total_held"):
+            continue
+        failure_alert.record_success("Strategy 8-K fetch")
+        results.append(purchase)
+    return results
+
+
+def _load_sent(company_key: str) -> tuple[dict, dict[str, int | None], list[tuple[int, int]]]:
+    """Sent keys, holdings total by filing (None when unread), and (acquired, total) of every alert."""
+    # "{company}_total_{acc_nodash}_{total_held}" for every BTC filing, 0 when its total is unread;
+    # "{company}_alerted_{acc_nodash}_{acquired}_{total_held}" for every sent one.
+    total_prefix, alerted_prefix = f"{company_key}_total_", f"{company_key}_alerted_"
+    keys = _load_category("treasury")
     totals: dict[str, int | None] = {}
     alerted: list[tuple[int, int]] = []
-    if dedup:
-        from utils.db_storage import (
-            _load_category,
-            latest_notification_key,
-            mark_notification_sent,
-        )
+    for key in keys:
+        if key.startswith(total_prefix):
+            acc, total = key[len(total_prefix) :].split("_")
+            totals[acc] = int(total) or None
+        elif key.startswith(alerted_prefix):
+            _acc, acquired, total = key[len(alerted_prefix) :].split("_")
+            alerted.append((int(acquired), int(total)))
+    return keys, totals, alerted
 
-        sent_keys = _load_category("treasury")
-        # "{company}_total_{acc_nodash}_{total_held}" for every BTC filing, 0 when its total is unread;
-        # "{company}_alerted_{acc_nodash}_{acquired}_{total_held}" for every sent one.
-        for key in sent_keys:
-            if key.startswith(total_prefix):
-                acc_part, total_part = key[len(total_prefix) :].split("_")
-                totals[acc_part] = int(total_part) or None
-            elif key.startswith(alerted_prefix):
-                _acc, acq_part, total_part = key[len(alerted_prefix) :].split("_")
-                alerted.append((int(acq_part), int(total_part)))
-    else:
-        sent_keys = {}
 
-    cutoff = date.today() - timedelta(days=max_age_days) if max_age_days else None
+def _total_before(company_key: str, rows: list[_Filing]) -> int | None:
+    """The newest recorded total when its filing has already left EDGAR's recent list."""
+    prefix = f"{company_key}_total_"
+    last_key = latest_notification_key("treasury", prefix)
+    if not last_key:
+        return None
+    acc, total = last_key[len(prefix) :].split("_")
+    return None if acc in {r.acc_nodash for r in rows} else int(total) or None
 
-    company_results: list[dict] = []
+
+def _mismatch_expired(dedup_key: str) -> bool:
+    prefix = f"{dedup_key}_mismatch_"
+    first_key = latest_notification_key("treasury", prefix)
+    if first_key is None:
+        mark_notification_sent("treasury", f"{prefix}{int(time.time())}")
+        return False
+    return time.time() - int(first_key.rsplit("_", 1)[1]) >= _CHAIN_GIVE_UP_SECONDS
+
+
+async def _new_company_filings(
+    company_key: str, cfg: dict, session: aiohttp.ClientSession
+) -> list[dict]:
+    # A filing is marked only after a successful parse, so a transient fetch error never suppresses
+    # an alert; the age cutoff stops a pruned dedup key from resurrecting an old 8-K.
+    sent_keys, totals, alerted = _load_sent(company_key)
+    cutoff = date.today() - timedelta(days=_NOTIFY_MAX_FILING_AGE_DAYS)
+    results: list[dict] = []
     data = await _fetch_submissions(session, cfg["cik"], _subs_caches[company_key])
     if not data:
-        return company_results
-
-    recent = data.get("filings", {}).get("recent", {})
-    forms = recent.get("form", [])
-    accs = recent.get("accessionNumber", [])
-    dates = recent.get("filingDate", [])
-    items_col = recent.get("items", [])
-    primary_docs = recent.get("primaryDocument", [])
-
-    items_filter = cfg["items_filter"]
-
-    rows = list(zip(forms, accs, dates, items_col, primary_docs))
+        return results
+    rows = _filing_rows(data)[::-1]
+    last_total = _total_before(company_key, rows)
     chain_broken = False
-    if dedup:
-        rows.reverse()
-        last_key = latest_notification_key("treasury", total_prefix)
-        listed = {acc.replace("-", "") for acc in accs}
-        if last_key and last_key[len(total_prefix) :].split("_")[0] not in listed:
-            last_total = int(last_key.rsplit("_", 1)[1]) or None
-    for form, acc, date_str, items_str, primary_doc in rows:
+    for filing in rows:
+        acc, amended = filing.acc_nodash, filing.form == "8-K/A"
         base_total = last_total
-        last_total = totals.get(acc.replace("-", ""), last_total)
-        if limit is not None and len(company_results) >= limit:
-            break
-        if form not in ("8-K", "8-K/A"):
+        last_total = totals.get(acc, last_total)
+        if not _may_hold_btc_update(filing, cfg) or not _filing_is_recent(filing.date, cutoff):
             continue
-        filing_items = {it.strip() for it in str(items_str or "").split(",")}
-        if not filing_items & items_filter:
-            continue
-        if cutoff and not _filing_is_recent(date_str, cutoff):
-            continue
-
-        acc_nodash = acc.replace("-", "")
-        dedup_key = f"{company_key}_{acc_nodash}"
+        dedup_key = f"{company_key}_{acc}"
         unparsed_key = f"{dedup_key}_unparsed"
-        if dedup and (dedup_key in sent_keys or unparsed_key in sent_keys):
+        if dedup_key in sent_keys or unparsed_key in sent_keys:
             continue
+        read = await _read_filing(session, company_key, cfg, filing)
+        if read is None:
+            continue
+        purchase, text = read
+        parsed = purchase["parsed"] or {}
+        if parsed.get("unread") and base_total is None:
+            parsed.pop("acquired", None)
+        acquired, total_held = parsed.get("acquired"), parsed.get("total_held")
 
-        purchase: dict = {
-            "company_key": company_key,
-            "name": cfg["name"],
-            "symbol": cfg["symbol"],
-            "flag": cfg["flag"],
-            "coin": cfg["coin"],
-            "date": date_str,
-            "accession": acc,
-            "cik_num": cfg["cik_num"],
-            "primary_doc": primary_doc,
-            "parsed": None,
-        }
-
-        try:
-            exhibit_kw = cfg.get("exhibit")
-            if exhibit_kw:
-                index_items = await _fetch_filing_index(session, cfg["cik_num"], acc_nodash)
-                exhibit_file = next(
-                    (
-                        item.get("name", "")
-                        for item in index_items or []
-                        if exhibit_kw in (item.get("name") or "").lower()
-                        and (item.get("name") or "").endswith((".htm", ".html"))
-                    ),
-                    None,
-                )
-                text = (
-                    await _fetch_text(session, cfg["cik_num"], acc_nodash, exhibit_file)
-                    if exhibit_file
-                    else ""
-                )
-            else:
-                text = await _fetch_text(session, cfg["cik_num"], acc_nodash, primary_doc)
-                if company_key == "strategy" and not _strategy_doc_has_btc_update(text):
-                    index_items = await _fetch_filing_index(session, cfg["cik_num"], acc_nodash)
-                    ex99_file = _strategy_find_ex99_file(index_items or [])
-                    if index_items is None:
-                        text = ""  # index fetch failed: leave unmarked so the next poll retries
-                    elif ex99_file:
-                        ex99_text = await _fetch_text(
-                            session, cfg["cik_num"], acc_nodash, ex99_file
-                        )
-                        if _strategy_doc_has_btc_update(ex99_text):
-                            text = ex99_text
-                        else:
-                            text = ""
-
-            if text:
-                purchase["parsed"] = _parse_strategy_btc(text)
-            parsed = purchase.get("parsed") or {}
-            if parsed.get("unread") and base_total is None:
-                parsed.pop("acquired", None)
+        if not acquired or not total_held:
             total_unread = (
-                _strategy_doc_has_btc_update(text)
-                and not parsed.get("total_held")
+                not total_held
+                and _strategy_doc_has_btc_update(text)
                 and not re.search(r"did\s+not\s+purchase\s+or\s+sell", text, re.IGNORECASE)
             )
-            flow_unread = parsed.get("unread") and not parsed.get("acquired")
-            if dedup and (total_unread or flow_unread):
-                from utils.failure_alert import record_failure
-
-                record_failure("Strategy 8-K parse", after_s=0, detail=f"{acc} {date_str}")
-            if not parsed or not parsed.get("acquired") or not parsed.get("total_held"):
-                # Empty text = transient fetch failure, leave unmarked to retry.
-                # Text with no BTC update won't change, so mark it separately to stop re-downloading.
-                if dedup and text:
-                    mark_notification_sent("treasury", unparsed_key)
-                    if total_unread or parsed.get("total_held"):
-                        # None: the next filing has no base to check against, not a stale one.
-                        last_total = parsed.get("total_held")
-                        mark_notification_sent(
-                            "treasury", f"{total_prefix}{acc_nodash}_{last_total or 0}"
-                        )
-                continue
-        except Exception as fetch_err:
-            logger.warning(
-                "treasury fetch/parse failed (%s/%s): %s",
-                company_key,
-                acc,
-                fetch_err,
-            )
-            from utils.failure_alert import record_failure
-
-            record_failure(
-                "Strategy 8-K fetch",
-                after_s=60 * 60,
-                detail=f"{acc} {type(fetch_err).__name__}",
-            )
+            if total_unread or (parsed.get("unread") and not acquired):
+                failure_alert.record_failure(
+                    "Strategy 8-K parse", after_s=0, detail=f"{filing.acc} {filing.date}"
+                )
+            # Empty text = transient fetch failure, leave unmarked to retry.
+            # Text with no BTC update won't change, so mark it separately to stop re-downloading.
+            if text:
+                mark_notification_sent("treasury", unparsed_key)
+                if total_unread or total_held:
+                    # None: the next filing has no base to check against, not a stale one.
+                    last_total = total_held
+                    mark_notification_sent(
+                        "treasury", f"{company_key}_total_{acc}_{total_held or 0}"
+                    )
             continue
 
-        from utils.failure_alert import record_success
-
-        record_success("Strategy 8-K fetch")
-        total_held = parsed["total_held"]
-        acquired = parsed["acquired"]
-        if dedup and form == "8-K/A":
-            if any(acquired == a and abs(total_held - t) <= 2 for a, t in alerted):
-                # Restates an alerted filing: no second DM, and its old total is not a new baseline.
-                logger.info("strategy 8-K/A %s restates an alerted filing; not sent", acc)
-                mark_notification_sent("treasury", dedup_key)
-                continue
-        if dedup:
-            mark_notification_sent("treasury", f"{total_prefix}{acc_nodash}_{total_held}")
-            last_total = total_held
-        if dedup and base_total is not None:
-            from utils.failure_alert import record_failure, record_success
-
-            expected = [base_total + acquired] + ([base_total] if form == "8-K/A" else [])
+        failure_alert.record_success("Strategy 8-K fetch")
+        if amended and any(acquired == a and abs(total_held - t) <= 2 for a, t in alerted):
+            # Restates an alerted filing: no second DM, and its old total is not a new baseline.
+            logger.info("strategy 8-K/A %s restates an alerted filing; not sent", filing.acc)
+            mark_notification_sent("treasury", dedup_key)
+            continue
+        mark_notification_sent("treasury", f"{company_key}_total_{acc}_{total_held}")
+        last_total = total_held
+        if base_total is not None:
+            expected = [base_total + acquired] + ([base_total] if amended else [])
             if all(abs(total_held - e) > 2 for e in expected):
-                mismatch_prefix = f"{dedup_key}_mismatch_"
-                first_key = latest_notification_key("treasury", mismatch_prefix)
-                if first_key is None:
-                    mark_notification_sent("treasury", f"{mismatch_prefix}{int(time.time())}")
-                elif time.time() - int(first_key.rsplit("_", 1)[1]) >= _CHAIN_GIVE_UP_SECONDS:
-                    logger.warning("strategy BTC chain mismatch %s held 24h; not sent", acc)
+                if _mismatch_expired(dedup_key):
+                    logger.warning("strategy BTC chain mismatch %s held 24h; not sent", filing.acc)
                     mark_notification_sent("treasury", dedup_key)
                     continue
                 chain_broken = True
                 logger.warning(
                     "strategy BTC chain mismatch %s: prev %d + %d != %d",
-                    acc,
+                    filing.acc,
                     base_total,
                     acquired,
                     total_held,
                 )
-                record_failure(
+                failure_alert.record_failure(
                     "Strategy 8-K chain",
                     after_s=0,
-                    detail=f"{acc} prev {base_total} + {acquired} != {total_held}",
+                    detail=f"{filing.acc} prev {base_total} + {acquired} != {total_held}",
                 )
                 continue
             if not chain_broken:
-                record_success("Strategy 8-K chain")
+                failure_alert.record_success("Strategy 8-K chain")
 
-        if dedup:
-            # The caller claims both keys right before sending and clears both if the send is released.
-            purchase["_claim_keys"] = [
-                dedup_key,
-                f"{alerted_prefix}{acc_nodash}_{acquired}_{total_held}",
-            ]
-            alerted.append((acquired, total_held))
-        company_results.append(purchase)
-
-    return company_results
+        # The caller claims both keys right before sending and clears both if the send is released.
+        purchase["_claim_keys"] = [
+            dedup_key,
+            f"{company_key}_alerted_{acc}_{acquired}_{total_held}",
+        ]
+        alerted.append((acquired, total_held))
+        results.append(purchase)
+    return results
 
 
 _FILINGS_STORE_N = 12
@@ -618,9 +619,7 @@ async def _fetch_recent_uncached(n: int) -> tuple[dict[str, list[dict]], bool]:
     had_error = False
     for company_key, cfg in COMPANIES.items():
         try:
-            results[company_key] = await _iter_company_filings(
-                company_key, cfg, session, limit=n, dedup=False
-            )
+            results[company_key] = await _recent_company_filings(company_key, cfg, session, n)
         except Exception as e:
             had_error = True
             logger.error(
@@ -674,17 +673,10 @@ async def get_last_filing_date(company_key: str) -> str | None:
     data = await _fetch_submissions(session, cfg["cik"], _subs_caches[company_key])
     if not data:
         return None
-    recent = data.get("filings", {}).get("recent", {})
-    forms = recent.get("form", [])
-    dates = recent.get("filingDate", [])
-    items_col = recent.get("items", [])
-    items_filter = cfg["items_filter"]
-    for form, date_str, items_str in zip(forms, dates, items_col):
-        if form != "8-K":
-            continue
-        if {it.strip() for it in str(items_str or "").split(",")} & items_filter:
-            return date_str
-    return None
+    return next(
+        (f.date for f in _filing_rows(data) if f.form == "8-K" and f.items & cfg["items_filter"]),
+        None,
+    )
 
 
 async def check_new_purchases() -> list[dict]:
@@ -696,15 +688,7 @@ async def check_new_purchases() -> list[dict]:
 
     for company_key, cfg in COMPANIES.items():
         try:
-            company_results = await _iter_company_filings(
-                company_key,
-                cfg,
-                session,
-                limit=None,
-                dedup=True,
-                max_age_days=_NOTIFY_MAX_FILING_AGE_DAYS,
-            )
-            results.extend(company_results)
+            results.extend(await _new_company_filings(company_key, cfg, session))
         except Exception as e:
             had_error = True
             logger.error("treasury check failed (%s): %s %s", company_key, type(e).__name__, e)

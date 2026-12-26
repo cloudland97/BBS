@@ -13,7 +13,7 @@
 - feed_daily alert_window 추가 금지(매일 오탐) — 최초 포스트는 메시지가 삭제됐을 때만 일어난다. 루프 정지는 `check_loop_health`가 잡는다
 - 중복 코드 점검(2026-12-23)에서 합치지 않기로 한 것 — `split_message` 두 벌(Discord·텔레그램은 글자 수 단위가 다름), `delivery._write_fanout_marker`(`save_json`은 잠긴 파일을 기다리며 이벤트 루프를 멈춤), 이름만 같은 `_when`·`_time_text`·`_format_kst_date`, 훅의 fail-open(고장 한 번에 모든 편집이 막힘)
 - 같은 점검에서 합치지 않은 재시도 — `football_data`·`market`·`morning_fetch`·`pubg_fetch`는 상류마다 429 대기 규칙이 달라 각자 둔다
-- 기술부채 점검(2026-12-26)에서 미룬 것 — ①`utils`가 `commands_*`를 부르는 5곳(`feed`·`subscribe_presenters`·`util_views`): 지금 고장이 없고, 함수 안 import를 파일 위로 옮기면 순환 import가 난다. 패널 기능을 크게 고칠 때 함께 푼다. ②긴 루프 `market_loop`·`rate_alert_loop`·`f1_standings_loop`: 발송 표시·되돌리기 순서가 얽혀 있어 그 기능을 고칠 때만 나눈다. ③`delivery._fan_out`: 재시도와 중복 방지가 맞물려 있어 나누지 않는다
+- 기술부채 점검(2026-12-26)에서 나누지 않은 것 — `market_loop`의 발송 부분(발송 표시·되돌리기 순서가 얽혀 있어 그 기능을 고칠 때만), `delivery._fan_out`(재시도와 중복 방지가 맞물려 있다)
 
 ### 에이전트 감사 보고 판정법
 

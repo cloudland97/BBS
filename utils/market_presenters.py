@@ -2,9 +2,8 @@ import asyncio
 import logging
 
 from utils.i18n import t as _t
-from utils.ark_fetch import check_arkfunds_health
+from utils.ark_fetch import check_arkfunds_health, fetch_ark_trades
 from utils.ark_format import ark_card, ark_unavailable_card
-from utils import fetch_ark_trades
 from utils.market_fetch import fetch_market_data
 from utils.cache import SingleFlight, TTLCache
 from utils.cards import ACCENT_MSTR, Card

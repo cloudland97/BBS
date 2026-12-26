@@ -9,45 +9,28 @@ from utils import get_guild_channel_id
 from utils.i18n import t as _t
 from utils.rate_guard import check_user_rate, init_temp_bans
 from utils.tasks import fire_and_forget
+from utils.ui_helpers import reply_error, send_guard_msg
 
 logger = logging.getLogger(__name__)
 
 init_temp_bans()
 
 
-async def _send_guard_msg(interaction: discord.Interaction, msg: str, deferred: bool) -> None:
-    try:
-        if deferred or interaction.response.is_done():
-            await interaction.followup.send(msg, ephemeral=True)
-        else:
-            await interaction.response.send_message(msg, ephemeral=True)
-    except discord.HTTPException as ex:
-        if ex.code == 40060:
-            try:
-                await interaction.followup.send(msg, ephemeral=True)
-            except Exception as fe:
-                logger.debug("guard followup also failed: %s", fe)
-        else:
-            logger.warning("guard response failed: %s %s", type(ex).__name__, ex)
-    except Exception as ex:
-        logger.warning("guard response failed: %s %s", type(ex).__name__, ex)
-
-
 async def ensure_server_channel(interaction: discord.Interaction, deferred: bool = False) -> bool:
     if interaction.guild is None:
-        await _send_guard_msg(interaction, _t("cmd_guild_only"), deferred)
+        await send_guard_msg(interaction, _t("cmd_guild_only"), deferred)
         return False
 
     allowed_channel_id = get_guild_channel_id(interaction.guild.id)
 
     if not allowed_channel_id:
-        await _send_guard_msg(interaction, _t("cmd_no_channel"), deferred)
+        await send_guard_msg(interaction, _t("cmd_no_channel"), deferred)
         return False
 
     if interaction.channel_id != allowed_channel_id:
         ch = interaction.guild.get_channel(allowed_channel_id)
         mention = ch.mention if ch else f"<#{allowed_channel_id}>"
-        await _send_guard_msg(
+        await send_guard_msg(
             interaction,
             _t("cmd_wrong_channel").format(mention=mention),
             deferred,
@@ -63,17 +46,6 @@ async def ensure_server_channel_or_dm(
     if interaction.guild is None:
         return True
     return await ensure_server_channel(interaction, deferred=deferred)
-
-
-async def reply_error(interaction: discord.Interaction, e: Exception | None = None):
-    if e is not None:
-        logger.error(
-            "command error (user=%s): %s %s",
-            interaction.user.id,
-            type(e).__name__,
-            e,
-        )
-    await _send_guard_msg(interaction, _t("cmd_error"), deferred=False)
 
 
 async def _interaction_check(interaction: discord.Interaction) -> bool:
@@ -108,7 +80,7 @@ def setup(bot: commands.Bot) -> None:
     from commands_util import setup_util
 
     setup_admin(bot)
-    setup_util(bot, ensure_server_channel_or_dm, reply_error)
+    setup_util(bot, ensure_server_channel_or_dm)
 
     @bot.tree.error
     async def on_app_command_error(

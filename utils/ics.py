@@ -21,6 +21,7 @@ _ics_cache = TTLKeyCache(default_ttl=ICS_CACHE_TTL)
 _ics_flight = SingleFlight()
 _ics_last_good: dict[str, tuple[float, bytes]] = {}
 _ICS_LAST_GOOD_MAX_AGE = 24 * 3600
+CLICK_ICS_MAX_STALE_S = 6 * 3600
 # Must stay under the 20 s live tick, or a hanging host never reaches the last good copy.
 _ICS_TIMEOUT = aiohttp.ClientTimeout(total=10)
 _F1_ICS_TIMEOUT = aiohttp.ClientTimeout(total=40)

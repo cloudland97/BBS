@@ -6,14 +6,8 @@ from functools import partial
 
 import discord
 
-from utils import (
-    fetch_ark_extended_trades,
-    fetch_yf_history,
-    format_ark_extended_message,
-    generate_market_chart,
-)
-from utils.ark_fetch import fetch_ark_ranking
-from utils.ark_format import ark_ranking_card
+from utils.ark_fetch import fetch_ark_extended_trades, fetch_ark_ranking
+from utils.ark_format import ark_ranking_card, format_ark_extended_message
 from utils.cache import SingleFlight
 from utils.delivery import send_long as _send_long
 from utils.i18n import t as _t
@@ -22,8 +16,10 @@ from utils.market_fetch import (
     _KIS_PINNED_SYMBOLS,
     cached_market_quote,
     fetch_market_data,
+    fetch_yf_history,
     pin_history_to_quote,
 )
+from utils.market_format import generate_market_chart
 from utils.cards import send_card
 from utils.treasury_sec import fetch_recent_filings, purchase_card
 from utils.ui_helpers import owner_check, BotView

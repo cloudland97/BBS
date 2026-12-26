@@ -7,10 +7,10 @@ from datetime import datetime
 
 import discord
 
-from config import KST, SPURS_ICS_URL, F1_ICS_URL
+from config import KST, SPURS_ICS_URL
 from utils.cache import SingleFlight
 from utils.tasks import fire_and_forget
-from utils.cards import ACCENT_F1, ACCENT_SPURS, Card, as_section, heading
+from utils.cards import ACCENT_SPURS, Card, as_section, heading
 from utils.i18n import t as _t, weekday_ko
 from utils.lineup_chain import fetch_lineup_any
 from utils.ui_helpers import owner_check
@@ -35,13 +35,9 @@ from utils import (
     format_previous_result,
     format_recent_form,
     format_standings_mini,
-    bbf1_card,
-    find_next_gp_sessions,
     parse_events,
-    fetch_f1_standings,
-    f1_standings_sections,
 )
-from utils.f1_fetch import _LAST_GOOD_MAX_AGE_S as _CLICK_F1_STANDINGS_MAX_STALE_S
+from utils.ics import CLICK_ICS_MAX_STALE_S
 
 logger = logging.getLogger(__name__)
 
@@ -80,12 +76,11 @@ async def _fd_bundle(kickoff: "datetime | None") -> dict:
     return snap[1]
 
 
-_CLICK_ICS_MAX_STALE_S = 6 * 3600
 _CLICK_PL_STATS_MAX_STALE_S = 24 * 3600
 
 
 async def refresh_fd_snapshot() -> None:
-    spurs_bytes = await fetch_ics_bytes_cached(SPURS_ICS_URL, max_stale_s=_CLICK_ICS_MAX_STALE_S)
+    spurs_bytes = await fetch_ics_bytes_cached(SPURS_ICS_URL, max_stale_s=CLICK_ICS_MAX_STALE_S)
     nxt = find_next_event(parse_events(spurs_bytes))
     kickoff = nxt["start_kst"] if nxt else None
     key = kickoff.isoformat() if kickoff else ""
@@ -93,7 +88,7 @@ async def refresh_fd_snapshot() -> None:
 
 
 async def _fetch_bbtt_content() -> tuple[Card, "int | None", bool]:
-    spurs_bytes = await fetch_ics_bytes_cached(SPURS_ICS_URL, max_stale_s=_CLICK_ICS_MAX_STALE_S)
+    spurs_bytes = await fetch_ics_bytes_cached(SPURS_ICS_URL, max_stale_s=CLICK_ICS_MAX_STALE_S)
     sections: list[str] = []
     spurs_events = parse_events(spurs_bytes)
 
@@ -154,34 +149,6 @@ async def _fetch_bbtt_content() -> tuple[Card, "int | None", bool]:
             sections.append(as_section(format_matchcentre_lineup_message(lineup_data)))
 
     return card(), spurs_pos, True
-
-
-async def _fetch_bbf1_content() -> tuple[Card | None, str | None]:
-    from utils.http_session import get_session as _get_session
-
-    f1_bytes, (drivers, constructors, round_no, season) = await asyncio.gather(
-        fetch_ics_bytes_cached(F1_ICS_URL, max_stale_s=_CLICK_ICS_MAX_STALE_S),
-        fetch_f1_standings(_get_session(), max_stale_s=_CLICK_F1_STANDINGS_MAX_STALE_S),
-    )
-    events = parse_events(f1_bytes)
-    gp_name, sessions = find_next_gp_sessions(events)
-    # An empty ICS is a broken feed, not an off-season (the season file keeps past events).
-    if not gp_name and events:
-        now = datetime.now(KST)
-        # After New Year Jolpica's "current" season is empty until round 1.
-        if not drivers and now.month <= 3:
-            prev = str(now.year - 1)
-            drivers, constructors, round_no, season = await fetch_f1_standings(
-                _get_session(), prev, max_stale_s=_CLICK_F1_STANDINGS_MAX_STALE_S
-            )
-        if drivers and season:
-            standings = f1_standings_sections(drivers, constructors, round_no)
-            title = f"\U0001f3ce F1 {season}"
-            return Card(ACCENT_F1, title, _t("f1_off_season"), standings), None
-    if not gp_name:
-        return None, _t("f1_no_sched")
-    standings = f1_standings_sections(drivers, constructors, round_no) if drivers else []
-    return bbf1_card(gp_name, sessions, standings), None
 
 
 def _bbtt_more_rows(user_id: int, spurs_pos: int | None) -> list[discord.ui.ActionRow]:

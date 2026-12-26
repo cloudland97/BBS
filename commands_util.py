@@ -16,9 +16,10 @@ from utils.market_presenters import (
 )
 from utils.cards import send_card
 from utils.market_views import ark_more_row, market_chart_rows, treasury_more_row
-from utils.ui_helpers import is_handled, reply_expired
+from utils.f1_presenters import fetch_bbf1_content
+from utils.ui_helpers import is_handled, reply_error, reply_expired
 from utils.util_presenters import fetch_bbday_content
-from utils.util_views import BBSView, PubgNicknameModal
+from utils.util_views import CMD_NO_DEFER, BBSView, PubgNicknameModal, set_panel_actions
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +37,9 @@ async def safe_defer(
         return False
 
 
-_CMD_NO_DEFER: frozenset[str] = frozenset({"bbup", "bbpg"})
+async def _open_subscribe_panel(interaction: discord.Interaction) -> None:
+    view = await _SubscribeToggleView.create(interaction.user.id)
+    view.message = await interaction.followup.send(view=view, ephemeral=True)
 
 
 async def _cmd_bbup(interaction: discord.Interaction, uid: int) -> None:
@@ -64,9 +67,7 @@ async def _cmd_bbtt(interaction: discord.Interaction, uid: int) -> None:
 
 
 async def _cmd_bbf1(interaction: discord.Interaction, uid: int) -> None:
-    from commands_sports import _fetch_bbf1_content
-
-    card, no_sched_msg = await _fetch_bbf1_content()
+    card, no_sched_msg = await fetch_bbf1_content()
     if card is None:
         await interaction.followup.send(no_sched_msg, ephemeral=True)
         return
@@ -128,7 +129,7 @@ async def _run_bbs_command(
     if handler is None:
         await reply_expired(interaction)
         return
-    if key not in _CMD_NO_DEFER and not predeferred:
+    if key not in CMD_NO_DEFER and not predeferred:
         try:
             await interaction.response.defer(thinking=True, ephemeral=True)
         except (discord.NotFound, discord.HTTPException):
@@ -143,8 +144,6 @@ async def _run_bbs_command(
             type(e).__name__,
             e,
         )
-        from commands import reply_error
-
         await reply_error(interaction)
 
 
@@ -160,7 +159,8 @@ async def _unhandled_component_fallback(interaction: discord.Interaction) -> Non
     await reply_expired(interaction)
 
 
-def setup_util(bot, ensure_server_channel_or_dm, reply_error) -> None:
+def setup_util(bot, ensure_server_channel_or_dm) -> None:
+    set_panel_actions(_run_bbs_command, _open_subscribe_panel)
     bot.add_listener(_unhandled_component_fallback, "on_interaction")
 
     @bot.tree.command(name="bbdm", description=_t("cmd_bbup_desc"))
@@ -169,8 +169,7 @@ def setup_util(bot, ensure_server_channel_or_dm, reply_error) -> None:
             return
         if not await ensure_server_channel_or_dm(interaction, deferred=True):
             return
-        view = await _SubscribeToggleView.create(interaction.user.id)
-        view.message = await interaction.followup.send(view=view, ephemeral=True)
+        await _open_subscribe_panel(interaction)
 
     @bot.tree.command(name="bbs", description=_t("cmd_bbs_desc"))
     async def bbs(interaction: discord.Interaction):

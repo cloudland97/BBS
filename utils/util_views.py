@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Awaitable, Callable
 
 import discord
 
@@ -11,6 +12,23 @@ from utils.util_presenters import build_bbs_content, get_category_commands
 logger = logging.getLogger(__name__)
 
 _TTL = 600
+
+CMD_NO_DEFER: frozenset[str] = frozenset({"bbup", "bbpg"})
+
+_run_command: Callable[..., Awaitable[None]] | None = None
+_open_subscribe: Callable[..., Awaitable[None]] | None = None
+
+
+def set_panel_actions(
+    run_command: Callable[..., Awaitable[None]], open_subscribe: Callable[..., Awaitable[None]]
+) -> None:
+    global _run_command, _open_subscribe
+    _run_command = run_command
+    _open_subscribe = open_subscribe
+
+
+async def open_subscribe_panel(interaction: discord.Interaction) -> None:
+    await _open_subscribe(interaction)
 
 
 class BBSButton(
@@ -27,12 +45,10 @@ class BBSButton(
         return cls(item, match["kind"], match["key"])
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        from commands_util import _CMD_NO_DEFER
-
         if self.kind == "tab":
             counts = self.key == "daily"
         else:
-            counts = self.key not in _CMD_NO_DEFER
+            counts = self.key not in CMD_NO_DEFER
         label = self.key if self.kind == "cmd" else f"ui:bbs:{self.key}"
         return await _interaction_gate(interaction, label, counts)
 
@@ -40,13 +56,11 @@ class BBSButton(
         if self.kind == "tab":
             await self._on_tab(interaction)
             return
-        from commands_util import _run_bbs_command
-
         # Clicked on a public message, i.e. the feed card: the reply closes itself later.
         # The /bbs panel is ephemeral and keeps its replies.
         message = interaction.message
         if message is None or message.flags.ephemeral:
-            await _run_bbs_command(self.key, interaction, interaction.user.id)
+            await _run_command(self.key, interaction, interaction.user.id)
             return
         from utils.cards import auto_close, close_later
         from utils.tasks import fire_and_forget
@@ -54,7 +68,7 @@ class BBSButton(
         sent: list = []
         token = auto_close.set(sent)
         try:
-            await _run_bbs_command(self.key, interaction, interaction.user.id)
+            await _run_command(self.key, interaction, interaction.user.id)
         finally:
             auto_close.reset(token)
         if sent:
@@ -82,9 +96,7 @@ class BBSButton(
                     type(e).__name__,
                     e,
                 )
-            from commands_util import _run_bbs_command
-
-            await _run_bbs_command("bbday", interaction, uid, predeferred=True)
+            await _run_command("bbday", interaction, uid, predeferred=True)
             return
 
         try:

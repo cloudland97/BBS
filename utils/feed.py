@@ -47,10 +47,9 @@ class _FeedButtons(discord.ui.ActionRow):
         except (discord.NotFound, discord.HTTPException):
             return
         try:
-            from commands_subscribe import _SubscribeToggleView
+            from utils.util_views import open_subscribe_panel
 
-            view = await _SubscribeToggleView.create(interaction.user.id)
-            view.message = await interaction.followup.send(view=view, ephemeral=True)
+            await open_subscribe_panel(interaction)
         except Exception:
             logger.exception("FeedView btn_subscribe error")
 

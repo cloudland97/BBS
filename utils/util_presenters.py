@@ -1,11 +1,8 @@
-from utils import (
-    fetch_morning_briefing,
-    format_morning_message,
-    get_morning_cities,
-    get_morning_intl,
-)
 from utils.cards import Card
 from utils.i18n import t as _t
+from utils.morning_fetch import fetch_morning_briefing
+from utils.morning_format import format_morning_message
+from utils.morning_subscribers import get_morning_cities, get_morning_intl
 
 _CATEGORY_CMDS: dict[str, list[tuple[str, str]]] = {
     "sports": [

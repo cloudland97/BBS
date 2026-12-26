@@ -5,17 +5,12 @@ from typing import Any
 import discord
 
 from config import KOR_NT_ICS_URL, SPURS_ICS_URL
-from utils import (
-    fetch_ics_bytes_cached,
-    fetch_market_data,
-    fetch_spurs_recent_matches,
-    find_next_event,
-    format_previous_result,
-    get_morning_cities,
-    parse_events,
-)
+from utils.football_data import fetch_spurs_recent_matches
+from utils.formatters import format_previous_result
 from utils.i18n import t as _t, weekday_ko
-from utils.ics import plain_match_title
+from utils.ics import fetch_ics_bytes_cached, find_next_event, parse_events, plain_match_title
+from utils.market_fetch import fetch_market_data
+from utils.morning_subscribers import get_morning_cities
 
 logger = logging.getLogger(__name__)
 
@@ -96,9 +91,9 @@ async def _welcome_kor_nt(user: Any) -> None:
 
 
 async def _welcome_f1(user: Any) -> None:
-    from commands_sports import _fetch_bbf1_content
+    from utils.f1_presenters import fetch_bbf1_content
 
-    card, _ = await _fetch_bbf1_content()
+    card, _ = await fetch_bbf1_content()
     if card:
         await _send_card(user, card)
 

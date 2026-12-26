@@ -89,6 +89,35 @@ async def reply_expired(interaction: discord.Interaction) -> None:
         logger.debug("expired-panel reply failed: %s %s", type(e).__name__, e)
 
 
+async def send_guard_msg(interaction: discord.Interaction, msg: str, deferred: bool) -> None:
+    try:
+        if deferred or interaction.response.is_done():
+            await interaction.followup.send(msg, ephemeral=True)
+        else:
+            await interaction.response.send_message(msg, ephemeral=True)
+    except discord.HTTPException as ex:
+        if ex.code == 40060:
+            try:
+                await interaction.followup.send(msg, ephemeral=True)
+            except Exception as fe:
+                logger.debug("guard followup also failed: %s", fe)
+        else:
+            logger.warning("guard response failed: %s %s", type(ex).__name__, ex)
+    except Exception as ex:
+        logger.warning("guard response failed: %s %s", type(ex).__name__, ex)
+
+
+async def reply_error(interaction: discord.Interaction, e: Exception | None = None):
+    if e is not None:
+        logger.error(
+            "command error (user=%s): %s %s",
+            interaction.user.id,
+            type(e).__name__,
+            e,
+        )
+    await send_guard_msg(interaction, _t("cmd_error"), deferred=False)
+
+
 def _disable_all(view) -> None:
     for item in view.walk_children():
         if hasattr(item, "disabled"):

@@ -5,7 +5,7 @@ import discord
 
 from utils.cards import ACCENT_PANEL
 from utils.i18n import t as _t
-from utils.ui_helpers import owner_check, BotLayoutView, BotView
+from utils.ui_helpers import owner_check, BotLayoutView, BotView, reply_error, send_guard_msg
 from utils.database import record_subscription_event as _rec_sub
 from utils.subscribe_presenters import (
     build_subscribe_panel_sections,
@@ -38,13 +38,12 @@ async def send_welcome(interaction: discord.Interaction, source: str) -> None:
         return
     if await send_subscribe_dm(interaction.user, source):
         return
-    from commands import _send_guard_msg
     from utils.db_storage import clear_notification_sent
 
     # Cleared so that turning it on again the same day checks the DM again.
     key = _welcome_key(interaction.user.id, source)
     await asyncio.to_thread(clear_notification_sent, "sub_welcome", key)
-    await _send_guard_msg(interaction, _t("sub_dm_closed"), deferred=False)
+    await send_guard_msg(interaction, _t("sub_dm_closed"), deferred=False)
 
 
 logger = logging.getLogger(__name__)
@@ -156,8 +155,6 @@ class _SubscribeToggleView(BotLayoutView):
         self._rebuild()
 
     async def on_error(self, interaction: discord.Interaction, error: Exception, item) -> None:
-        from commands import reply_error
-
         logger.error("subscribe panel error: %s %s", type(error).__name__, error, exc_info=error)
         await reply_error(interaction)
 

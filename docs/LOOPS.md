@@ -36,5 +36,4 @@
 
 ## 루프 헬스
 
-- `LoopDefinition.enabled=False`는 루프를 끄지 않는다. 헬스체크 경고만 끈다.
 - 정시 알림 시각과 키 형식은 `LoopDefinition.alert_windows`에 선언한다 — 부팅 시 놓친 알림 점검(`utils/ops_health.py`)이 이것을 읽는다.

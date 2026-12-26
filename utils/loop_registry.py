@@ -36,7 +36,6 @@ class LoopDefinition:
     interval_sec: int
     criticality: Criticality
     description: str
-    enabled: bool = True
     alert_windows: tuple[AlertWindow, ...] = ()
     daily_at: str | None = None
 
@@ -111,7 +110,6 @@ LOOP_REGISTRY: list[LoopDefinition] = [
         interval_sec=86400,
         criticality="medium",
         description="ARK ETF DM at 20:00 KST — Mon-Sat new trading day, Sunday weekly summary only",
-        enabled=True,
         daily_at="20:00",
     ),
     LoopDefinition(
@@ -262,8 +260,6 @@ def check_loop_health(
     if last_runs is not None and now is None:
         now = datetime.now(timezone.utc)
     for defn in LOOP_REGISTRY:
-        if not defn.enabled:
-            continue
         if defn.id not in running_loop_ids:
             issues.append(
                 {
@@ -321,7 +317,7 @@ def next_scheduled_run(now: datetime, hm: str) -> datetime:
 def missed_daily_loops(now: datetime, last_runs: dict[str, datetime]) -> list[str]:
     missed = []
     for defn in LOOP_REGISTRY:
-        if not defn.enabled or defn.daily_at is None:
+        if defn.daily_at is None:
             continue
         last = last_runs.get(defn.id)
         if last is None:
@@ -337,7 +333,7 @@ def daily_schedule_drift(entries: list[LoopEntry]) -> list[str]:
     by_id = {entry.definition.id: entry for entry in entries}
     drift = []
     for defn in LOOP_REGISTRY:
-        if not defn.enabled or defn.daily_at is None:
+        if defn.daily_at is None:
             continue
         entry = by_id.get(defn.id)
         if entry is None:
@@ -351,7 +347,7 @@ def daily_schedule_drift(entries: list[LoopEntry]) -> list[str]:
                 f"{defn.id}: registry daily_at={defn.daily_at} interval_sec={defn.interval_sec}, loop time={actual}"
             )
     for entry in entries:
-        if entry.definition.enabled and entry.definition.daily_at is None:
+        if entry.definition.daily_at is None:
             fixed = getattr(entry.loop_obj, "time", None)
             if fixed:
                 drift.append(

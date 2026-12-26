@@ -82,8 +82,8 @@ async def _chart_history(symbol: str, range_str: str, interval: str) -> dict | N
 
 
 async def warm_click_stores() -> None:
+    from utils.f1_fetch import fetch_f1_standings
     from utils.http_session import get_session
-    from utils.ics import fetch_f1_standings
 
     try:
         await fetch_f1_standings(get_session())

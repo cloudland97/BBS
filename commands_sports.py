@@ -41,7 +41,7 @@ from utils import (
     fetch_f1_standings,
     f1_standings_sections,
 )
-from utils.ics import _LAST_GOOD_MAX_AGE_S as _CLICK_F1_STANDINGS_MAX_STALE_S
+from utils.f1_fetch import _LAST_GOOD_MAX_AGE_S as _CLICK_F1_STANDINGS_MAX_STALE_S
 
 logger = logging.getLogger(__name__)
 

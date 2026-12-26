@@ -14,15 +14,16 @@ from utils import (
     parse_events,
 )
 from config import F1_ICS_URL, KST
-from utils.f1db import refresh_f1db_cards
-from utils.ics import (
+from utils.f1_fetch import fetch_f1_last_result
+from utils.f1_format import (
     f1_gp_name,
+    f1_points,
     f1_session_short,
     f1_skipped,
-    fetch_f1_last_result,
-    find_next_event,
     format_f1_race_result,
 )
+from utils.f1db import refresh_f1db_cards
+from utils.ics import find_next_event
 from utils.openf1 import (
     classified_count,
     fetch_openf1_sessions,
@@ -45,7 +46,7 @@ async def _f1_ics_events() -> list[dict]:
 
 
 async def _next_race_start() -> datetime | None:
-    from utils.ics import f1_is_race
+    from utils.f1_format import f1_is_race
 
     race = find_next_event([e for e in await _f1_ics_events() if f1_is_race(e["summary"])])
     return race["start_kst"] if race else None
@@ -81,7 +82,7 @@ async def _late_check_due(loop_id: str) -> bool:
     now = datetime.now(KST)
     if _late_checked_on.get(loop_id) == now.date():
         return False
-    from utils.ics import f1_is_race
+    from utils.f1_format import f1_is_race
 
     try:
         events = await _f1_ics_events()
@@ -137,15 +138,8 @@ async def _check_ics_stale() -> None:
 _f1_standings_hash: str | None = None
 
 
-def _pts(v) -> float:
-    try:
-        return float(v)
-    except (TypeError, ValueError):
-        return 0.0
-
-
 def _pts_delta(cur, prev) -> int | float:
-    d = _pts(cur) - _pts(prev)
+    d = f1_points(cur) - f1_points(prev)
     return int(d) if d.is_integer() else d
 
 
@@ -184,7 +178,7 @@ async def f1_standings_loop():
     session = _get_session()
     drivers, constructors, round_no, _ = await fetch_f1_standings(session, fresh=True)
     from utils.failure_alert import record_failure, record_success
-    from utils.ics import standings_fetch_error
+    from utils.f1_fetch import standings_fetch_error
 
     err = standings_fetch_error()
     if err:
@@ -198,9 +192,9 @@ async def f1_standings_loop():
     # Points only: a 0-point entrant joining the table is not a standings change.
     current_hash = ",".join(
         sorted(
-            f"{e.get('Driver', {}).get('driverId', '?')}:{_pts(e.get('points'))}"
+            f"{e.get('Driver', {}).get('driverId', '?')}:{f1_points(e.get('points'))}"
             for e in drivers
-            if _pts(e.get("points")) > 0
+            if f1_points(e.get("points")) > 0
         )
     )
 
@@ -243,10 +237,11 @@ async def f1_standings_loop():
             "latest",
             {
                 "drivers": {
-                    e.get("Driver", {}).get("code", ""): _pts(e.get("points")) for e in drivers[:5]
+                    e.get("Driver", {}).get("code", ""): f1_points(e.get("points"))
+                    for e in drivers[:5]
                 },
                 "constructors": {
-                    e.get("Constructor", {}).get("name", ""): _pts(e.get("points"))
+                    e.get("Constructor", {}).get("name", ""): f1_points(e.get("points"))
                     for e in constructors[:5]
                 },
                 "points_hash": current_hash,
@@ -296,7 +291,7 @@ _RACE_RESULT_MAX_AGE = timedelta(days=3)
 
 
 async def _check_jolpica_behind_ics(race_data: dict | None) -> None:
-    from utils.ics import f1_is_race
+    from utils.f1_format import f1_is_race
     from utils.failure_alert import record_failure, record_success
 
     try:
@@ -351,7 +346,7 @@ def _result_snapshot(race_data: dict) -> dict:
     positions, points = {}, {}
     for e in results:
         code = (e.get("Driver") or {}).get("code", "???")
-        points[code] = _pts(e.get("points"))
+        points[code] = f1_points(e.get("points"))
         if str(e.get("positionText", "")).isdigit():
             try:
                 positions[code] = int(e.get("position"))

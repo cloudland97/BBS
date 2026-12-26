@@ -7,15 +7,9 @@ from datetime import datetime, timedelta
 from config import F1_ICS_URL, KOR_NT_ICS_URL, SPURS_ICS_URL
 from utils.cards import ACCENT_MORNING, Card, heading
 from utils.db_storage import get_kor_nt_subscribers, get_subscribers_for_source
+from utils.f1_format import f1_gp_name, f1_session_short, f1_skipped
 from utils.i18n import t as _t
-from utils.ics import (
-    f1_gp_name,
-    f1_session_short,
-    f1_skipped,
-    fetch_ics_bytes_cached,
-    parse_events,
-    plain_match_title,
-)
+from utils.ics import fetch_ics_bytes_cached, parse_events, plain_match_title
 
 logger = logging.getLogger(__name__)
 

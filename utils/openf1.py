@@ -6,8 +6,8 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
 from utils.cache import TTLKeyCache
+from utils.f1_format import _PODIUM_MEDALS
 from utils.http_session import T_FAST, get_json_with_retry
-from utils.ics import _PODIUM_MEDALS
 
 if TYPE_CHECKING:
     from utils.cards import Card

@@ -254,10 +254,10 @@ def _clear_result_caches():
     from utils.rate_limit import WindowRateLimiter
 
     pubg_format._result_cache.clear()
-    from utils import football_data, ics
+    from utils import f1_fetch, football_data
 
-    ics._standings_cache.clear()
-    ics._standings_last_good.clear()
+    f1_fetch._standings_cache.clear()
+    f1_fetch._standings_last_good.clear()
     football_data._assists_cache.clear()
     pubg_fetch._blocked_until = 0.0
     pubg_fetch._first_429_at = None

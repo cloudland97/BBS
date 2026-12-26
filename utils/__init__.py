@@ -20,16 +20,20 @@ from utils.ics import (
     find_recent_spurs_match,
     find_lineup_window_match,
     find_live_match,
+    extract_opponent,
+    notify_card,
+)
+
+from utils.f1_format import (
     f1_session_label,
     f1_session_short,
     find_next_gp_sessions,
-    extract_opponent,
-    notify_card,
     bbf1_card,
-    fetch_f1_standings,
     f1_standings_sections,
     f1_standings_card,
 )
+
+from utils.f1_fetch import fetch_f1_standings
 
 from utils.football_data import (
     find_fd_match_cached,

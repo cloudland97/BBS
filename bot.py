@@ -192,7 +192,7 @@ async def update_presence():
             logger.warning("presence Spurs fetch failed: %s %s", type(e).__name__, e)
 
         try:
-            from utils.ics import f1_skipped
+            from utils.f1_format import f1_skipped
 
             f1_ics = await fetch_ics_bytes_cached(F1_ICS_URL)
             f1_events = [e for e in parse_events(f1_ics) if not f1_skipped(e)]

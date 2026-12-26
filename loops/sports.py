@@ -41,13 +41,14 @@ from utils import (
     parse_events,
 )
 from utils.cards import ACCENT_F1, ACCENT_KOR, ACCENT_SPURS, Card, as_section, heading
+from utils.f1_format import f1_is_race, f1_skipped
 from utils.f1db import format_circuit_card, load_circuit_card
 from utils.fotmob import implied_pct, ko_player_name, ko_team_name
 from utils.football_data import fetch_espn_pickcenter
 from utils.formatters import fd_score
 from utils.fpl_fetch import fetch_fpl_availability
 from utils.fpl_format import absentees_section
-from utils.ics import f1_is_race, f1_skipped, ko_match_title
+from utils.ics import ko_match_title
 from utils.lineup_chain import fetch_lineup_any
 from utils.matchcentre_format import matchcentre_lineup_card
 from utils.db_storage import (

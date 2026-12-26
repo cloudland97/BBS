@@ -30,12 +30,8 @@ async def collect_feed_data() -> dict:
     from utils.morning_fetch import fetch_kma_forecast, fetch_special_date
     from utils.market_fetch import fetch_market_data
     from utils.ark_fetch import fetch_ark_trades
-    from utils.ics import (
-        fetch_ics_bytes_cached,
-        parse_events,
-        find_next_event,
-        find_next_gp_sessions,
-    )
+    from utils.f1_format import find_next_gp_sessions
+    from utils.ics import fetch_ics_bytes_cached, find_next_event, parse_events
 
     async def _morning():
         try:

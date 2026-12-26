@@ -12,6 +12,8 @@ from utils.db_storage import _load_category, get_spurs_transfer_uids, mark_notif
 from utils.decorators import loop_error_handler
 from utils.failure_alert import notify_reseed
 from utils.market_fetch import get_kr_brief_uids, get_us_brief_uids
+from utils.tarkov_fetch import get_tarkov_subscribers
+from utils.tarkov_format import format_tarkov_telegram, telegram_skip_reason
 from utils.telegram_channel import fetch_telegram_posts
 from utils.telegram_format import (
     clean_brief_text,
@@ -26,7 +28,6 @@ from utils.telegram_format import (
 
 logger = logging.getLogger(__name__)
 
-_CATEGORY = "telegram"
 _BURST_MAX = 10
 _DUE_SLACK_S = 30
 _monotonic = time.monotonic
@@ -45,9 +46,17 @@ class _Channel:
     dm_source: str
     max_age: timedelta
     interval_s: int
+    category: str = "telegram"
+    key_prefix: str | None = None
+    post_filter: Callable[[dict], bool] | None = None
+    dedupe_text: bool = True
 
     def key(self, post: dict) -> str:
-        return f"{self.slug}:{post['key'].removeprefix('tg:')}"
+        return f"{self.key_prefix or self.slug}:{post['key'].removeprefix('tg:')}"
+
+    @property
+    def seed_key(self) -> str:
+        return f"{self.key_prefix or self.slug}:seeded"
 
 
 _CHANNELS = (
@@ -86,6 +95,22 @@ _CHANNELS = (
         "us_brief",
         timedelta(hours=6),
         interval_s=300,
+    ),
+    _Channel(
+        "tarkov",
+        "escapefromtarkovEN",
+        "Tarkov Telegram",
+        lambda text: text,
+        lambda _text: True,
+        format_tarkov_telegram,
+        get_tarkov_subscribers,
+        "tarkov",
+        timedelta(hours=48),
+        interval_s=300,
+        category="tarkov",
+        key_prefix="tg",
+        post_filter=lambda post: telegram_skip_reason(post) is None,
+        dedupe_text=False,
     ),
 )
 
@@ -131,14 +156,19 @@ async def _check_channel(channel: _Channel) -> bool:
         (channel.key(post), text, post)
         for post in sorted(posts, key=lambda p: p["ts"])
         if channel.is_relevant(text := channel.clean(post["text"]))
+        and (channel.post_filter is None or channel.post_filter(post))
     ]
 
-    seen = _load_category(_CATEGORY)
-    seed_key = f"{channel.slug}:seeded"
-    if seed_key not in seen:
+    seen = _load_category(channel.category)
+    if channel.post_filter is not None:
+        # A rejected post stays rejected: a later edit must not carry it past the filter.
+        for post in posts:
+            if channel.key(post) not in seen and not channel.post_filter(post):
+                mark_notification_sent(channel.category, channel.key(post))
+    if channel.seed_key not in seen:
         for key, _text, _post in relevant:
-            mark_notification_sent(_CATEGORY, key)
-        mark_notification_sent(_CATEGORY, seed_key)
+            mark_notification_sent(channel.category, key)
+        mark_notification_sent(channel.category, channel.seed_key)
         logger.info("%s telegram seeded %d existing posts (no alerts)", channel.slug, len(relevant))
         return True
 
@@ -152,16 +182,17 @@ async def _check_channel(channel: _Channel) -> bool:
             continue
         if post["ts"] < cutoff:
             continue
-        if text in texts or not uids:
-            mark_notification_sent(_CATEGORY, key)
-            reason = "same text" if text in texts else "no subscribers"
+        same_text = channel.dedupe_text and text in texts
+        if same_text or not uids:
+            mark_notification_sent(channel.category, key)
+            reason = "same text" if same_text else "no subscribers"
             logger.info("telegram %s skipped: %s", key, reason)
         else:
             fresh.append((key, post))
         texts.add(text)
     if len(fresh) > _BURST_MAX:
         for key, _post in fresh:
-            mark_notification_sent(_CATEGORY, key)
+            mark_notification_sent(channel.category, key)
         notify_reseed(channel.failure_source, f"{len(fresh)} new posts in one poll")
         return True
 
@@ -169,7 +200,7 @@ async def _check_channel(channel: _Channel) -> bool:
     for key, post in fresh:
         result = await deliver_or_release(
             _ctx,
-            category=_CATEGORY,
+            category=channel.category,
             key=key,
             uids=uids,
             builder=lambda p=post: channel.build(p),

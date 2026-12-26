@@ -12,7 +12,6 @@ from utils.tarkov_fetch import (
     fetch_tarkov_codes,
     fetch_tarkov_news,
     fetch_tarkov_status_messages,
-    fetch_tarkov_telegram,
     get_tarkov_subscribers,
 )
 from utils.tarkov_format import (
@@ -20,9 +19,7 @@ from utils.tarkov_format import (
     format_tarkov_code,
     format_tarkov_news,
     format_tarkov_status,
-    format_tarkov_telegram,
     parse_status_time,
-    telegram_skip_reason,
 )
 
 logger = logging.getLogger(__name__)
@@ -33,7 +30,6 @@ _NEWS_MAX_AGE = timedelta(hours=48)
 _STATUS_BURST_MAX = 5
 _STATUS_MAX_AGE = timedelta(hours=24)
 _STATUS_SEED_KEY = "status:seeded"
-_TELEGRAM_SEED_KEY = "tg:seeded"
 _CODE_SEED_KEY = "code:seeded"
 _CODE_MAX_AGE = timedelta(days=3)
 
@@ -69,11 +65,6 @@ async def tarkov_news_loop():
 async def tarkov_promo_loop():
     if _ctx is None:
         return
-    try:
-        await _check_telegram()
-    except Exception:
-        await _check_promo_codes()
-        raise
     await _check_promo_codes()
 
 
@@ -129,52 +120,6 @@ async def _check_promo_codes() -> None:
         )
         if result.status == "sent":
             logger.info("tarkov %s sent -> %d users", key, result.delivered)
-
-
-async def _check_telegram() -> None:
-    posts = await fetch_tarkov_telegram()
-    if not posts:
-        return
-
-    seen = _load_category(_CATEGORY)
-    if _TELEGRAM_SEED_KEY not in seen:
-        for post in posts:
-            mark_notification_sent(_CATEGORY, post["key"])
-        mark_notification_sent(_CATEGORY, _TELEGRAM_SEED_KEY)
-        logger.info("tarkov telegram seeded %d existing posts (no alerts)", len(posts))
-        return
-
-    uids = get_tarkov_subscribers()
-    cutoff = datetime.now(timezone.utc) - _NEWS_MAX_AGE
-    fresh = []
-    for post in posts:
-        if post["key"] in seen:
-            continue
-        reason = "too old" if post["ts"] < cutoff else telegram_skip_reason(post)
-        if reason is None and uids:
-            fresh.append(post)
-            continue
-        mark_notification_sent(_CATEGORY, post["key"])
-        logger.info("tarkov telegram %s skipped: %s", post["key"], reason or "no subscribers")
-    if len(fresh) > _BURST_MAX:
-        for post in fresh:
-            mark_notification_sent(_CATEGORY, post["key"])
-        notify_reseed("Tarkov Telegram", f"{len(fresh)} new posts in one poll")
-        return
-
-    for post in sorted(fresh, key=lambda p: p["ts"]):
-        result = await deliver_or_release(
-            _ctx,
-            category=_CATEGORY,
-            key=post["key"],
-            uids=uids,
-            builder=lambda p=post: format_tarkov_telegram(p),
-            label=f"tarkov telegram {post['key']}",
-            source="tarkov",
-            give_up_after_s=60 * 60,
-        )
-        if result.status == "sent":
-            logger.info("tarkov telegram sent: %s -> %d users", post["key"], result.delivered)
 
 
 async def _check_site_news() -> None:

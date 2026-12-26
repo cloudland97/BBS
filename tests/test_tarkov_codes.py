@@ -62,11 +62,7 @@ def test_only_a_new_recent_working_code_goes_out_and_only_once(monkeypatch):
     async def _codes():
         return list(codes)
 
-    async def _no_posts():
-        return None
-
     monkeypatch.setattr(mod, "fetch_tarkov_codes", _codes)
-    monkeypatch.setattr(mod, "fetch_tarkov_telegram", _no_posts)
     monkeypatch.setattr(mod, "get_tarkov_subscribers", lambda: [1])
     monkeypatch.setattr(mod, "_ctx", LoopCtx())
 

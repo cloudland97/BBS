@@ -188,13 +188,13 @@ LOOP_REGISTRY: list[LoopDefinition] = [
         id="tarkov_promo_loop",
         interval_sec=300,
         criticality="low",
-        description="Escape from Tarkov Telegram channel and promo code polling for subscriber DMs (5 min interval)",
+        description="Escape from Tarkov promo code polling for subscriber DMs (5 min interval)",
     ),
     LoopDefinition(
         id="telegram_channel_loop",
         interval_sec=300,
         criticality="low",
-        description="Romano (Spurs transfers), Kiwoom (Korean market) and Seo (US market) Telegram channel polling for subscriber DMs (5 min interval)",
+        description="Romano (Spurs transfers), Kiwoom (Korean market), Seo (US market) and Escape from Tarkov Telegram channel polling for subscriber DMs (5 min interval)",
     ),
     LoopDefinition(
         id="epic_free_loop",

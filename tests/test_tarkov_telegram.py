@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from tests.fakes import LoopCtx
+from utils.tarkov_fetch import add_tarkov_subscriber
 from utils.tarkov_format import telegram_skip_reason
 from utils.telegram_channel import parse_telegram_posts
 
@@ -51,14 +52,11 @@ def test_page_is_parsed_and_duplicates_of_other_alerts_are_dropped():
 
 @pytest.fixture
 def tarkov(monkeypatch):
-    import loops.tarkov as mod
+    import loops.telegram as mod
 
-    async def _no_codes():
-        return None
-
-    monkeypatch.setattr(mod, "fetch_tarkov_codes", _no_codes)
-    monkeypatch.setattr(mod, "get_tarkov_subscribers", lambda: [1])
+    add_tarkov_subscriber(1)
     monkeypatch.setattr(mod, "_ctx", LoopCtx())
+    monkeypatch.setattr(mod, "_next_due", {})
     return mod
 
 
@@ -66,14 +64,15 @@ def test_existing_posts_stay_silent_and_a_new_one_goes_out_once(tarkov, monkeypa
     now = datetime.now(timezone.utc)
     posts = [(1, _NEWS, now - timedelta(hours=3))]
 
-    async def _fetch():
-        return parse_telegram_posts(_page(*posts))
+    async def _fetch(channel, _source):
+        return parse_telegram_posts(_page(*posts)) if channel == "escapefromtarkovEN" else None
 
-    monkeypatch.setattr(tarkov, "fetch_tarkov_telegram", _fetch)
-    asyncio.run(tarkov.tarkov_promo_loop())
+    monkeypatch.setattr(tarkov, "fetch_telegram_posts", _fetch)
+    asyncio.run(tarkov.telegram_channel_loop())
     assert tarkov._ctx.sent == []
 
     posts.append((2, _NEWS, now))
-    asyncio.run(tarkov.tarkov_promo_loop())
-    asyncio.run(tarkov.tarkov_promo_loop())
-    assert [label for _uids, _card, label in tarkov._ctx.sent] == ["tarkov telegram tg:2"]
+    for _ in range(3):
+        tarkov._next_due.clear()
+        asyncio.run(tarkov.telegram_channel_loop())
+    assert [(uids, label) for uids, _card, label in tarkov._ctx.sent] == [([1], "telegram tg:2")]

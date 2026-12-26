@@ -8,7 +8,6 @@ import aiohttp
 from utils.cache import TTLCache
 from utils.db_storage import make_subscriber_crud
 from utils.http_session import BROWSER_HEADERS as _HEADERS, get_json_with_retry, get_session
-from utils.telegram_channel import fetch_telegram_posts
 
 logger = logging.getLogger(__name__)
 
@@ -92,10 +91,6 @@ async def fetch_tarkov_news(record: bool = True) -> list[dict]:
     if items:
         _news_cache.set(items)
     return items
-
-
-async def fetch_tarkov_telegram() -> list[dict] | None:
-    return await fetch_telegram_posts("escapefromtarkovEN", "Tarkov Telegram")
 
 
 def _code_field(block: str, name: str) -> str | None:

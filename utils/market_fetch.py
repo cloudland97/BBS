@@ -18,6 +18,7 @@ from utils import failure_alert
 from utils.cache import SingleFlight
 from utils.contracts import CoinQuote, MarketQuote
 from utils.database import get_db
+from utils.db_storage import make_extra_crud
 from utils.exchange import fetch_exrate
 from utils.http_session import T_FAST, get_session
 from utils.result_utils import none_if_exc
@@ -63,37 +64,12 @@ def get_market_subscriber_mode(user_id: int):
     return row["mode"] if row else None
 
 
-def _make_brief_crud(column: str, mode: str):
-    """The column name is interpolated (SQLite cannot bind identifiers): pass a literal, never user input."""
-
-    def is_on(user_id: int) -> bool:
-        with get_db() as conn:
-            row = conn.execute(
-                "SELECT 1 FROM market_subscribers"
-                f" WHERE user_id = ? AND mode IN ('all', ?) AND {column} = 1",
-                (user_id, mode),
-            ).fetchone()
-        return row is not None
-
-    def set_on(user_id: int, on: bool) -> None:
-        with get_db() as conn:
-            conn.execute(
-                f"UPDATE market_subscribers SET {column} = ? WHERE user_id = ?", (int(on), user_id)
-            )
-
-    def get_uids() -> list[int]:
-        with get_db() as conn:
-            rows = conn.execute(
-                f"SELECT user_id FROM market_subscribers WHERE mode IN ('all', ?) AND {column} = 1",
-                (mode,),
-            ).fetchall()
-        return [row["user_id"] for row in rows]
-
-    return is_on, set_on, get_uids
-
-
-is_kr_brief_on, set_kr_brief, get_kr_brief_uids = _make_brief_crud("kr_brief", "kr")
-is_us_brief_on, set_us_brief, get_us_brief_uids = _make_brief_crud("us_brief", "us")
+is_kr_brief_on, set_kr_brief, get_kr_brief_uids = make_extra_crud(
+    "market_subscribers", "kr_brief", "kr"
+)
+is_us_brief_on, set_us_brief, get_us_brief_uids = make_extra_crud(
+    "market_subscribers", "us_brief", "us"
+)
 
 
 _COINGECKO_IDS = COINGECKO_IDS

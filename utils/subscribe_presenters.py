@@ -101,13 +101,13 @@ async def _welcome_f1(user: Any) -> None:
 async def _welcome_treasury(user: Any) -> None:
     from utils.cards import card_embed
     from utils.market_presenters import fetch_bbbit_content
-    from utils.market_views import TreasuryMoreView
+    from utils.market_views import treasury_more_view
 
     card, has_filings = await fetch_bbbit_content()
     parts = card_embed(card)
     for idx, (content, embed) in enumerate(parts):
         if has_filings and idx == len(parts) - 1:
-            more_view = TreasuryMoreView(user.id)
+            more_view = treasury_more_view(user.id)
             more_view.message = await user.send(content=content, embed=embed, view=more_view)
         else:
             await user.send(content=content, embed=embed)

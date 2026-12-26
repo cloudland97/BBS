@@ -2,8 +2,9 @@ import logging
 
 import discord
 
-from utils.ui_helpers import owner_check, BotModal, BotView
+from utils.ui_helpers import owner_check, BotModal
 from utils.delivery import send_long as _send_long
+from utils.market_views import PagerView
 from utils.i18n import t as _t
 
 logger = logging.getLogger(__name__)
@@ -23,41 +24,24 @@ async def _send_ark_ticker_result(followup, user_id: int, ticker: str) -> None:
     msg, has_more = format_ark_ticker_message(trades, ticker, page=0)
     await _send_long(followup, msg, ephemeral=True)
     if has_more:
-        next_view = _ArkTickerPageView(user_id, ticker, trades, page=1)
+        next_view = _ticker_page_view(user_id, ticker, trades, page=1)
         next_view.message = await followup.send(_t("ark_next_btn"), view=next_view, ephemeral=True)
 
 
-class _ArkTickerPageView(BotView):
-    def __init__(self, user_id: int, ticker: str, trades: list, page: int):
-        super().__init__(timeout=600)
-        self._user_id = user_id
-        self._ticker = ticker
-        self._trades = trades
-        self._page = page
-        self.next_button.label = _t("ark_next_btn")
+def _ticker_page_view(user_id: int, ticker: str, trades: list, page: int) -> PagerView:
 
-    @discord.ui.button(label="▶ Next", style=discord.ButtonStyle.secondary)
-    async def next_button(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if not await owner_check(interaction, self._user_id):
-            return
-        button.disabled = True
-        self.stop()
-        try:
-            await interaction.response.edit_message(view=self)
-        except (discord.NotFound, discord.HTTPException) as e:
-            logger.warning("pager edit failed: %s %s", type(e).__name__, e)
-            return
+    async def send(interaction: discord.Interaction, _user_id: int) -> None:
         from utils.ark_format import format_ark_ticker_message
 
-        msg, has_more = format_ark_ticker_message(self._trades, self._ticker, page=self._page)
+        msg, has_more = format_ark_ticker_message(trades, ticker, page=page)
         await _send_long(interaction.followup, msg, ephemeral=True)
         if has_more:
-            next_view = _ArkTickerPageView(
-                self._user_id, self._ticker, self._trades, self._page + 1
-            )
+            next_view = _ticker_page_view(user_id, ticker, trades, page + 1)
             next_view.message = await interaction.followup.send(
                 _t("ark_next_btn"), view=next_view, ephemeral=True
             )
+
+    return PagerView(user_id, _t("ark_next_btn"), send)
 
 
 class _ArkTickerSearchModal(BotModal, title="ARK Ticker Search"):

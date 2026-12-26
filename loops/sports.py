@@ -211,16 +211,6 @@ async def _h2h_suffix(kickoff: datetime, source: str) -> str:
         return ""
 
 
-async def _odds_suffix(kickoff: datetime, source: str) -> str:
-    if source != "spurs":
-        return ""
-    try:
-        return await _odds_section(kickoff, source)
-    except Exception as e:
-        logger.warning("odds_suffix failed: %s %s", type(e).__name__, e)
-        return ""
-
-
 async def _odds_section(kickoff: datetime, source: str) -> str:
     if source != "spurs":
         return ""
@@ -819,7 +809,7 @@ async def notify_loop():
             return await asyncio.gather(
                 _optional_section(_opponent_brief_suffix(start, source)),
                 _optional_section(_h2h_suffix(start, source)),
-                _optional_section(_odds_suffix(start, source)),
+                _optional_section(_odds_section(start, source)),
             )
 
         async def _no_suffix():

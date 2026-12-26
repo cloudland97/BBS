@@ -224,29 +224,36 @@ def get_spurs_key_only_uids() -> frozenset:
     return result
 
 
-def is_spurs_transfer_on(user_id: int) -> bool:
-    with get_db() as conn:
-        row = conn.execute(
-            "SELECT 1 FROM subscribers"
-            " WHERE user_id = ? AND mode IN ('all', 'spurs') AND transfer_news = 1",
-            (user_id,),
-        ).fetchone()
-    return row is not None
+def make_extra_crud(table: str, column: str, mode: str):
+    """Opt-out extra of a mode subscription: on for mode 'all' or *mode* with the column set.
+
+    Table and column are interpolated (SQLite cannot bind identifiers): pass literals, never user input."""
+
+    def is_on(user_id: int) -> bool:
+        with get_db() as conn:
+            row = conn.execute(
+                f"SELECT 1 FROM {table} WHERE user_id = ? AND mode IN ('all', ?) AND {column} = 1",
+                (user_id, mode),
+            ).fetchone()
+        return row is not None
+
+    def set_on(user_id: int, on: bool) -> None:
+        with get_db() as conn:
+            conn.execute(f"UPDATE {table} SET {column} = ? WHERE user_id = ?", (int(on), user_id))
+
+    def get_uids() -> list[int]:
+        with get_db() as conn:
+            rows = conn.execute(
+                f"SELECT user_id FROM {table} WHERE mode IN ('all', ?) AND {column} = 1", (mode,)
+            ).fetchall()
+        return [row["user_id"] for row in rows]
+
+    return is_on, set_on, get_uids
 
 
-def set_spurs_transfer(user_id: int, on: bool) -> None:
-    with get_db() as conn:
-        conn.execute(
-            "UPDATE subscribers SET transfer_news = ? WHERE user_id = ?", (int(on), user_id)
-        )
-
-
-def get_spurs_transfer_uids() -> list[int]:
-    with get_db() as conn:
-        rows = conn.execute(
-            "SELECT user_id FROM subscribers WHERE mode IN ('all', 'spurs') AND transfer_news = 1"
-        ).fetchall()
-    return [row["user_id"] for row in rows]
+is_spurs_transfer_on, set_spurs_transfer, get_spurs_transfer_uids = make_extra_crud(
+    "subscribers", "transfer_news", "spurs"
+)
 
 
 (

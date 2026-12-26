@@ -203,7 +203,7 @@ def market_chart_rows(user_id: int) -> list[discord.ui.ActionRow]:
 
 async def _send_treasury_page(interaction: discord.Interaction, user_id: int, page: int) -> None:
     try:
-        pp = TreasuryMoreView._PER_PAGE
+        pp = 1
         start = pp * (page + 1)
         end = start + pp
         total_fetch = end + 1
@@ -238,7 +238,9 @@ async def _send_ark_page(interaction: discord.Interaction, user_id: int, page: i
         msg, has_more = format_ark_extended_message(data, page=page)
         await _send_long(interaction.followup, msg, ephemeral=True)
         if has_more:
-            next_view = ArkMoreView(user_id, page + 1)
+            next_view = PagerView(
+                user_id, _t("ark_next_btn"), partial(_send_ark_page, page=page + 1)
+            )
             next_view.message = await interaction.followup.send(
                 _t("ark_next_btn"), view=next_view, ephemeral=True
             )
@@ -307,45 +309,11 @@ def ark_more_row(user_id: int) -> discord.ui.ActionRow:
     )
 
 
-class TreasuryMoreView(BotView):
-    _PER_PAGE = 1
-
-    def __init__(self, user_id: int, page: int = 0):
+class PagerView(BotView):
+    def __init__(self, user_id: int, label: str, send):
         super().__init__(timeout=600)
-        self.user_id = user_id
-        self.page = page
-        self.more_button.label = _t("tsy_more_btn") if page == 0 else _t("tsy_next_btn")
-
-    @discord.ui.button(label="\U0001f4cb More filings", style=discord.ButtonStyle.secondary)
-    async def more_button(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if not await owner_check(interaction, self.user_id):
-            return
-        button.disabled = True
-        self.stop()
-        try:
-            await interaction.response.edit_message(view=self)
-        except (discord.NotFound, discord.HTTPException) as e:
-            logger.warning("pager edit failed: %s %s", type(e).__name__, e)
-            return
-        await _send_treasury_page(interaction, self.user_id, self.page)
+        self.add_item(_pager_button(user_id, label, send))
 
 
-class ArkMoreView(BotView):
-    def __init__(self, user_id: int, page: int = 0):
-        super().__init__(timeout=600)
-        self.user_id = user_id
-        self.page = page
-        self.more_button.label = _t("ark_more_btn") if page == 0 else _t("ark_next_btn")
-
-    @discord.ui.button(label="\U0001f4cb More (D-2~)", style=discord.ButtonStyle.secondary)
-    async def more_button(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if not await owner_check(interaction, self.user_id):
-            return
-        button.disabled = True
-        self.stop()
-        try:
-            await interaction.response.edit_message(view=self)
-        except (discord.NotFound, discord.HTTPException) as e:
-            logger.warning("pager edit failed: %s %s", type(e).__name__, e)
-            return
-        await _send_ark_page(interaction, self.user_id, self.page)
+def treasury_more_view(user_id: int) -> PagerView:
+    return PagerView(user_id, _t("tsy_more_btn"), partial(_send_treasury_page, page=0))

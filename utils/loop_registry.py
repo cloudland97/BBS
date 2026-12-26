@@ -198,7 +198,7 @@ LOOP_REGISTRY: list[LoopDefinition] = [
         id="telegram_channel_loop",
         interval_sec=300,
         criticality="low",
-        description="Romano (Spurs transfers) and Kiwoom (Korean market) Telegram channel polling for subscriber DMs (5 min interval)",
+        description="Romano (Spurs transfers), Kiwoom (Korean market) and Seo (US market) Telegram channel polling for subscriber DMs (5 min interval)",
     ),
     LoopDefinition(
         id="epic_free_loop",

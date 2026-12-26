@@ -37,7 +37,7 @@ def test_upgrade_head_succeeds_on_empty_database(fresh_db):
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     finally:
         conn.close()
-    assert versions == [("0031",)], f"expected head 0031, got {versions}"
+    assert versions == [("0032",)], f"expected head 0032, got {versions}"
     assert {
         "treasury_subscribers",
         "bluearchive_subscribers",

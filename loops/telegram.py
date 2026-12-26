@@ -11,15 +11,17 @@ from utils.cards import Card
 from utils.db_storage import _load_category, get_spurs_transfer_uids, mark_notification_sent
 from utils.decorators import loop_error_handler
 from utils.failure_alert import notify_reseed
-from utils.market_fetch import get_kr_brief_uids
+from utils.market_fetch import get_kr_brief_uids, get_us_brief_uids
 from utils.telegram_channel import fetch_telegram_posts
 from utils.telegram_format import (
     clean_brief_text,
     clean_transfer_text,
     format_kr_brief,
     format_spurs_transfer,
+    format_us_brief,
     is_kr_brief,
     is_spurs_transfer,
+    is_us_brief,
 )
 
 logger = logging.getLogger(__name__)
@@ -70,6 +72,18 @@ _CHANNELS = (
         format_kr_brief,
         get_kr_brief_uids,
         "kr_brief",
+        timedelta(hours=6),
+        interval_s=300,
+    ),
+    _Channel(
+        "seo",
+        "ehdwl",
+        "Seo Telegram",
+        clean_brief_text,
+        is_us_brief,
+        format_us_brief,
+        get_us_brief_uids,
+        "us_brief",
         timedelta(hours=6),
         interval_s=300,
     ),

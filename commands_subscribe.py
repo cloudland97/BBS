@@ -53,23 +53,31 @@ _ROW_CAPACITY = 5
 _ROW_EXTRAS = {0: 1, 3: 1}
 
 
-def _check_registry() -> None:
-    used: dict[int, int] = dict(_ROW_EXTRAS)
+def _check_registry() -> frozenset[int]:
+    """Return the sections too full for one row; their parented buttons go to a second row."""
+    main: dict[int, int] = dict(_ROW_EXTRAS)
+    parented: dict[int, int] = {}
     for sub in REGISTRY:
         if sub.button is None:
             continue
         row = sub.button[2]
+        used = parented if sub.parent else main
         used[row] = used.get(row, 0) + 1
         if sub.turn_on is None and sub.key != "morning":
             raise RuntimeError(f"subscription {sub.key!r} has a button but no turn_on")
-    for row, count in used.items():
+    split = set()
+    for row in main.keys() | parented.keys():
         if not 0 <= row < _PANEL_ROWS:
             raise RuntimeError(f"subscription panel has no row {row} (rows 0-{_PANEL_ROWS - 1})")
-        if count > _ROW_CAPACITY:
-            raise RuntimeError(f"subscription panel row {row} holds {count} buttons (max 5)")
+        counts = [main.get(row, 0), parented.get(row, 0)]
+        if sum(counts) > _ROW_CAPACITY:
+            split.add(row)
+        if max(counts) > _ROW_CAPACITY:
+            raise RuntimeError(f"subscription panel row {row} holds {max(counts)} buttons (max 5)")
+    return frozenset(split)
 
 
-_check_registry()
+_SPLIT_ROWS = _check_registry()
 
 
 def _reopen_dms(uid: int) -> None:
@@ -184,6 +192,7 @@ class _SubscribeToggleView(BotLayoutView):
         self.clear_items()
         head, *sections = self._snap["sections"]
         rows = [discord.ui.ActionRow() for _ in sections]
+        second_rows = {row: discord.ui.ActionRow() for row in _SPLIT_ROWS}
         grey = discord.ButtonStyle.secondary
         for sub in REGISTRY:
             if sub.button is None or (sub.parent and not self._is_on(sub.parent)):
@@ -198,7 +207,8 @@ class _SubscribeToggleView(BotLayoutView):
                 discord.ButtonStyle.success if on else grey,
                 "✅" if on else "❌",
             )
-            rows[row].add_item(btn)
+            target = second_rows.get(row, rows[row]) if sub.parent else rows[row]
+            target.add_item(btn)
         if self._is_on("morning"):
             rows[0].add_item(
                 self._button("cities", self._on_morning_cities, _t("sub_btn_morning_cities"), grey)
@@ -225,12 +235,14 @@ class _SubscribeToggleView(BotLayoutView):
 
         container = discord.ui.Container(accent_color=ACCENT_PANEL)
         container.add_item(discord.ui.TextDisplay(head))
-        for text, row in zip(sections, rows):
+        for idx, (text, row) in enumerate(zip(sections, rows)):
             container.add_item(
                 discord.ui.Separator(visible=True, spacing=discord.SeparatorSpacing.small)
             )
             container.add_item(discord.ui.TextDisplay(text))
             container.add_item(row)
+            if idx in second_rows and second_rows[idx].children:
+                container.add_item(second_rows[idx])
         container.add_item(
             discord.ui.Separator(visible=True, spacing=discord.SeparatorSpacing.small)
         )

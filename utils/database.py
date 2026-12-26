@@ -52,7 +52,8 @@ CREATE TABLE IF NOT EXISTS subscribers (
 CREATE TABLE IF NOT EXISTS market_subscribers (
     user_id INTEGER PRIMARY KEY,
     mode TEXT NOT NULL DEFAULT 'all',  -- 'all', 'kr', 'us'
-    kr_brief INTEGER NOT NULL DEFAULT 1  -- Korean market commentary: 0 = opted out
+    kr_brief INTEGER NOT NULL DEFAULT 1,  -- Korean market commentary: 0 = opted out
+    us_brief INTEGER NOT NULL DEFAULT 1  -- US market recap: 0 = opted out
 );
 
 -- ARK subscribers (replaces ark_subscribers.json)

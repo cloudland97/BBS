@@ -33,8 +33,10 @@ from utils.market_fetch import (
     add_market_subscriber,
     get_market_subscriber_mode,
     is_kr_brief_on,
+    is_us_brief_on,
     remove_market_subscriber,
     set_kr_brief,
+    set_us_brief,
 )
 from utils.morning_subscribers import (
     get_morning_cities,
@@ -196,6 +198,7 @@ REGISTRY: tuple[Subscription, ...] = (
         _w._welcome_treasury,
     ),
     _extra("kr_brief", "market_kr", is_kr_brief_on, set_kr_brief, ("📝", "sub_btn_kr_brief", 2)),
+    _extra("us_brief", "market_us", is_us_brief_on, set_us_brief, ("🗽", "sub_btn_us_brief", 2)),
     _simple(
         "bluearchive",
         add_bluearchive_subscriber,

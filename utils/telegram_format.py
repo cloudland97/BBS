@@ -22,6 +22,11 @@ _BOM = chr(0xFEFF)
 _DASH_LINE_RE = re.compile(r"[-–—]+")
 _ITEM_NUMBER_RE = re.compile(r"\d+\.")
 _OUTLOOK_RE = re.compile(r"^오늘[^\n]*(?:국내|코스피|국장)", re.M)
+# The comma keeps out the same author's after-close note, whose first line starts the same way.
+# Some recaps have another headline (2026-12-02) and are known only by the closing figures.
+_US_BRIEF_RE = re.compile(
+    r"\d{1,2}/\d{1,2}\s*미 증시,|\d{1,2}/\d{1,2}\s.*\(다우 [+-][\d.]+%, 나스닥 [+-][\d.]+%", re.S
+)
 _LEAD_MAX = 600
 _OUTLOOK_MAX = 400
 
@@ -68,6 +73,10 @@ def is_kr_brief(text: str) -> bool:
     return text.startswith("[")
 
 
+def is_us_brief(text: str) -> bool:
+    return _US_BRIEF_RE.match(text) is not None
+
+
 def _lead(paragraphs: list[str], limit: int) -> str:
     if not paragraphs:
         return ""
@@ -81,23 +90,31 @@ def _lead(paragraphs: list[str], limit: int) -> str:
     return "\n\n".join(taken)
 
 
-def format_kr_brief(post: dict) -> Card:
+def _brief_card(post: dict, title_key: str, by_key: str, *, with_outlook: bool) -> Card:
     text = discord.utils.escape_mentions(clean_brief_text(post["text"]))
     first_line, _, body = text.partition("\n")
     headline = first_line.removeprefix("[").removesuffix("]").strip()
     paragraphs = [p.strip() for p in body.split("\n\n") if p.strip()]
     # The analyst's own writing: at most 3/4 of a post is quoted, however short it is.
     lead = _lead(paragraphs, min(_LEAD_MAX, len(body) // 2))
-    outlook = next((p for p in paragraphs if _OUTLOOK_RE.search(p)), "")
+    outlook = next((p for p in paragraphs if with_outlook and _OUTLOOK_RE.search(p)), "")
     sections = [f"**{headline}**" + (f"\n{lead}" if lead else "")]
     if outlook and outlook not in lead:
         sections.append("\n" + _clip(outlook, min(_OUTLOOK_MAX, len(body) // 4)))
     sections[-1] += _link_line("kr_brief_link", post["url"])
-    title = _t("kr_brief_title")
+    title = _t(title_key)
     return Card(
         ACCENT_MARKET,
         title,
-        _subtitle("kr_brief_by", post["ts"]),
+        _subtitle(by_key, post["ts"]),
         sections,
         summary=f"{title} · {headline}",
     )
+
+
+def format_kr_brief(post: dict) -> Card:
+    return _brief_card(post, "kr_brief_title", "kr_brief_by", with_outlook=True)
+
+
+def format_us_brief(post: dict) -> Card:
+    return _brief_card(post, "us_brief_title", "us_brief_by", with_outlook=False)

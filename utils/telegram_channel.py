@@ -5,17 +5,10 @@ from datetime import datetime, timezone
 
 import aiohttp
 
-from utils.http_session import get_session
+from utils.http_session import BROWSER_HEADERS as _HEADERS, get_session
 
 logger = logging.getLogger(__name__)
 
-_HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-    ),
-    "Accept": "application/json, text/plain, */*",
-}
 _TIMEOUT = aiohttp.ClientTimeout(total=15, connect=10)
 
 

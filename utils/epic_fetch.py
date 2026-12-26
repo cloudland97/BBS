@@ -5,7 +5,7 @@ import aiohttp
 
 from utils.cache import TTLCache
 from utils.db_storage import make_subscriber_crud
-from utils.http_session import get_json_with_retry
+from utils.http_session import BROWSER_HEADERS as _HEADERS, get_json_with_retry
 
 
 _PATH = "/freeGamesPromotions?locale=ko&country=KR&allowCountries=KR"
@@ -13,13 +13,6 @@ _HOSTS = (
     "https://store-site-backend-static-ipv4.ak.epicgames.com",
     "https://store-site-backend-static.epicgames.com",
 )
-_HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-    ),
-    "Accept": "application/json, text/plain, */*",
-}
 _TIMEOUT = aiohttp.ClientTimeout(total=15, connect=10)
 STORE_URL = "https://store.epicgames.com/ko/p/"
 

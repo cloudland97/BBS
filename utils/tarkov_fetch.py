@@ -7,7 +7,7 @@ import aiohttp
 
 from utils.cache import TTLCache
 from utils.db_storage import make_subscriber_crud
-from utils.http_session import get_json_with_retry, get_session
+from utils.http_session import BROWSER_HEADERS as _HEADERS, get_json_with_retry, get_session
 from utils.telegram_channel import fetch_telegram_posts
 
 logger = logging.getLogger(__name__)
@@ -16,13 +16,6 @@ _SITE = "https://www.escapefromtarkov.com"
 _NEWS_API = f"{_SITE}/site/api/v1/news-list/0/en?page=1"
 _STATUS_API = "https://status.escapefromtarkov.com/api/message/list"
 
-_HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-    ),
-    "Accept": "application/json, text/plain, */*",
-}
 _CODES_API = "https://api.github.com/repos/Wilsman/tarkovcodes/contents/src"
 _CODES_HEADERS = {**_HEADERS, "Accept": "application/vnd.github.raw+json"}
 _TIMEOUT = aiohttp.ClientTimeout(total=15, connect=10)

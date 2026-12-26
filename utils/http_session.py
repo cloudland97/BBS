@@ -10,6 +10,14 @@ T_FAST = aiohttp.ClientTimeout(total=10)
 T_NORMAL = aiohttp.ClientTimeout(total=15)
 T_SLOW = aiohttp.ClientTimeout(total=30)
 
+BROWSER_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+    ),
+    "Accept": "application/json, text/plain, */*",
+}
+
 
 def get_session() -> aiohttp.ClientSession:
     global _session

@@ -1,16 +1,9 @@
 import aiohttp
 
 from utils.cache import SingleFlight, TTLCache
-from utils.http_session import get_json_with_retry
+from utils.http_session import BROWSER_HEADERS as _HEADERS, get_json_with_retry
 
 _URL = "https://fantasy.premierleague.com/api/bootstrap-static/"
-_HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-    ),
-    "Accept": "application/json, text/plain, */*",
-}
 _TIMEOUT = aiohttp.ClientTimeout(total=8, connect=5)
 
 _cache = TTLCache(ttl=30 * 60)

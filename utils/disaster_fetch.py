@@ -5,17 +5,10 @@ from datetime import datetime, timedelta, timezone
 
 import aiohttp
 
-from utils.http_session import get_json_with_retry
+from utils.http_session import BROWSER_HEADERS as _HEADERS, get_json_with_retry
 
 logger = logging.getLogger(__name__)
 
-_HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-    ),
-    "Accept": "application/json, text/plain, */*",
-}
 _TIMEOUT = aiohttp.ClientTimeout(total=20, connect=10)
 # GDACS answers in ~2 s from its cache but 31-51 s when it recomputes (worst just after the hour;
 # measured 2026-12-19); 20 s turned every recompute into a failed poll.

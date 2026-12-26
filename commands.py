@@ -1,4 +1,3 @@
-import asyncio
 import logging
 
 import discord
@@ -7,9 +6,8 @@ from discord.ext import commands
 
 from utils import get_guild_channel_id
 from utils.i18n import t as _t
-from utils.rate_guard import check_user_rate, init_temp_bans
-from utils.tasks import fire_and_forget
-from utils.ui_helpers import reply_error, send_guard_msg
+from utils.rate_guard import init_temp_bans
+from utils.ui_helpers import _interaction_gate, reply_error, send_guard_msg
 
 logger = logging.getLogger(__name__)
 
@@ -49,28 +47,7 @@ async def ensure_server_channel_or_dm(
 
 
 async def _interaction_check(interaction: discord.Interaction) -> bool:
-    from utils.guardian import check as guardian_check
-
-    if not await guardian_check(interaction):
-        return False
-
-    if not await check_user_rate(interaction):
-        return False
-
-    if interaction.command is not None:
-        try:
-            from utils.database import record_command_usage
-
-            fire_and_forget(
-                asyncio.to_thread(
-                    record_command_usage, interaction.user.id, interaction.command.name
-                ),
-                "record_command_usage",
-            )
-        except Exception as e:
-            logger.debug("command_usage tracking failed: %s", e)
-
-    return True
+    return await _interaction_gate(interaction, getattr(interaction.command, "name", "slash"))
 
 
 def setup(bot: commands.Bot) -> None:

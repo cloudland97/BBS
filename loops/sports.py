@@ -188,37 +188,29 @@ def setup(ctx: "LoopContext") -> None:
     register(result_loop, get_definition("result_loop"))
 
 
-async def _optional_section(coro, timeout: float = 5) -> str:
+async def _optional_section(name: str, coro, timeout: float = 5) -> str:
     try:
         return await asyncio.wait_for(coro, timeout)
     except Exception as e:
-        logger.warning("optional section skipped: %s %s", type(e).__name__, e)
+        logger.warning("%s section skipped: %s %s", name, type(e).__name__, e)
         return ""
 
 
 async def _h2h_suffix(kickoff: datetime, source: str) -> str:
     if source != "spurs":
         return ""
-    try:
-        fd_match = await find_fd_match_cached(kickoff)
-        if not fd_match:
-            return ""
-        h2h_data = await fetch_fd_h2h(fd_match["id"])
-        h2h = format_h2h_message(h2h_data)
-        return as_section(h2h) if h2h else ""
-    except Exception as e:
-        logger.warning("h2h_suffix failed: %s %s", type(e).__name__, e)
+    fd_match = await find_fd_match_cached(kickoff)
+    if not fd_match:
         return ""
+    h2h_data = await fetch_fd_h2h(fd_match["id"])
+    h2h = format_h2h_message(h2h_data)
+    return as_section(h2h) if h2h else ""
 
 
 async def _odds_section(kickoff: datetime, source: str) -> str:
     if source != "spurs":
         return ""
-    try:
-        espn = await asyncio.wait_for(fetch_espn_pickcenter(kickoff), 12)
-    except Exception as e:
-        logger.warning("espn odds failed: %s %s", type(e).__name__, e)
-        return ""
+    espn = await fetch_espn_pickcenter(kickoff)
     if not isinstance(espn, dict) or not espn.get("provider"):
         return ""
     pct = implied_pct(espn["odds"])
@@ -248,17 +240,13 @@ def _circuit_card_suffix(start: datetime, summary: str) -> str:
 async def _opponent_brief_suffix(kickoff: datetime, source: str) -> str:
     if source != "spurs":
         return ""
-    try:
-        fd_match = await find_fd_match_cached(kickoff)
-        if not fd_match:
-            return ""
-        row = await fetch_opponent_standing(fd_match)
-        if not row:
-            return ""
-        return heading(format_opponent_brief(row))
-    except Exception as e:
-        logger.warning("opponent_brief_suffix failed: %s %s", type(e).__name__, e)
+    fd_match = await find_fd_match_cached(kickoff)
+    if not fd_match:
         return ""
+    row = await fetch_opponent_standing(fd_match)
+    if not row:
+        return ""
+    return heading(format_opponent_brief(row))
 
 
 @tasks.loop(seconds=60)
@@ -807,9 +795,9 @@ async def notify_loop():
             if source == "f1":
                 return []
             return await asyncio.gather(
-                _optional_section(_opponent_brief_suffix(start, source)),
-                _optional_section(_h2h_suffix(start, source)),
-                _optional_section(_odds_section(start, source)),
+                _optional_section("opponent brief", _opponent_brief_suffix(start, source)),
+                _optional_section("h2h", _h2h_suffix(start, source)),
+                _optional_section("odds", _odds_section(start, source)),
             )
 
         async def _no_suffix():

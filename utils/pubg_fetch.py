@@ -324,7 +324,10 @@ def remove_pubg_subscription_by_nickname(uid: int, nickname: str) -> None:
         )
 
 
-async def fetch_pubg_recent_match_ids(account_id: str, api_key: str, limit: int = 10) -> list:
+async def fetch_pubg_recent_match_ids(
+    account_id: str, api_key: str, limit: int = 10
+) -> list | None:
+    """None when the call failed: an empty list means the player has no matches."""
     url = f"{PUBG_API_BASE}/players/{account_id}"
     try:
         session = _get_session()
@@ -332,6 +335,9 @@ async def fetch_pubg_recent_match_ids(account_id: str, api_key: str, limit: int 
         async with session.get(url, headers=_headers(api_key), timeout=T_NORMAL) as resp:
             if resp.status == 429:
                 _note_429(resp)
+                return None
+            if resp.status == 404:
+                _pubg_ok()
                 return []
             if resp.status != 200:
                 logger.warning("PUBG player-by-id failed: %s", resp.status)
@@ -341,7 +347,7 @@ async def fetch_pubg_recent_match_ids(account_id: str, api_key: str, limit: int 
                         after_s=_outage_after_s(resp.status),
                         detail=f"HTTP {resp.status} (player-by-id)",
                     )
-                return []
+                return None
             data = await resp.json()
             _pubg_ok()
             matches = (
@@ -351,7 +357,7 @@ async def fetch_pubg_recent_match_ids(account_id: str, api_key: str, limit: int 
     except Exception as e:
         logger.warning("fetch_pubg_recent_match_ids error: %s %s", type(e).__name__, e)
         record_failure("PUBG API", after_s=10, detail=type(e).__name__)
-        return []
+        return None
 
 
 async def fetch_pubg_match_participant(match_id: str, account_id: str, api_key: str) -> dict | None:
@@ -431,6 +437,11 @@ async def fetch_pubg_unreported_matches(
     from config import KST
 
     match_ids = await fetch_pubg_recent_match_ids(account_id, api_key, limit=40)
+    if match_ids is None:
+        match_ids = await fetch_pubg_recent_match_ids(account_id, api_key, limit=40)
+    if match_ids is None:
+        logger.error("PUBG daily DM skipped (account=%s): match list unavailable", account_id)
+        return [], None
     if not match_ids:
         logger.info("PUBG recent matches: no match IDs returned for account=%s", account_id[:8])
         return [], None

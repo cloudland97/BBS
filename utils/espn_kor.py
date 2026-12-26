@@ -121,9 +121,11 @@ async def fetch_kor_results(ttl: float | None = None) -> list[dict] | None:
         except Exception as e:
             logger.warning("espn kor results failed: %s %s", type(e).__name__, e)
             return None
+        if not isinstance(data, dict) or not isinstance(data.get("events"), list):
+            logger.warning("espn kor results: no events list in the response")
+            return None
         _schedule_cache.set("kor_results", data, ttl=ttl)
-    events = (data or {}).get("events") if isinstance(data, dict) else None
-    return events if isinstance(events, list) else []
+    return data["events"]
 
 
 async def fetch_espn_summary(event_id: str, league: str) -> dict | None:

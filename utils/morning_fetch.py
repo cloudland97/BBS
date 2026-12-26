@@ -351,6 +351,10 @@ async def fetch_openmeteo(
             pop = _first("precipitation_probability_max")
             wcode = _first("weather_code")
             if tmax is None and tmin is None:
+                logger.warning("fetch_openmeteo: no temperatures (lat=%s,lon=%s)", lat, lon)
+                failure_alert.record_failure(
+                    "Open-Meteo", after_s=50 * 60, detail="no daily temperatures in the response"
+                )
                 return _openmeteo_get_stale(cache_key, tz)
             result = {
                 "tmax": tmax,

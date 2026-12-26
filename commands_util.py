@@ -102,7 +102,7 @@ async def _cmd_bbark(interaction: discord.Interaction, uid: int) -> None:
 
 
 async def _cmd_bbday(interaction: discord.Interaction, uid: int) -> None:
-    card = await fetch_bbday_content(uid, "card_weather_title", special_timeout=5)
+    card = await fetch_bbday_content(uid, "card_weather_title")
     await send_card(interaction.followup, card)
 
 

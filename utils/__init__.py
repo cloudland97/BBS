@@ -5,10 +5,7 @@ from utils.storage import (
     get_guild_channel_id,
     set_guild_feed_message,
     get_guild_feed_message,
-    add_subscriber,
-    remove_subscriber,
     get_subscribers_for_source,
-    get_subscriber_mode,
     make_key,
 )
 
@@ -27,9 +24,6 @@ from utils.ics import (
 from utils.f1_format import (
     f1_session_label,
     f1_session_short,
-    find_next_gp_sessions,
-    bbf1_card,
-    f1_standings_sections,
     f1_standings_card,
 )
 
@@ -59,18 +53,9 @@ from utils.formatters import (
 )
 
 from utils.market_fetch import (
-    add_market_subscriber,
-    remove_market_subscriber,
     get_market_subscribers_for_time,
-    get_market_subscriber_mode,
     fetch_market_data,
     fetch_yf_history,
-)
-
-from utils.market_calendar import (
-    get_nasdaq_open_kst,
-    get_nasdaq_close_kst,
-    is_nasdaq_trading_day,
 )
 
 from utils.market_format import (
@@ -78,26 +63,12 @@ from utils.market_format import (
 )
 
 from utils.ark_fetch import (
-    add_ark_subscriber,
-    remove_ark_subscriber,
     get_ark_subscribers,
-    is_ark_subscriber,
     fetch_ark_trades,
-    fetch_ark_extended_trades,
     fetch_ark_ticker_trades,
 )
 
-from utils.ark_format import (
-    ark_card,
-    format_ark_extended_message,
-)
-
-
-from utils.bongnews import (
-    add_bongnews_subscriber,
-    remove_bongnews_subscriber,
-    is_bongnews_subscriber,
-)
+from utils.ark_format import ark_card
 
 from utils.matchcentre_format import (
     format_matchcentre_lineup_message,
@@ -116,7 +87,6 @@ from utils.morning_subscribers import (
     set_morning_intl,
     add_morning_city,
     remove_morning_city,
-    is_morning_subscriber,
     get_all_morning_subscribers,
 )
 
@@ -125,24 +95,3 @@ from utils.morning_fetch import fetch_morning_briefing
 from utils.morning_format import format_morning_message
 
 from utils.feed import collect_feed_data, FeedView
-
-from utils.pubg import (
-    is_pubg_subscriber,
-)
-
-from utils.treasury_sec import (
-    add_treasury_subscriber,
-    remove_treasury_subscriber,
-    is_treasury_subscriber,
-)
-
-from utils.booth_fetch import (
-    add_booth_subscriber,
-    remove_booth_subscriber,
-    is_booth_subscriber,
-)
-from utils.bluearchive_fetch import (
-    add_bluearchive_subscriber,
-    remove_bluearchive_subscriber,
-    is_bluearchive_subscriber,
-)

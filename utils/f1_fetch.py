@@ -93,11 +93,7 @@ async def _fetch_f1_standings_uncached(session: aiohttp.ClientSession, season: s
     except Exception as _e:
         if isinstance(_e, _SeasonNotLoaded) and not _has_this_seasons_standings(season):
             return _empty_season()
-        import logging as _logging
-
-        _logging.getLogger(__name__).warning(
-            "fetch_f1_standings failed: %s %s", type(_e).__name__, _e
-        )
+        logger.warning("fetch_f1_standings failed: %s %s", type(_e).__name__, _e)
         _standings_error[season] = f"{type(_e).__name__}: {_e}"
         return None
 

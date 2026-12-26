@@ -420,16 +420,6 @@ async def fetch_pubg_match_participant(match_id: str, account_id: str, api_key: 
     return None
 
 
-async def fetch_pubg_recent_matches(account_id: str, api_key: str, limit: int = 10) -> list:
-    match_ids = await fetch_pubg_recent_match_ids(account_id, api_key, limit)
-    if not match_ids:
-        return []
-    results = await asyncio.gather(
-        *[fetch_pubg_match_participant(mid, account_id, api_key) for mid in match_ids]
-    )
-    return [r for r in results if r is not None]
-
-
 async def fetch_pubg_unreported_matches(
     account_id: str, api_key: str, cutoff: "datetime | None"
 ) -> tuple[list, str | None]:

@@ -10,7 +10,6 @@ from utils.pubg_fetch import (
     fetch_pubg_player,
     pubg_wait_seconds,
     fetch_pubg_season_stats,
-    fetch_pubg_recent_matches,
 )
 
 
@@ -143,23 +142,17 @@ async def _fetch_and_format_uncached(
     if not player:
         return "not_found", None
 
-    match_ids = player.get("match_ids")
-    if isinstance(match_ids, list):
+    async def _recent() -> list:
+        results = await asyncio.gather(
+            *[
+                fetch_pubg_match_participant(mid, player["account_id"], api_key)
+                for mid in player["match_ids"][:10]
+            ]
+        )
+        return [r for r in results if r is not None]
 
-        async def _recent_from_ids() -> list:
-            results = await asyncio.gather(
-                *[
-                    fetch_pubg_match_participant(mid, player["account_id"], api_key)
-                    for mid in match_ids[:10]
-                ]
-            )
-            return [r for r in results if r is not None]
-
-        recent_coro = _recent_from_ids()
-    else:
-        recent_coro = fetch_pubg_recent_matches(player["account_id"], api_key, limit=10)
     stats, recent = await asyncio.gather(
-        fetch_pubg_season_stats(player["account_id"], api_key), recent_coro
+        fetch_pubg_season_stats(player["account_id"], api_key), _recent()
     )
     if not stats:
         return ("rate_limited" if pubg_wait_seconds() > 0 else "stats_error"), None

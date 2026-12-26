@@ -39,7 +39,6 @@ class LoopDefinition:
     enabled: bool = True
     alert_windows: tuple[AlertWindow, ...] = ()
     daily_at: str | None = None
-    skip_weekdays: tuple[int, ...] = ()
 
 
 @dataclass
@@ -114,7 +113,6 @@ LOOP_REGISTRY: list[LoopDefinition] = [
         description="ARK ETF DM at 20:00 KST — Mon-Sat new trading day, Sunday weekly summary only",
         enabled=True,
         daily_at="20:00",
-        skip_weekdays=(),
     ),
     LoopDefinition(
         id="morning_loop",
@@ -324,8 +322,6 @@ def missed_daily_loops(now: datetime, last_runs: dict[str, datetime]) -> list[st
     missed = []
     for defn in LOOP_REGISTRY:
         if not defn.enabled or defn.daily_at is None:
-            continue
-        if previous_scheduled_run(now, defn.daily_at).weekday() in defn.skip_weekdays:
             continue
         last = last_runs.get(defn.id)
         if last is None:

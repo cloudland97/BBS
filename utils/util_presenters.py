@@ -33,12 +33,10 @@ def build_bbs_content(category: str = "daily") -> str:
     return "\n".join(_t(k) for k in _CATEGORY_CONTENT_KEYS[category])
 
 
-async def fetch_bbday_content(
-    uid: int, title_key: str = "card_morning_title", *, special_timeout: float | None = None
-) -> Card:
+async def fetch_bbday_content(uid: int, title_key: str = "card_morning_title") -> Card:
     cities = get_morning_cities(uid) or None
     special, intl_results, city_rows, foreign_holidays = await fetch_morning_briefing(
-        cities, get_morning_intl(uid), special_timeout=special_timeout, budget=4.0
+        cities, get_morning_intl(uid), budget=4.0
     )
     return format_morning_message(
         special, intl_results, city_rows, foreign_holidays=foreign_holidays, title_key=title_key

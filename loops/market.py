@@ -49,6 +49,7 @@ from loops.context import (
     alert_window_release,
     clear_zero_delivery,
     deliver_or_release,
+    discord_up,
     within_catchup_horizon,
     within_window,
 )
@@ -87,7 +88,7 @@ _catchup_next_try: dict[str, float] = {}
 def _note_close_failure(label_key: str, state_key: str, in_catchup: bool) -> None:
     if label_key != _CLOSE_LABEL:
         return
-    if in_catchup and not _discord_up():
+    if in_catchup and not discord_up(_ctx):
         _catchup_attempts[state_key] = max(_catchup_attempts.get(state_key, 1) - 1, 0)
         return
     if _catchup_attempts.get(state_key, 0) == _CATCHUP_MAX_ATTEMPTS:
@@ -97,14 +98,6 @@ def _note_close_failure(label_key: str, state_key: str, in_catchup: bool) -> Non
             state_key,
             _CATCHUP_MAX_ATTEMPTS,
         )
-
-
-def _discord_up() -> bool:
-    bot = _ctx.bot
-    if not hasattr(bot, "ws"):
-        return True
-    ws = bot.ws
-    return ws is not None and ws.open
 
 
 async def _send_us_holiday_notice(now: datetime, holiday_name: str) -> None:
@@ -239,7 +232,7 @@ async def market_loop():
         state_key = f"{today_key}:{alert_hm}"
         if in_catchup and has_notification_key("market", state_key):
             continue
-        if not _discord_up():
+        if not discord_up(_ctx):
             logger.debug("market_loop: discord down, deferring %s", label_key)
             continue
         if in_catchup:
@@ -288,7 +281,7 @@ async def market_loop():
             alert_window_release("market", state_key)
             _note_close_failure(label_key, state_key, in_catchup)
             continue
-        if result.status == "gave_up" and label_key == _CLOSE_LABEL and not _discord_up():
+        if result.status == "gave_up" and label_key == _CLOSE_LABEL and not discord_up(_ctx):
             # A socket that drops a few seconds after the check sends to 0 users
             # (2026-11-24), so the close stays open for catch-up instead; with the
             # socket up, 0 users means everyone is DM-blocked and the key stays claimed.

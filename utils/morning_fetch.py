@@ -625,7 +625,6 @@ async def fetch_morning_briefing(
     user_cities: list[str] | None = None,
     intl_keys: list[str] | None = None,
     *,
-    special_timeout: float | None = None,
     budget: float | None = None,
 ) -> tuple[str | None, list[dict], list[dict], list]:
     if not user_cities:
@@ -705,13 +704,8 @@ async def fetch_morning_briefing(
 
     async def _special() -> str | None:
         if budget is not None:
-            return await _within(fetch_special_date(now), min(budget, special_timeout or budget))
-        if special_timeout is None:
-            return await fetch_special_date(now)
-        try:
-            return await asyncio.wait_for(fetch_special_date(now), special_timeout)
-        except TimeoutError:
-            return None
+            return await _within(fetch_special_date(now), budget)
+        return await fetch_special_date(now)
 
     all_results = await asyncio.gather(
         asyncio.gather(*intl_tasks),

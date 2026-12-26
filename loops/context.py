@@ -151,3 +151,10 @@ class LoopContext:
     bot: Any
     send_dms: Callable[..., Awaitable[int]]
     update_presence: Callable[[], Awaitable[None]] | None = None
+
+
+def discord_up(ctx: LoopContext) -> bool:
+    bot = ctx.bot
+    if not hasattr(bot, "ws"):
+        return True
+    return bot.ws is not None and bot.ws.open

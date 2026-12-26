@@ -440,8 +440,17 @@ async def _spurs_live_tick(live_event: dict) -> None:
     finally:
         _live.alerted_keys = alerted | attempted
 
-    if scores is None:
-        return
+    if scores is not None:
+        await _send_goal_cancels(due, slots, scores, score_line, uids)
+
+
+async def _send_goal_cancels(
+    due: list[tuple[str, str]],
+    slots: dict[str, list[str]],
+    scores: dict[str, int],
+    score_line: str,
+    uids: list,
+) -> None:
     for side in ("tot", "opp"):
         prefix = f"goal:{side}:"
         side_due = [g for g in due if g[0].startswith(prefix)]

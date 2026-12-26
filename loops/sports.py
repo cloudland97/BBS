@@ -886,7 +886,7 @@ async def lineup_loop():
             )
             logger.info("kor lineup notification %s: %s", result.status, key)
         except Exception as e:
-            logger.warning("kor lineup send failed: %s %s", type(e).__name__, e)
+            logger.error("kor lineup send failed: %s %s", type(e).__name__, e)
     spurs_ics = await fetch_ics_bytes_cached(SPURS_ICS_URL)
     spurs_next = find_lineup_window_match(parse_events(spurs_ics))
 
@@ -1153,12 +1153,29 @@ async def result_loop():
     if _ctx is None:
         return
     try:
-        await asyncio.wait_for(_kor_result_check(), 30)
+        pending = await asyncio.wait_for(_kor_result_check(), 30)
     except Exception as e:
+        pending = None
         logger.warning("kor result check failed: %s %s", type(e).__name__, e)
         failure_alert.record_failure("KOR result check", after_s=60 * 60, detail=type(e).__name__)
     else:
         failure_alert.record_success("KOR result check")
+    if pending:
+        card, key = pending
+        try:
+            delivery = await deliver_or_release(
+                _ctx,
+                category="result",
+                key=key,
+                uids=get_kor_nt_subscribers(),
+                builder=lambda: card,
+                label="kor_result",
+                source="kor_nt",
+                give_up_after_s=10 * 60,
+            )
+            logger.info("kor result notification %s: %s", delivery.status, key)
+        except Exception as e:
+            logger.error("kor result send failed: %s %s", type(e).__name__, e)
     await _report_missing_ko_names()
 
     spurs_events = parse_events(await fetch_ics_bytes_cached(SPURS_ICS_URL))

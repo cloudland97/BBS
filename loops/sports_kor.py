@@ -22,7 +22,7 @@ from utils.espn_kor import (
 from utils.fotmob import ko_team_name
 from utils.ics import _has_event_within
 from utils.matchcentre_format import format_fotmob_result_card
-from utils.db_storage import get_kor_nt_subscribers, has_notification_key, mark_notification_sent
+from utils.db_storage import has_notification_key, mark_notification_sent
 from utils.i18n import t as _t_i18n
 from utils.spurs_live_format import (
     _LIVE_HOLD_TICKS,
@@ -32,7 +32,7 @@ from utils.spurs_live_format import (
     _format_sub_group,
     _sub_group_key,
 )
-from loops.context import LoopContext, deliver_or_release
+from loops.context import LoopContext
 
 logger = logging.getLogger(__name__)
 
@@ -271,7 +271,8 @@ async def _report_missing_ko_names() -> None:
         logger.warning("missing Korean name report failed: %s %s", type(e).__name__, e)
 
 
-async def _kor_result_check() -> None:
+async def _kor_result_check() -> tuple[Card, str] | None:
+    """The caller sends: a timeout that cancelled the send would leave the key claimed for good."""
     from utils.failure_alert import record_failure, record_success
 
     try:
@@ -343,15 +344,4 @@ async def _kor_result_check() -> None:
     except Exception as e:
         logger.warning("kor result next fixture failed: %s", type(e).__name__)
         next_fx = None
-    card = format_fotmob_result_card(result, KOR_NT_ESPN_ID, ACCENT_KOR, next_fx)
-    delivery = await deliver_or_release(
-        _ctx,
-        category="result",
-        key=key,
-        uids=get_kor_nt_subscribers(),
-        builder=lambda: card,
-        label="kor_result",
-        source="kor_nt",
-        give_up_after_s=10 * 60,
-    )
-    logger.info("kor result notification %s: %s", delivery.status, key)
+    return format_fotmob_result_card(result, KOR_NT_ESPN_ID, ACCENT_KOR, next_fx), key

@@ -71,7 +71,10 @@ class _PubgSubModal(BasePubgModal):
                 add_pubg_subscription, uid, player["account_id"], player["nickname"]
             )
             if added:
+                from commands_subscribe import _reopen_dms
+
                 fire_and_forget(asyncio.to_thread(_rec_sub, uid, "pubg", "subscribe"), "_rec_sub")
+                _reopen_dms(uid)
             if not added:
                 await interaction.followup.send(
                     _t("pubg_sub_full").format(max=_PubgManageView.MAX_SUBS),

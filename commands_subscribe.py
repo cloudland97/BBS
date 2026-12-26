@@ -5,7 +5,7 @@ import discord
 
 from utils.cards import ACCENT_PANEL
 from utils.i18n import t as _t
-from utils.ui_helpers import owner_check, BotLayoutView, BotView, reply_error, send_guard_msg
+from utils.ui_helpers import owner_check, BotLayoutView, BotView, send_guard_msg
 from utils.database import record_subscription_event as _rec_sub
 from utils.subscribe_presenters import (
     build_subscribe_panel_sections,
@@ -161,10 +161,6 @@ class _SubscribeToggleView(BotLayoutView):
         self._snap = snapshot
         self._buttons: dict[str, discord.ui.Button] = {}
         self._rebuild()
-
-    async def on_error(self, interaction: discord.Interaction, error: Exception, item) -> None:
-        logger.error("subscribe panel error: %s %s", type(error).__name__, error, exc_info=error)
-        await reply_error(interaction)
 
     @classmethod
     async def create(cls, user_id: int) -> "_SubscribeToggleView":

@@ -46,6 +46,11 @@ async def _apply_city_selection(
         return current
 
     current = await asyncio.to_thread(_apply)
+    added = selected - current
+    if added:
+        from commands_subscribe import _reopen_dms
+
+        _reopen_dms(user_id)
 
     lines = []
     for city in sorted(selected - current):
@@ -70,7 +75,6 @@ async def _apply_city_selection(
     await interaction.response.send_message(msg, ephemeral=True)
     await _refresh_parent_panel(parent_view, parent_interaction)
 
-    added = selected - current
     if added and not current and selected:
         from commands_subscribe import send_welcome
         from utils.database import record_subscription_event as _rec_sub

@@ -137,8 +137,18 @@ def _cap_timeout(view) -> None:
     view.timeout = max(1.0, min(view.timeout, left))
 
 
+async def _view_error(view, interaction: discord.Interaction, error: Exception) -> None:
+    logger.error(
+        "%s error: %s %s", type(view).__name__, type(error).__name__, error, exc_info=error
+    )
+    await reply_error(interaction)
+
+
 class BotView(discord.ui.View):
     message = None
+
+    async def on_error(self, interaction: discord.Interaction, error: Exception, item) -> None:
+        await _view_error(self, interaction, error)
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         label = "ui:" + type(self).__name__.lower().replace("view", "").replace("_", "")
@@ -162,6 +172,9 @@ class BotView(discord.ui.View):
 
 class BotLayoutView(discord.ui.LayoutView):
     message = None
+
+    async def on_error(self, interaction: discord.Interaction, error: Exception, item) -> None:
+        await _view_error(self, interaction, error)
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         label = "ui:" + type(self).__name__.lower().replace("view", "").replace("_", "")

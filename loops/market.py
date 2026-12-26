@@ -155,14 +155,7 @@ async def _send_close_chart(symbol: str, name: str, data: dict, uids: list[int])
         logger.error("market close chart DM failed (%s): %s %s", symbol, type(e).__name__, e)
 
 
-@tasks.loop(seconds=30)
-@loop_error_handler("market_loop")
-async def market_loop():
-    if _ctx is None:
-        return
-    now = datetime.now(KST)
-    now_et = datetime.now(ET)
-
+async def _refresh_holidays(now: datetime) -> bool:
     holidays_pending = False
     if krx_holidays_loaded(now.year):
         fire_and_forget(refresh_krx_holidays(now.year), "krx_holidays")
@@ -175,7 +168,10 @@ async def market_loop():
     # Flow streaks look back about 60 sessions, so early in a year they need last year's holidays.
     if now.month <= 4 and not krx_holidays_loaded(now.year - 1):
         fire_and_forget(refresh_krx_holidays(now.year - 1), "krx_holidays_last_year")
+    return holidays_pending
 
+
+def _alert_times(now: datetime, now_et: datetime) -> dict[str, str]:
     alert_times: dict[str, str] = {}
     if is_krx_trading_day(now.date()):
         session = krx_session(now.date())
@@ -184,6 +180,19 @@ async def market_loop():
     if is_nasdaq_trading_day(now_et):
         alert_times[get_nasdaq_open_kst()] = "mkt_label_nasdaq_open"
         alert_times[get_nasdaq_close_kst()] = "mkt_label_nasdaq_close"
+    return alert_times
+
+
+@tasks.loop(seconds=30)
+@loop_error_handler("market_loop")
+async def market_loop():
+    if _ctx is None:
+        return
+    now = datetime.now(KST)
+    now_et = datetime.now(ET)
+
+    holidays_pending = await _refresh_holidays(now)
+    alert_times = _alert_times(now, now_et)
 
     us_holiday_name = None
     # The DM goes out at 09:00 KST about tonight's session, whose ET date is today's KST
@@ -607,6 +616,57 @@ def _rate_card(date_str: str, subtitle: str, line: str) -> Card:
     )
 
 
+def _previous_rate(key: str, cur: float, prev: float | None, date_str: str) -> float | None:
+    """None means there is no change to alert on."""
+    if prev is not None and abs(cur - prev) >= 0.001:
+        return prev
+    # ECOS-only fallback reports cur as both sides of the pair, so a genuine
+    # cut looks like "no change" here; compare against the last recorded value instead.
+    recorded = _last_recorded_rate(key)
+    if recorded is None:
+        seed_key = f"rate_{key}_{cur:.2f}_{cur:.2f}_{date_str}"
+        if mark_notification_sent("market", seed_key):
+            logger.warning(
+                "rate source %s reported no previous value (fallback in "
+                "use) and nothing was recorded yet; seeding %.2f%% "
+                "without a DM",
+                key,
+                cur,
+            )
+        return None
+    if abs(cur - recorded) < 0.001:
+        return None
+    logger.warning(
+        "rate source %s reported no previous value (fallback in use); "
+        "using last recorded %.2f%% as previous for %.2f%%",
+        key,
+        recorded,
+        cur,
+    )
+    return recorded
+
+
+async def _send_rate_alert(
+    state_key: str, label_key: str, time_type: str, prev: float, cur: float, date_str: str, hm: str
+):
+    arrow, word = ("▲", _t("rate_alert_up")) if cur > prev else ("▼", _t("rate_alert_down"))
+    move = f"{arrow}{abs(cur - prev):.2f}%p {word}"
+    return await deliver_or_release(
+        _ctx,
+        category="market",
+        key=state_key,
+        uids=get_market_subscribers_for_time(time_type),
+        builder=lambda: _rate_card(
+            date_str,
+            hm,
+            _t(label_key).format(old=f"{prev:.2f}", new=f"{cur:.2f}", move=move, date=date_str),
+        ),
+        label="rate_alert",
+        source=f"market_{time_type}",
+        give_up_after_s=2 * _RATE_POLL_SLOW_SEC,
+    )
+
+
 @tasks.loop(seconds=60)
 @loop_error_handler("rate_alert_loop")
 async def rate_alert_loop():
@@ -657,31 +717,9 @@ async def rate_alert_loop():
             continue
         date_str = pair[2] if len(pair) > 2 and pair[2] else ""
 
-        if prev is None or abs(cur - prev) < 0.001:
-            # ECOS-only fallback reports cur as both sides of the pair, so a genuine
-            # cut looks like "no change" here; compare against the last recorded value instead.
-            recorded = _last_recorded_rate(key)
-            if recorded is None:
-                seed_key = f"rate_{key}_{cur:.2f}_{cur:.2f}_{date_str}"
-                if mark_notification_sent("market", seed_key):
-                    logger.warning(
-                        "rate source %s reported no previous value (fallback in "
-                        "use) and nothing was recorded yet; seeding %.2f%% "
-                        "without a DM",
-                        key,
-                        cur,
-                    )
-                continue
-            if abs(cur - recorded) < 0.001:
-                continue
-            logger.warning(
-                "rate source %s reported no previous value (fallback in use); "
-                "using last recorded %.2f%% as previous for %.2f%%",
-                key,
-                recorded,
-                cur,
-            )
-            prev = recorded
+        prev = _previous_rate(key, cur, prev, date_str)
+        if prev is None:
+            continue
 
         # Keyed on both rate values plus the decision date, not just the new value,
         # so a cut back to an earlier-seen rate cannot collide with an existing key.
@@ -715,26 +753,8 @@ async def rate_alert_loop():
                 )
             continue
 
-        uids = get_market_subscribers_for_time(time_type)
-        _prev, _cur, _date_str, _label_key = prev, cur, date_str, label_key
-        _arrow, _word = ("▲", _t("rate_alert_up")) if cur > prev else ("▼", _t("rate_alert_down"))
-        _move = f"{_arrow}{abs(cur - prev):.2f}%p {_word}"
-        _subtitle = now.strftime("%H:%M")
-        result = await deliver_or_release(
-            _ctx,
-            category="market",
-            key=state_key,
-            uids=uids,
-            builder=lambda: _rate_card(
-                _date_str,
-                _subtitle,
-                _t(_label_key).format(
-                    old=f"{_prev:.2f}", new=f"{_cur:.2f}", move=_move, date=_date_str
-                ),
-            ),
-            label="rate_alert",
-            source=f"market_{time_type}",
-            give_up_after_s=2 * _RATE_POLL_SLOW_SEC,
+        result = await _send_rate_alert(
+            state_key, label_key, time_type, prev, cur, date_str, now.strftime("%H:%M")
         )
         if result.status != "sent":
             continue

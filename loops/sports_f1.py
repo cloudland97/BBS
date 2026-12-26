@@ -157,6 +157,50 @@ def setup(ctx: "LoopContext") -> None:
     register(f1_session_result_loop, get_definition("f1_session_result_loop"))
 
 
+def _record_standings(
+    drivers: list, constructors: list, prev_snap: dict, points_hash: str
+) -> tuple[dict[str, int | float], dict[str, int | float]]:
+    from utils.context_store import save_snapshot
+
+    driver_deltas: dict[str, int | float] = {}
+    constructor_deltas: dict[str, int | float] = {}
+    try:
+        prev_d = prev_snap.get("drivers", {})
+        prev_c = prev_snap.get("constructors", {})
+
+        for e in drivers[:5]:
+            code = e.get("Driver", {}).get("code", "")
+            if code and code in prev_d:
+                driver_deltas[code] = _pts_delta(e.get("points"), prev_d[code])
+        for e in constructors[:5]:
+            name = e.get("Constructor", {}).get("name", "")
+            if name and name in prev_c:
+                constructor_deltas[name] = _pts_delta(e.get("points"), prev_c[name])
+
+        save_snapshot(
+            "f1_alerted",
+            "latest",
+            {
+                "drivers": {
+                    e.get("Driver", {}).get("code", ""): f1_points(e.get("points"))
+                    for e in drivers[:5]
+                },
+                "constructors": {
+                    e.get("Constructor", {}).get("name", ""): f1_points(e.get("points"))
+                    for e in constructors[:5]
+                },
+                "points_hash": points_hash,
+            },
+        )
+    except Exception as _delta_err:
+        logger.error(
+            "f1 standings delta compute/save failed: %s %s",
+            type(_delta_err).__name__,
+            _delta_err,
+        )
+    return driver_deltas, constructor_deltas
+
+
 @tasks.loop(minutes=30)
 @loop_error_handler("f1_standings_loop")
 async def f1_standings_loop():
@@ -217,52 +261,20 @@ async def f1_standings_loop():
     baseline_hash = _f1_standings_hash
     _f1_standings_hash = current_hash
 
-    driver_deltas: dict[str, int | float] = {}
-    constructor_deltas: dict[str, int | float] = {}
-    try:
-        prev_d = prev_snap.get("drivers", {})
-        prev_c = prev_snap.get("constructors", {})
-
-        for e in drivers[:5]:
-            code = e.get("Driver", {}).get("code", "")
-            if code and code in prev_d:
-                driver_deltas[code] = _pts_delta(e.get("points"), prev_d[code])
-        for e in constructors[:5]:
-            name = e.get("Constructor", {}).get("name", "")
-            if name and name in prev_c:
-                constructor_deltas[name] = _pts_delta(e.get("points"), prev_c[name])
-
-        save_snapshot(
-            "f1_alerted",
-            "latest",
-            {
-                "drivers": {
-                    e.get("Driver", {}).get("code", ""): f1_points(e.get("points"))
-                    for e in drivers[:5]
-                },
-                "constructors": {
-                    e.get("Constructor", {}).get("name", ""): f1_points(e.get("points"))
-                    for e in constructors[:5]
-                },
-                "points_hash": current_hash,
-            },
-        )
-    except Exception as _delta_err:
-        logger.error(
-            "f1 standings delta compute/save failed: %s %s",
-            type(_delta_err).__name__,
-            _delta_err,
-        )
-
-    _drivers, _constructors, _round_no = drivers, constructors, round_no
-    _dd, _cd = driver_deltas, constructor_deltas
+    driver_deltas, constructor_deltas = _record_standings(
+        drivers, constructors, prev_snap, current_hash
+    )
     result = await deliver_or_release(
         _ctx,
         category="f1_standings",
         key=None,
         uids=uids,
         builder=lambda: f1_standings_card(
-            _drivers, _constructors, _round_no, driver_deltas=_dd, constructor_deltas=_cd
+            drivers,
+            constructors,
+            round_no,
+            driver_deltas=driver_deltas,
+            constructor_deltas=constructor_deltas,
         ),
         label="f1_standings",
         source="f1",

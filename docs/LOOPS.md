@@ -18,6 +18,7 @@
 | `pubg_daily_loop` | 10:00 전날 전적 DM | 새 경기가 있을 때만 |
 | `treasury_loop` (30분) | Strategy BTC 공시 DM | 총보유량 연쇄가 안 맞으면 보내지 않고 텔레그램. EDGAR 접수 시간 밖에는 마감 뒤 조회가 한 번 깨끗이 끝나면 쉰다 |
 | `bluearchive_loop` / `booth_loop` / `tarkov_news_loop` / `tarkov_status_loop` / `tarkov_promo_loop` | 새 글·무료 에셋·서버 상태·프로모코드 DM | 첫 실행은 무음 시드. 한 번에 너무 많으면 재시드하고 텔레그램. Booth는 48시간 빈 피드도 장애로 본다 |
+| `telegram_channel_loop` (5분, 로마노는 30분) | 로마노의 토트넘 이적 글은 토트넘 구독자, 키움 한지영 시황 글은 한국 증시 구독자에게 DM | 기본으로 켜져 있고 `/bbdm`에서 따로 끈다. 🔕 반응도 이 알림만 끈다. 로마노 글은 이적·계약·선임 단어가 있을 때만(경기 결과·인터뷰 제외), 한지영 글은 앞부분과 그날 전망만 보내고 전문은 링크로 넘긴다 |
 | `epic_free_loop` | 무료 게임 교체·종료 임박 DM | 매시 0~19분에만 폴링. 예고 없이 뜬 무료 게임은 최대 50분쯤 늦을 수 있다 |
 | `disaster_loop` (2분, GDACS·USGS는 10분) | 인명피해급 재난을 봉봉뉴스 구독자에게 DM | 다른 소스가 알린 같은 지진은 한 번만. 2시간·300km 안에서 이어지는 다른 지진은 그동안의 것보다 규모나 진도가 클 때만 또 보낸다. JMA가 진앙을 밝히기 전에 잡힌 지진은 바로 보내되, 2시간 안에 진도가 같거나 더 큰 JMA 지진이 있었으면 여진일 수 있어 진앙이 나올 때까지(최대 10분) 기다린다. 쓰나미는 대형 경보로 오르면 한 번 더 보낸다. 못 보낸 알림은 발생 3시간 뒤까지 재시도한다. GDACS는 타임아웃이 잦아 170분 지속돼야 알린다 |
 | `wal_checkpoint_loop` (1시간) | DB 정리·일일 백업·루프와 SCV 브리지 감시 | 브리지가 60분 멈추면 종료시켜 `start_bot.bat`이 다시 띄우게 한다 |
@@ -31,7 +32,7 @@
 
 ## 알림 상태 (중복 방지)
 
-`notification_state` category: `ark` `bluearchive` `booth` `booth_aud` `disaster` `epic` `dm_help` `f1_result` `f1_result_rev` `f1_session` `f1_standings` `feed_daily` `lineup` `lockdown` `market` `morning` `morning_daily` `notify` `ops` `pubg_daily` `result` `spurs_intl` `sub_welcome` `tarkov` `today_sched` `treasury`. 새 category는 보존 기간을 `utils/database.py`의 정리 목록에서 정한다.
+`notification_state` category: `ark` `bluearchive` `booth` `booth_aud` `disaster` `epic` `dm_help` `f1_result` `f1_result_rev` `f1_session` `f1_standings` `feed_daily` `lineup` `lockdown` `market` `morning` `morning_daily` `notify` `ops` `pubg_daily` `result` `spurs_intl` `sub_welcome` `tarkov` `telegram` `today_sched` `treasury`. 새 category는 보존 기간을 `utils/database.py`의 정리 목록에서 정한다.
 
 ## 루프 헬스
 

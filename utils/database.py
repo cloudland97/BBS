@@ -44,13 +44,15 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS subscribers (
     user_id INTEGER PRIMARY KEY,
     mode TEXT NOT NULL DEFAULT 'all',  -- 'all', 'spurs', 'f1'
-    live_level TEXT NOT NULL DEFAULT 'all'  -- Spurs in-play alerts: 'all', 'key'
+    live_level TEXT NOT NULL DEFAULT 'all',  -- Spurs in-play alerts: 'all', 'key'
+    transfer_news INTEGER NOT NULL DEFAULT 1  -- Spurs transfer posts: 0 = opted out
 );
 
 -- Market subscribers (replaces market_subscribers.json)
 CREATE TABLE IF NOT EXISTS market_subscribers (
     user_id INTEGER PRIMARY KEY,
-    mode TEXT NOT NULL DEFAULT 'all'  -- 'all', 'kr', 'us'
+    mode TEXT NOT NULL DEFAULT 'all',  -- 'all', 'kr', 'us'
+    kr_brief INTEGER NOT NULL DEFAULT 1  -- Korean market commentary: 0 = opted out
 );
 
 -- ARK subscribers (replaces ark_subscribers.json)
@@ -455,6 +457,7 @@ def cleanup_ark_notification_state(days: int = 7) -> None:
 #   tarkov      news ids/titles and status ids; the first-run seed check reads them.
 #   epic        the "seeded" marker; pruning it re-seeds silently and drops a pending alert.
 #   disaster    the per-source "seeded:" markers; same re-seed hazard.
+#   telegram    the per-channel ":seeded" markers; same re-seed hazard.
 _PRUNE_EXEMPT_CATEGORIES = (
     "lockdown",
     "treasury",
@@ -463,6 +466,7 @@ _PRUNE_EXEMPT_CATEGORIES = (
     "tarkov",
     "epic",
     "disaster",
+    "telegram",
 )
 
 

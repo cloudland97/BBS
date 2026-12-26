@@ -23,14 +23,18 @@ from utils.db_storage import (
     add_subscriber,
     get_subscriber_mode,
     is_kor_nt_subscriber,
+    is_spurs_transfer_on,
     remove_kor_nt_subscriber,
     remove_subscriber,
+    set_spurs_transfer,
 )
 from utils.epic_fetch import add_epic_subscriber, is_epic_subscriber, remove_epic_subscriber
 from utils.market_fetch import (
     add_market_subscriber,
     get_market_subscriber_mode,
+    is_kr_brief_on,
     remove_market_subscriber,
+    set_kr_brief,
 )
 from utils.morning_subscribers import (
     get_morning_cities,
@@ -58,6 +62,7 @@ class Subscription:
     turn_on: Callable[[int], None] | None = None
     button: tuple[str, str, int] | None = None
     welcome: Callable[[Any], Awaitable[None]] | None = None
+    parent: str | None = None
 
 
 def _remove_morning(uid: int) -> None:
@@ -104,6 +109,18 @@ def _pair(key, this, other, source, row_fns, button, welcome) -> Subscription:
     return Subscription(key, source, is_on, turn_off, remove_all, turn_on, button, welcome)
 
 
+def _extra(key, parent, is_on_fn, set_fn, button) -> Subscription:
+    def turn_on(uid: int) -> None:
+        set_fn(uid, True)
+
+    def turn_off(uid: int) -> None:
+        set_fn(uid, False)
+
+    return Subscription(
+        key, key, is_on_fn, turn_off, turn_off, turn_on=turn_on, button=button, parent=parent
+    )
+
+
 _SPORTS_ROW = (get_subscriber_mode, add_subscriber, remove_subscriber)
 _MARKET_ROW = (get_market_subscriber_mode, add_market_subscriber, remove_market_subscriber)
 
@@ -136,6 +153,13 @@ REGISTRY: tuple[Subscription, ...] = (
         is_kor_nt_subscriber,
         ("\U0001f1f0\U0001f1f7", "sub_btn_kor_nt", 1),
         _w._welcome_kor_nt,
+    ),
+    _extra(
+        "spurs_transfer",
+        "spurs",
+        is_spurs_transfer_on,
+        set_spurs_transfer,
+        ("🔁", "sub_btn_spurs_transfer", 1),
     ),
     _pair(
         "market_kr",
@@ -171,6 +195,7 @@ REGISTRY: tuple[Subscription, ...] = (
         ("₿", "sub_btn_treasury", 2),
         _w._welcome_treasury,
     ),
+    _extra("kr_brief", "market_kr", is_kr_brief_on, set_kr_brief, ("📝", "sub_btn_kr_brief", 2)),
     _simple(
         "bluearchive",
         add_bluearchive_subscriber,
@@ -235,6 +260,8 @@ def turn_off_subscription(uid: int, key: str) -> bool:
 def _keys_on(uid: int) -> list[str]:
     keys = []
     for sub in REGISTRY:
+        if sub.parent is not None:
+            continue
         try:
             on = sub.is_on(uid)
         except Exception as e:

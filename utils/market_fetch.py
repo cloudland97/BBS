@@ -63,6 +63,31 @@ def get_market_subscriber_mode(user_id: int):
     return row["mode"] if row else None
 
 
+def is_kr_brief_on(user_id: int) -> bool:
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT 1 FROM market_subscribers"
+            " WHERE user_id = ? AND mode IN ('all', 'kr') AND kr_brief = 1",
+            (user_id,),
+        ).fetchone()
+    return row is not None
+
+
+def set_kr_brief(user_id: int, on: bool) -> None:
+    with get_db() as conn:
+        conn.execute(
+            "UPDATE market_subscribers SET kr_brief = ? WHERE user_id = ?", (int(on), user_id)
+        )
+
+
+def get_kr_brief_uids() -> list[int]:
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT user_id FROM market_subscribers WHERE mode IN ('all', 'kr') AND kr_brief = 1"
+        ).fetchall()
+    return [row["user_id"] for row in rows]
+
+
 _COINGECKO_IDS = COINGECKO_IDS
 
 from utils.cache import TTLCache

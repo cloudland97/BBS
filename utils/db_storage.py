@@ -224,6 +224,31 @@ def get_spurs_key_only_uids() -> frozenset:
     return result
 
 
+def is_spurs_transfer_on(user_id: int) -> bool:
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT 1 FROM subscribers"
+            " WHERE user_id = ? AND mode IN ('all', 'spurs') AND transfer_news = 1",
+            (user_id,),
+        ).fetchone()
+    return row is not None
+
+
+def set_spurs_transfer(user_id: int, on: bool) -> None:
+    with get_db() as conn:
+        conn.execute(
+            "UPDATE subscribers SET transfer_news = ? WHERE user_id = ?", (int(on), user_id)
+        )
+
+
+def get_spurs_transfer_uids() -> list[int]:
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT user_id FROM subscribers WHERE mode IN ('all', 'spurs') AND transfer_news = 1"
+        ).fetchall()
+    return [row["user_id"] for row in rows]
+
+
 (
     add_kor_nt_subscriber,
     remove_kor_nt_subscriber,

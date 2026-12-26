@@ -44,6 +44,7 @@ from loops import treasury as _treasury_loops
 from loops import bluearchive as _bluearchive_loops
 from loops import booth as _booth_loops
 from loops import tarkov as _tarkov_loops
+from loops import telegram as _telegram_loops
 from loops import epic as _epic_loops
 from loops import disaster as _disaster_loops
 
@@ -357,6 +358,7 @@ async def _startup():
     _bluearchive_loops.setup(ctx)
     _booth_loops.setup(ctx)
     _tarkov_loops.setup(ctx)
+    _telegram_loops.setup(ctx)
     _epic_loops.setup(ctx)
     _disaster_loops.setup(ctx)
 

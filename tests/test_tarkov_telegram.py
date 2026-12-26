@@ -4,8 +4,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from tests.fakes import LoopCtx
-from utils.tarkov_fetch import parse_telegram_posts
 from utils.tarkov_format import telegram_skip_reason
+from utils.telegram_channel import parse_telegram_posts
 
 _NEWS = (
     'All <a href="?q=%23EscapefromTarkov">#EscapefromTarkov</a> players have been granted'

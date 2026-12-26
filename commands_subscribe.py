@@ -186,7 +186,7 @@ class _SubscribeToggleView(BotLayoutView):
         rows = [discord.ui.ActionRow() for _ in sections]
         grey = discord.ButtonStyle.secondary
         for sub in REGISTRY:
-            if sub.button is None:
+            if sub.button is None or (sub.parent and not self._is_on(sub.parent)):
                 continue
             emoji, label_key, row = sub.button
             key = sub.key

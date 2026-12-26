@@ -4,7 +4,8 @@
 
 | 테이블 | 알아둘 것 |
 |--------|------|
-| `subscribers` | 토트넘/F1. `mode` 'all'은 둘 다. `live_level` 'key'면 옐로카드·교체 DM 제외 |
+| `subscribers` | 토트넘/F1. `mode` 'all'은 둘 다. `live_level` 'key'면 옐로카드·교체 DM 제외. `transfer_news` 0이면 이적 소식 제외 |
+| `market_subscribers` | `kr_brief` 0이면 한국 증시 해설 제외 |
 | `kor_nt_subscribers` | 대표팀은 `subscribers`의 'all'에 안 섞인다 |
 | `morning_subscribers` | `intl_cities` NULL은 기본(교토·칭다오), `"[]"`은 세계 섹션 없음 |
 | `booth_subscribers` | `kind` 'all'/'char'/'world' |

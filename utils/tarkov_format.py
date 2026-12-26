@@ -30,6 +30,10 @@ _ARENA_RE = re.compile(
 _SERVER_WORK_RE = re.compile(
     r"technical update|maintenance on|technical maintenance|installation of (?:patch|update)", re.I
 )
+_RELEASE_RE = re.compile(
+    r"With the release of (?:update|patch) \d[^\n]{0,80}\bseason\b[^\n]{0,40}\b(?:begins|has begun)\b",
+    re.I,
+)
 _SITE_NEWS_LINKS = (
     "escapefromtarkov.com/news/",
     "escapefromtarkov.com/purchase",
@@ -89,6 +93,8 @@ def telegram_skip_reason(post: dict) -> str | None:
         return "arena"
     if any(part in link for link in post["links"] for part in _SITE_NEWS_LINKS):
         return "on the site news"
+    if _RELEASE_RE.match(text):
+        return "patch notes intro"
     planned = "planning to" in text.lower()
     if len(text) < 250 and _SERVER_WORK_RE.search(text) and not planned:
         return "server status"

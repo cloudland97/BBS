@@ -14,10 +14,6 @@ logger = logging.getLogger(__name__)
 
 _SITE = "https://www.escapefromtarkov.com"
 _NEWS_API = f"{_SITE}/site/api/v1/news-list/0/en?page=1"
-_STEAM_API = (
-    "https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/"
-    "?appid=3932890&feeds=steam_community_announcements&count=10"
-)
 _STATUS_API = "https://status.escapefromtarkov.com/api/message/list"
 
 _HEADERS = {
@@ -48,13 +44,8 @@ _news_cache = TTLCache(ttl=300)
 def strip_markup(text: str, limit: int = 300) -> str:
     text = re.sub(r"<[^>]+>", " ", text or "")
     text = re.sub(r"\[/?[a-zA-Z*][^\]]*\]", " ", text)
-    text = re.sub(r"\{STEAM_CLAN_IMAGE\}\S*", " ", text)
     text = re.sub(r"\s+", " ", html.unescape(text)).strip()
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
-
-
-def normalize_title(title: str) -> str:
-    return re.sub(r"[^0-9a-zЀ-ӿ]+", " ", (title or "").lower()).strip()
 
 
 def _parse_iso(value: str) -> datetime | None:
@@ -72,32 +63,11 @@ def _site_item(raw: dict) -> dict | None:
         return None
     return {
         "key": f"news:{post_id}",
-        "alt_key": f"news:t:{normalize_title(name)}",
         "title": html.unescape(name),
         "text": strip_markup(str(raw.get("smallDescr") or "")),
         "url": _SITE + str(raw.get("link") or ""),
         "ts": ts,
         "type_id": raw.get("type_id"),
-    }
-
-
-def _steam_item(raw: dict) -> dict | None:
-    name = str(raw.get("title") or "")
-    if not name or not raw.get("date"):
-        return None
-    try:
-        ts = datetime.fromtimestamp(int(raw["date"]), timezone.utc)
-    except (ValueError, TypeError, OverflowError, OSError):
-        return None
-    key = f"news:t:{normalize_title(name)}"
-    return {
-        "key": key,
-        "alt_key": key,
-        "title": html.unescape(name),
-        "text": strip_markup(str(raw.get("contents") or "")),
-        "url": str(raw.get("url") or ""),
-        "ts": ts,
-        "type_id": None,
     }
 
 
@@ -122,15 +92,8 @@ async def fetch_tarkov_news(record: bool = True) -> list[dict]:
     if items:
         if record:
             record_success("Tarkov site")
-    else:
-        if record:
-            record_failure(
-                "Tarkov site", after_s=60 * 60, detail="news-list failed or empty; using Steam"
-            )
-        steam = await _get(_STEAM_API, "Tarkov Steam news")
-        news = steam.get("appnews", {}).get("newsitems") if isinstance(steam, dict) else None
-        if isinstance(news, list):
-            items = [it for it in (_steam_item(r) for r in news if isinstance(r, dict)) if it]
+    elif record:
+        record_failure("Tarkov site", after_s=60 * 60, detail="news-list failed or empty")
 
     items.sort(key=lambda it: it["ts"], reverse=True)
     if items:

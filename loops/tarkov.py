@@ -36,9 +36,6 @@ _STATUS_SEED_KEY = "status:seeded"
 _TELEGRAM_SEED_KEY = "tg:seeded"
 _CODE_SEED_KEY = "code:seeded"
 _CODE_MAX_AGE = timedelta(days=3)
-_STEAM_TWIN_GAP = timedelta(hours=2)
-_site_times: list[datetime] = []
-_steam_sent: list[dict] = []
 
 _ctx: "LoopContext | None" = None
 
@@ -54,14 +51,9 @@ def setup(ctx: "LoopContext") -> None:
     register(tarkov_promo_loop, get_definition("tarkov_promo_loop"))
 
 
-def _news_keys(item: dict) -> tuple[str, ...]:
-    return (item["key"], item["alt_key"])
-
-
 def _mark_news(items: list[dict]) -> None:
     for item in items:
-        for key in _news_keys(item):
-            mark_notification_sent(_CATEGORY, key)
+        mark_notification_sent(_CATEGORY, item["key"])
 
 
 @tasks.loop(seconds=1800)
@@ -196,24 +188,7 @@ async def _check_site_news() -> None:
         logger.info("tarkov news loop seeded %d existing posts (no alerts)", len(items))
         return
 
-    unseen = [it for it in items if not any(k in seen for k in _news_keys(it))]
-    # Steam titles can differ from the site's for the same post. Skip without marking, so the
-    # site still sends a post that was only close in time.
-    if items[0]["key"] == items[0]["alt_key"]:
-        unseen = [
-            it for it in unseen if all(abs(it["ts"] - ts) > _STEAM_TWIN_GAP for ts in _site_times)
-        ]
-    else:
-        _site_times[:] = [it["ts"] for it in items]
-        titles = {it["alt_key"] for it in items}
-        for ts in [s["ts"] for s in _steam_sent if s["alt_key"] not in titles]:
-            near = [it for it in unseen if abs(it["ts"] - ts) <= _STEAM_TWIN_GAP]
-            if near:
-                twin = min(near, key=lambda it, ts=ts: abs(it["ts"] - ts))
-                unseen.remove(twin)
-                _mark_news([twin])
-                logger.info("tarkov news %s skipped: already sent from Steam", twin["key"])
-        _steam_sent.clear()
+    unseen = [it for it in items if it["key"] not in seen]
     cutoff = datetime.now(timezone.utc) - _NEWS_MAX_AGE
     _mark_news([it for it in unseen if it["ts"] < cutoff])
     fresh = [it for it in unseen if it["ts"] >= cutoff]
@@ -237,11 +212,7 @@ async def _check_site_news() -> None:
             source="tarkov",
             give_up_after_s=60 * 60,
         )
-        if result.status != "released":
-            mark_notification_sent(_CATEGORY, item["alt_key"])
         if result.status == "sent":
-            if item["key"] == item["alt_key"]:
-                _steam_sent.append(item)
             logger.info("tarkov news sent: %s -> %d users", item["key"], result.delivered)
 
 

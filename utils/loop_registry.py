@@ -180,7 +180,7 @@ LOOP_REGISTRY: list[LoopDefinition] = [
         id="tarkov_news_loop",
         interval_sec=1800,
         criticality="low",
-        description="Escape from Tarkov official news polling (Steam fallback) for subscriber DMs (30 min interval)",
+        description="Escape from Tarkov official news polling for subscriber DMs (30 min interval)",
     ),
     LoopDefinition(
         id="tarkov_status_loop",

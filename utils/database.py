@@ -455,7 +455,7 @@ def cleanup_ark_notification_state(days: int = 7) -> None:
 #   treasury    SEC accession numbers; pruning one re-sends the same 8-K alert.
 #   market      rate_* can stay unchanged >180 days.
 #   bluearchive thread ids; pinned threads stay on forum page 1 past 180 days.
-#   tarkov      news ids/titles and status ids; the first-run seed check reads them.
+#   tarkov      news ids and status ids; the first-run seed check reads them.
 #   epic        the "seeded" marker; pruning it re-seeds silently and drops a pending alert.
 #   disaster    the per-source "seeded:" markers; same re-seed hazard.
 #   telegram    the per-channel ":seeded" markers; same re-seed hazard.

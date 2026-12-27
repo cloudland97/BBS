@@ -18,6 +18,15 @@ def _fmt_k(n: int) -> str:
     return abbrev_count(n)
 
 
+def _fmt_held(n: int) -> str:
+    # "198.4K" is six cells and pushes the ranking table past the 32 a phone shows.
+    text = abbrev_count(n)
+    head, dot, tail = text.partition(".")
+    if not dot or len(head) < 3 or not tail[:-1].isdigit():
+        return text
+    return f"{round(float(f'{head}.{tail[:-1]}'))}{tail[-1]}"
+
+
 def _fmt_avg(avg: float) -> str:
     if not avg:
         return "?"
@@ -276,7 +285,8 @@ def ark_weekly_card(
 
 
 def _table(rows: list[tuple[str, ...]]) -> str:
-    rows = [("#", "Tick", "Avg", "Held", "Trade", "Gain"), *rows]
+    # Four letters at most: a header wider than its cells costs a column of the 32.
+    rows = [("#", "Tick", "Avg", "Held", "Deal", "Gain"), *rows]
     left_aligned = (1, 4)
     widths = [max(map(_dw, column)) for column in zip(*rows)]
     lines = []
@@ -302,7 +312,7 @@ def _ranking_rows(data: dict) -> list[tuple[str, ...]]:
         held = combined[ticker].get("shares") or info["total_shares"]
 
         avg_str = _fmt_avg(avg)
-        held_str = _fmt_k(held) if held else "?"
+        held_str = _fmt_held(held) if held else "?"
 
         price = trade_prices.get((ticker, day))
         gain_str = f"{price / avg - 1:+.0%}" if price and avg else "-"

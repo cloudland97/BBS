@@ -42,9 +42,10 @@ CURL_OUTPUT = re.compile(r"(?:-[a-zA-Z#]*?o|--output(?:=|$))(.*)", re.S)
 BLOCK_MSG = (
     "BLOCKED: shell write to a guarded file (.md, .py or i18n.json). A heredoc strips "
     "one escape layer and can flip CRLF/LF, so the file is corrupted with exit code 0. "
-    "Use the Edit/Write tools for these files; for a generated rewrite, put the script "
-    "in a file first and run `python script.py`. If this is a false positive, split "
-    "the command and add the case to tests/test_hooks.py instead of working around it."
+    "Use the Edit/Write tools for these files, scratch scripts under %TEMP% included: "
+    "Write the script, then run it by path with `py script.py < /dev/null` or the "
+    "project's .venv python.exe. If this is a false positive, split the command and add "
+    "the case to tests/test_hooks.py instead of working around it."
 )
 
 

@@ -45,5 +45,5 @@
 
 ## 기타
 
-- 운영자가 알아야 할 일은 텔레그램(BBS-SCV 봇)으로 보낸다(운영자 확정 2026-12-18) — `failure_alert`·`tg_notify`, 또는 `logger.error`(`TelegramLogHandler`가 전달). Discord DM·로그 파일만으로는 운영자에게 안 닿는다. 봇이 죽은 동안은 SCV의 `BBS bot down` 감시가 대신한다.
+- 운영자가 알아야 할 일은 텔레그램(BBS-SCV 봇)으로 보낸다(운영자 확정 2026-12-18) — `failure_alert`·`tg_notify`, 또는 `logger.error`(`TelegramLogHandler`가 전달). Discord DM·로그 파일만으로는 운영자에게 안 닿는다. 봇이 죽은 동안은 SCV의 루프 감시(`BBS 봇 중단` 알림)가 대신한다.
 - `bss.env`는 git 미포함 — 토큰은 파일을 직접 고친다.

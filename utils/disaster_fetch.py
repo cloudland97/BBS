@@ -2,6 +2,7 @@ import logging
 import math
 import re
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
 
 import aiohttp
 
@@ -35,6 +36,25 @@ _USGS_EAST_ASIA = ("Japan", "China", "South Korea", "North Korea", "Taiwan")
 _SHINDO_RANK = {"5-": 0, "5+": 1, "6-": 2, "6+": 3, "7": 4}
 _LEVEL_RANK = {**_SHINDO_RANK, "Orange": 1, "orange": 1, "Red": 3, "red": 3}
 _COD_RE = re.compile(r"^([+-]\d+(?:\.\d+)?)([+-]\d+(?:\.\d+)?)")
+
+
+_UNSAFE_URL_CHARS = re.compile(r"[\s()\[\]<>\\\x00-\x1f\x7f]")
+
+
+def _own_link(url: str, site: str, fallback: str) -> str:
+    """The source's report link, or its front page when the feed points anywhere else: the link
+    goes out to every subscriber as the place to read more."""
+    # The link is placed inside [label](url): a space, a bracket or a backslash in it would end
+    # that link early or move the host.
+    if _UNSAFE_URL_CHARS.search(url):
+        return fallback
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+    except ValueError:
+        return fallback
+    own = parts.scheme in ("http", "https") and (host == site or host.endswith("." + site))
+    return url if own else fallback
 
 
 def _event(**kw) -> dict:
@@ -192,7 +212,7 @@ def _gdacs_event(feature: dict) -> dict | None:
         wind=as_number(sev.get("severity")) if sev.get("severityunit") == "km/h" else None,
         lat=as_number(coords[1]) if hazard == "EQ" and len(coords) >= 2 else None,
         lon=as_number(coords[0]) if hazard == "EQ" and len(coords) >= 2 else None,
-        url=str(p["url"]["report"]),
+        url=_own_link(str(p["url"]["report"]), "gdacs.org", "https://www.gdacs.org/"),
     )
 
 
@@ -223,7 +243,7 @@ def _usgs_event(feature: dict) -> dict | None:
         mag=as_number(p.get("mag")),
         lat=float(lat),
         lon=float(lon),
-        url=str(p["url"]),
+        url=_own_link(str(p["url"]), "usgs.gov", "https://earthquake.usgs.gov/earthquakes/map/"),
     )
 
 

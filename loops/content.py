@@ -347,6 +347,11 @@ async def feed_loop():
                 if not feed_channel_id:
                     return
                 channel = _ctx.bot.get_channel(feed_channel_id)
+                if not channel and _ctx.bot.get_guild(int(guild_id_str)) is None:
+                    # The bot is no longer in that server. Not paged: anyone able to add the bot
+                    # could otherwise leave the operator a daily alert by adding and removing
+                    # it. The row stays, so the feed resumes if the bot is invited back.
+                    return
                 if not channel:
                     failure_alert.record_failure(
                         source, after_s=50 * 60, detail=f"channel {feed_channel_id} not found"

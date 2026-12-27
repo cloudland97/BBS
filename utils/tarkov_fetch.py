@@ -16,6 +16,10 @@ logger = logging.getLogger(__name__)
 
 _SITE = "https://www.escapefromtarkov.com"
 _NEWS_API = f"{_SITE}/site/api/v1/news-list/0/en?page=1"
+# The feed's link is appended to the site and shown as [official site](url): ".evil.example/x"
+# would change the host and a space or bracket would end the link early, so only a plain path
+# is accepted.
+_SITE_PATH_RE = re.compile(r"/(?![/\\])[^\s()\[\]<>\\\x00-\x1f\x7f]*\Z")
 _STATUS_API = "https://status.escapefromtarkov.com/api/message/list"
 
 _CODES_API = "https://api.github.com/repos/Wilsman/tarkovcodes/contents/src"
@@ -47,11 +51,12 @@ def _site_item(raw: dict) -> dict | None:
     ts = parse_iso_utc(raw.get("date"))
     if post_id is None or not name or ts is None:
         return None
+    link = str(raw.get("link") or "")
     return {
         "key": f"news:{post_id}",
         "title": html.unescape(name),
         "text": strip_markup(str(raw.get("smallDescr") or "")),
-        "url": _SITE + str(raw.get("link") or ""),
+        "url": _SITE + link if _SITE_PATH_RE.match(link) else _SITE,
         "ts": ts,
         "type_id": raw.get("type_id"),
     }

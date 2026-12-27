@@ -6,6 +6,10 @@ from utils.cards import ACCENT_BOOTH, Card, heading
 from utils.i18n import t as _t
 
 _CATCHUP_MAX_LINES = 10
+# The feed is asked for 100 events, so this never cuts a real post. Items past it are marked sent
+# with the rest and never delivered: it only stops a feed gone wrong from sending every
+# subscriber a hundred DMs of links (about 55 fit in one).
+_MAX_LINKS = 100
 
 
 def _format_kst_date(detected_at: str) -> str:
@@ -41,6 +45,8 @@ def format_booth_alert(events: list[dict]) -> Card | None:
 
     lines = [f"**{title}**"] if title else []
     lines.append("-# " + _t("card_booth_items").format(n=len(events)))
+    if len(events) > _MAX_LINKS:
+        lines.append(f"+{len(events) - _MAX_LINKS}")
     summary = f"\U0001f381 {_t('card_booth_title')}" + (f" · {title}" if title else "")
     return Card(
         ACCENT_BOOTH,
@@ -48,7 +54,7 @@ def format_booth_alert(events: list[dict]) -> Card | None:
         subtitle,
         ["\n".join(lines)],
         summary=summary,
-        links=[event["url"] for event in events],
+        links=[event["url"] for event in events[:_MAX_LINKS]],
     )
 
 

@@ -65,18 +65,18 @@ _outbox_flushing = False
 _outbox_task: asyncio.Task | None = None
 
 
-async def _send(text: str, preview: bool = True, log: bool = False) -> bool:
+async def _send(text: str, preview: bool = True, log: bool = False, dm: bool = False) -> bool:
     if not _TG_TOKEN or not _TG_CHAT_ID:
         return False
     at = time.time()
     _load_outbox()
     if _outbox:
-        _enqueue(text, at, log)
+        _enqueue(text, at, log, dm)
         await _flush_outbox()
         return True
     result = await _post(text, preview)
     if result is None:
-        _enqueue(text, at, log)
+        _enqueue(text, at, log, dm)
         return True
     return result
 
@@ -97,7 +97,12 @@ def _load_outbox() -> None:
     try:
         data = load_json(_OUTBOX_PATH, {})
         _outbox.extend(
-            {"at": float(i["at"]), "text": str(i["text"]), "log": bool(i.get("log"))}
+            {
+                "at": float(i["at"]),
+                "text": str(i["text"]),
+                "log": bool(i.get("log")),
+                "dm": bool(i.get("dm")),
+            }
             for i in data.get("items", [])
         )
         _outbox_dropped = int(data.get("dropped", 0))
@@ -112,12 +117,22 @@ def _save_outbox() -> None:
         logger.warning("tg_notify: outbox save failed: %s", type(e).__name__)
 
 
-def _enqueue(text: str, at: float, log: bool) -> None:
+def _evict_index() -> int:
+    # Error logs go first, then forwarded user DMs (they stay in user_dm), alerts last: during
+    # a Telegram outage a few accounts sending DMs must not push a real alert out.
+    for kind in ("log", "dm"):
+        for i, item in enumerate(_outbox):
+            if item.get(kind):
+                return i
+    return 0
+
+
+def _enqueue(text: str, at: float, log: bool, dm: bool = False) -> None:
     global _outbox_dropped
-    _outbox.append({"at": at, "text": redact(text), "log": log})
+    _outbox.append({"at": at, "text": redact(text), "log": log, "dm": dm})
     _outbox.sort(key=lambda item: item["at"])
     while len(_outbox) > _OUTBOX_MAX and not _outbox_flushing:
-        _outbox.pop(next((i for i, item in enumerate(_outbox) if item["log"]), 0))
+        _outbox.pop(_evict_index())
         _outbox_dropped += 1
     _save_outbox()
     _start_drain()
@@ -273,7 +288,7 @@ async def notify_user_dm(user_id: int, user_name: str, content: str) -> None:
     )
     if dropped:
         text += _t("tg_user_dm_dropped").format(n=dropped)
-    await _send(text, preview=False)
+    await _send(text, preview=False, dm=True)
 
 
 async def notify_temp_ban(user_id: int, duration_sec: int, strike: int) -> None:

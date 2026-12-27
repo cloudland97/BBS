@@ -41,6 +41,9 @@ async def _refresh_view(view: "_PubgManageView") -> None:
         logger.debug("view message refresh failed: %s %s", type(e).__name__, e)
 
 
+_SUB_MAX_WAIT_S = 20
+
+
 class _PubgSubModal(BasePubgModal):
     def __init__(self, manage_view: "discord.ui.View"):
         super().__init__()
@@ -56,6 +59,11 @@ class _PubgSubModal(BasePubgModal):
         await interaction.response.defer(thinking=True, ephemeral=True)
         try:
             uid = interaction.user.id
+            # Refused, not queued: the limiter is shared with the daily DM, and submissions
+            # that wait in line would hold it back for as long as someone keeps sending them.
+            if pubg_wait_seconds(1) > _SUB_MAX_WAIT_S:
+                await handle_pubg_error(interaction, "rate_limited")
+                return
             player = await fetch_pubg_player(nick, PUBG_API_KEY)
             if player is PUBG_API_ERROR:
                 error_type = "rate_limited" if pubg_wait_seconds() > 0 else "api_error"

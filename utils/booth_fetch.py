@@ -1,6 +1,7 @@
 import asyncio
 import html
 import logging
+import re
 from datetime import datetime, timezone
 
 import aiohttp
@@ -29,6 +30,13 @@ _RETRY_BACKOFF = 2.0
 # zero-event day.
 _STALL_ALERT_HOURS = 48
 _STALL_SOURCE = "Booth signal feed (no events)"
+_ITEM_URL_RE = re.compile(
+    r"https://(?:[a-z0-9-]+\.)?booth\.pm/(?:[a-z]{2}(?:-[a-z]{2})?/)?items/[0-9]{1,12}(?![0-9])"
+)
+# Invites too: Discord turns a bare discord.gg code in a message into a "join server" card.
+_URL_RE = re.compile(r"https?://\S+|(?:discord\.gg|discord(?:app)?\.com/invite)/\S+", re.IGNORECASE)
+_TITLE_MAX = 100
+_BAD_URL_SOURCE = "Booth feed link"
 
 
 (
@@ -160,17 +168,38 @@ async def classify_events(events: list[dict]) -> dict[str, str | None]:
     return out
 
 
+def booth_item_url(raw: str) -> str | None:
+    """The item link in raw, without its query, or None when raw is anything but one Booth item.
+
+    Matched on the string that is sent, not on a parsed view of it: a parser strips newlines and
+    stops at spaces, and whatever follows a valid prefix would have gone out with it."""
+    found = _ITEM_URL_RE.match(raw)
+    if found is None:
+        return None
+    rest = raw[found.end() :]
+    return found.group(0) if rest in ("", "/") or rest[0] in "?#" else None
+
+
+def _plain_title(raw: str) -> str:
+    text = _URL_RE.sub("", html.unescape(raw))
+    return re.sub(r"\s+", " ", text).strip().replace("](", "] (")[:_TITLE_MAX]
+
+
 def _normalize_event(raw: dict) -> dict | None:
     event_id = raw.get("eventId")
-    url = raw.get("productUrl")
-    if not event_id or not url:
+    if not event_id or not raw.get("productUrl"):
+        return None
+    # The title is a forum post's title and the link goes out bare to every subscriber, so
+    # whoever writes that post could otherwise send them anywhere under a clickable label.
+    url = booth_item_url(str(raw["productUrl"]))
+    if url is None:
         return None
     return {
         "eventId": str(event_id),
         "sourcePageId": str(raw.get("sourcePageId") or ""),
         "boothId": str(raw.get("boothId") or ""),
-        "title": html.unescape(str(raw.get("title") or "")),
-        "url": str(url),
+        "title": _plain_title(str(raw.get("title") or "")),
+        "url": url,
         "detectedAt": str(raw.get("detectedAt") or ""),
     }
 
@@ -222,12 +251,22 @@ async def fetch_booth_events() -> list[dict]:
     failure_alert.record_success("Booth signal feed")
 
     events: list[dict] = []
+    off_site = 0
     for raw in raw_events:
         if not isinstance(raw, dict):
             continue
         normalized = _normalize_event(raw)
         if normalized is not None:
             events.append(normalized)
+        elif raw.get("eventId") and raw.get("productUrl"):
+            off_site += 1
+    # Dropped links are paged: a changed URL shape would otherwise silence the alert.
+    if off_site:
+        failure_alert.record_failure(
+            _BAD_URL_SOURCE, after_s=0, detail=f"{off_site} event(s) dropped: not a booth.pm item"
+        )
+    else:
+        failure_alert.record_success(_BAD_URL_SOURCE)
 
     _check_feed_stall(events)
     _events_cache.set(events)

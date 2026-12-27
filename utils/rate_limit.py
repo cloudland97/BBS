@@ -31,7 +31,7 @@ class AsyncRateLimiter:
 
 
 class WindowRateLimiter:
-    __slots__ = ("_rate", "_per", "_lock", "_starts")
+    __slots__ = ("_rate", "_per", "_lock", "_starts", "_waiting")
 
     def __init__(self, rate: int, per: float):
         if rate <= 0 or per <= 0:
@@ -40,25 +40,36 @@ class WindowRateLimiter:
         self._per = per
         self._lock: asyncio.Lock | None = None
         self._starts: deque[float] = deque()
+        self._waiting = 0
 
     async def acquire(self) -> None:
         if self._lock is None:
             self._lock = asyncio.Lock()
-        async with self._lock:
-            while True:
-                now = time.monotonic()
-                while self._starts and now - self._starts[0] >= self._per:
-                    self._starts.popleft()
-                if len(self._starts) < self._rate:
-                    break
-                await asyncio.sleep(self._starts[0] + self._per - now)
-            self._starts.append(now)
+        self._waiting += 1
+        try:
+            async with self._lock:
+                while True:
+                    now = time.monotonic()
+                    while self._starts and now - self._starts[0] >= self._per:
+                        self._starts.popleft()
+                    if len(self._starts) < self._rate:
+                        break
+                    await asyncio.sleep(self._starts[0] + self._per - now)
+                self._starts.append(now)
+        finally:
+            self._waiting -= 1
 
     def delay(self, n: int = 1) -> float:
+        """Seconds until n more calls could start, behind the callers already in line. Callers
+        refuse work on this figure: counting only started calls lets the line grow without end."""
         now = time.monotonic()
         live = [s for s in self._starts if now - s < self._per]
-        n = min(n, self._rate)
-        free = self._rate - len(live)
-        if n <= free:
+        short = n + self._waiting - (self._rate - len(live))
+        if short <= 0:
             return 0.0
-        return max(0.0, live[n - free - 1] + self._per - now)
+        # The k-th call in line starts when the k-th live start expires; past a full window
+        # of them, one more period each time round.
+        rounds, index = divmod(short - 1, self._rate)
+        if index >= len(live):
+            return self._per * rounds
+        return max(0.0, live[index] + self._per * (rounds + 1) - now)

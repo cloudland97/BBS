@@ -22,6 +22,7 @@ from utils.pubg_format import format_pubg_recent_summary, format_pubg_stats
 logger = logging.getLogger(__name__)
 
 _ctx: "LoopContext | None" = None
+_GATE_MAX_WAIT_S = 180.0
 
 
 def _reported_cutoff(snapshot: dict, now: datetime) -> "datetime | None":
@@ -154,9 +155,17 @@ async def pubg_daily_loop():
         except Exception as e:
             logger.error("PUBG daily loop error (uid=%s): %s %s", uid_str, type(e).__name__, e)
 
-    # A subscriber takes up to 3 of the shared 9/min slots; starting only when 6 are free
-    # leaves a panel lookup (3 calls) room to answer during the run.
     for info in subs:
-        while (wait := pubg_wait_seconds(6)) > 0:
-            await asyncio.sleep(wait)
+        await _wait_for_room()
         await _process_subscriber(info)
+
+
+async def _wait_for_room() -> None:
+    """A subscriber takes up to 3 of the shared 9/min slots; starting only when 6 are free leaves
+    a panel lookup (3 calls) room to answer during the run. Not forever: one user looking up
+    nicknames every 20s keeps fewer than 6 free, and the daily DM would never start."""
+    waited = 0.0
+    while (wait := pubg_wait_seconds(6)) > 0 and waited < _GATE_MAX_WAIT_S:
+        step = min(wait, _GATE_MAX_WAIT_S - waited)
+        await asyncio.sleep(step)
+        waited += step

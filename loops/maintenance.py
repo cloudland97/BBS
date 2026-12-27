@@ -3,7 +3,6 @@ import ctypes
 import html
 import logging
 import os
-import sqlite3
 import subprocess
 import sys
 import time
@@ -16,8 +15,6 @@ from config import KST
 from loops.context import LoopContext
 from utils import database, failure_alert, tg_notify
 from utils.database import (
-    DB_PATH,
-    backup_db,
     cleanup_daily_notification_state,
     cleanup_event_notification_state,
     cleanup_investor_daily,
@@ -39,9 +36,6 @@ _KEEP_ALIVE_WARN_AFTER_S = 2 * 2 * 60
 # REST answering while the gateway stays down this long means discord.py's
 # reconnect is stuck (2026-10-13: 8+ minutes); a fresh login clears it.
 _GATEWAY_STUCK_SEC = 180
-
-_BACKUP_DIR = DB_PATH.parent / "backups"
-_BACKUP_KEEP = 7
 
 _BRIDGE_PID_PATH = Path(__file__).resolve().parents[2] / "BBS-SCV" / "logs" / "bridge.pid"
 _BRIDGE_HEARTBEAT_PATH = _BRIDGE_PID_PATH.with_name("bridge.heartbeat")
@@ -173,40 +167,6 @@ def _bridge_key() -> str:
     return f"bridge_down:{datetime.now(KST).strftime('%Y-%m-%d')}"
 
 
-def _integrity_verdict(db: Path) -> str:
-    try:
-        conn = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)
-        try:
-            return str(conn.execute("PRAGMA integrity_check").fetchone()[0]).split("\n", 1)[0]
-        finally:
-            conn.close()
-    except sqlite3.Error as e:
-        return f"{type(e).__name__}: {e}"
-
-
-def _daily_db_backup() -> str | None:
-    dst = _BACKUP_DIR / f"bbs-{datetime.now(KST).strftime('%Y%m%d')}.db"
-    if dst.exists():
-        return None
-    try:
-        _BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-        backup_db(dst)
-        verdict = _integrity_verdict(dst)
-        if verdict != "ok":
-            dst.unlink(missing_ok=True)
-            raise sqlite3.DatabaseError(f"backup integrity_check: {verdict}")
-        for old in sorted(_BACKUP_DIR.glob("bbs-*.db"))[:-_BACKUP_KEEP]:
-            old.unlink()
-        for side in [*_BACKUP_DIR.glob("bbs-*.db-wal"), *_BACKUP_DIR.glob("bbs-*.db-shm")]:
-            if not side.with_name(side.name.rsplit("-", 1)[0]).exists():
-                side.unlink()
-    except Exception as e:
-        logger.warning("DB backup failed: %s %s", type(e).__name__, e)
-        return f"{type(e).__name__}: {e}"
-    logger.info("DB backup written: %s", dst.name)
-    return None
-
-
 def _prune_usage_logs() -> None:
     for label, prune in (
         ("usage logs", cleanup_usage_logs),
@@ -226,12 +186,6 @@ def _prune_usage_logs() -> None:
 async def wal_checkpoint_loop():
     await asyncio.to_thread(wal_checkpoint)
     await asyncio.to_thread(_prune_usage_logs)
-    # record_* run here, not in the worker thread: their alert needs the running event loop.
-    backup_error = await asyncio.to_thread(_daily_db_backup)
-    if backup_error:
-        failure_alert.record_failure("DB backup", after_s=0, detail=backup_error)
-    else:
-        failure_alert.record_success("DB backup")
 
     now_txt = datetime.now(KST).strftime("%m-%d %H:%M KST")
     paged = await asyncio.to_thread(_log_loop_health)

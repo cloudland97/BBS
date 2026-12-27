@@ -2,11 +2,12 @@
 
 ## 문서 지도
 
-- 파일 구조·`utils/` 접미사 규칙 → [docs/PATTERNS.md](docs/PATTERNS.md) "파일 구조" | DB 복구·백업 → [docs/RECOVERY.md](docs/RECOVERY.md)
+- 파일 구조·`utils/` 접미사 규칙 → [docs/PATTERNS.md](docs/PATTERNS.md) "파일 구조"
 - 자동 루프 → [docs/LOOPS.md](docs/LOOPS.md)
 - 데이터 소스 → [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md)
 - DB 스키마 → [docs/SCHEMA.md](docs/SCHEMA.md) | 설계 결정 → [docs/DECISIONS.md](docs/DECISIONS.md) | 구현 패턴 → [docs/PATTERNS.md](docs/PATTERNS.md)
-- 운영 함정(런처·감시자·Discord 확인·값 함정·테스트 가드) → [docs/OPS.md](docs/OPS.md)
+- 확인 절차·값 함정·테스트 가드 → [docs/OPS.md](docs/OPS.md)
+- 런처·감시·재시작·DB 복구·관리봇이 읽는 것 → `C:\DEV\BBS-SCV\docs\BBS-OPS.md`·`BBS-RECOVERY.md`(이 저장소는 공개라 이 PC의 운영 방식은 비공개 쪽에 쓴다)
 - 규모 확장 로드맵(미적용) → [docs/SCALING.md](docs/SCALING.md)
 - 한글 문자열 깨짐 복구 → [docs/REGRESSION.md](docs/REGRESSION.md#인코딩-손상-복구)
 - 폐기된 감사 주장·에이전트 보고 판정법 → [docs/REGRESSION.md](docs/REGRESSION.md#감사-보고-검증-기록)

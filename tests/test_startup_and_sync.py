@@ -72,7 +72,6 @@ def test_startup_syncs_the_commands(monkeypatch):
         raise AssertionError("a test tried to send a real Telegram message")
 
     log: list[str] = []
-    monkeypatch.setattr(ops_health, "check_restart_storm", _noop)
     monkeypatch.setattr(ops_health, "check_missed_windows", _noop)
     monkeypatch.setattr(tg_notify, "_send", _refuse_send)
     monkeypatch.setattr(http_session, "get_session", lambda: None)

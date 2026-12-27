@@ -1,14 +1,11 @@
 import logging
-import re
 from datetime import datetime, timedelta
-from pathlib import Path
 
 from config import ET, KST
 from utils import tg_notify
 from utils.db_storage import (
     has_notification_key,
     mark_notification_sent,
-    notification_keys_with_prefix,
 )
 from utils.i18n import t as _t
 from utils.loop_registry import ALERT_WINDOW_MINUTES, LOOP_REGISTRY, AlertWindow
@@ -21,55 +18,6 @@ from utils.market_calendar import (
 )
 
 logger = logging.getLogger(__name__)
-
-# cmd's %time% left-pads a single-digit hour with a space (e.g. "[2026-04-23  0:58:46.12]"),
-# so the hour group must tolerate one or two digits.
-_RESTART_LINE_RE = re.compile(
-    r"^\[(?P<stamp>\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2}:\d{2})(?:\.\d+)?\]\s+"
-    r"(?P<kind>bot start|bot exited after)",
-    re.MULTILINE,
-)
-
-RESTART_STORM_THRESHOLD = 4
-RESTART_STORM_WINDOW_MIN = 60
-
-DEPLOY_GRACE_MIN = 10
-
-_LOG_TAIL_BYTES = 64 * 1024
-
-
-def count_recent_restarts(
-    text: str,
-    now: datetime,
-    deploy_times: list[datetime],
-) -> int:
-    cutoff = now - timedelta(minutes=RESTART_STORM_WINDOW_MIN)
-    naive_now = now.replace(tzinfo=None)
-    naive_cutoff = cutoff.replace(tzinfo=None)
-    naive_deploys = [d.replace(tzinfo=None) for d in deploy_times]
-    counts = {"bot start": 0, "bot exited after": 0}
-    saw_start = False
-    for match in _RESTART_LINE_RE.finditer(text):
-        try:
-            stamp = datetime.strptime(" ".join(match.group("stamp").split()), "%Y-%m-%d %H:%M:%S")
-        except ValueError:
-            continue
-        if not naive_cutoff <= stamp <= naive_now:
-            continue
-        kind = match.group("kind")
-        saw_start = saw_start or kind == "bot start"
-        if any(d <= stamp <= d + timedelta(minutes=DEPLOY_GRACE_MIN) for d in naive_deploys):
-            continue
-        counts[kind] += 1
-    return counts["bot start"] if saw_start else counts["bot exited after"]
-
-
-def _deploy_flag_time(log_path) -> datetime | None:
-    try:
-        return datetime.fromtimestamp((Path(log_path).parent / "deploy.flag").stat().st_mtime, KST)
-    except OSError:
-        return None
-
 
 _DAILY_LABEL_PREFIX = {
     "morning_daily": "morning",
@@ -122,19 +70,6 @@ def missed_windows(
     return missed
 
 
-def _read_log_tail(path, limit: int = _LOG_TAIL_BYTES) -> str:
-    try:
-        with open(path, "rb") as handle:
-            handle.seek(0, 2)
-            size = handle.tell()
-            handle.seek(max(0, size - limit))
-            raw = handle.read()
-    except OSError as e:
-        logger.debug("ops_health: cannot read %s: %s", path, e)
-        return ""
-    return raw.decode("utf-8", errors="replace")
-
-
 async def _notify(text: str) -> None:
     await tg_notify._send(text)
 
@@ -165,35 +100,6 @@ def market_windows_for(now_kst: datetime) -> dict[str, str]:
         windows["nasdaq_close"] = close_kst.strftime("%H:%M")
 
     return windows
-
-
-async def check_restart_storm(log_path, now: datetime | None = None) -> None:
-    now = now or datetime.now(KST)
-    flag_at = _deploy_flag_time(log_path)
-    if flag_at is not None and now - flag_at <= timedelta(minutes=RESTART_STORM_WINDOW_MIN):
-        mark_notification_sent("ops", f"deploy_at:{flag_at.replace(tzinfo=None).isoformat()}")
-    deploy_times = [flag_at] if flag_at is not None else []
-    for key in notification_keys_with_prefix("ops", "deploy_at:"):
-        try:
-            deploy_times.append(datetime.fromisoformat(key.removeprefix("deploy_at:")))
-        except ValueError:
-            continue
-    count = count_recent_restarts(_read_log_tail(log_path), now, deploy_times)
-    if count < RESTART_STORM_THRESHOLD:
-        return
-
-    logger.warning(
-        "restart storm: %d restarts in the last %d minutes",
-        count,
-        RESTART_STORM_WINDOW_MIN,
-    )
-    if not mark_notification_sent("ops", f"restart_storm:{now.strftime('%Y-%m-%d-%H')}"):
-        return
-    await _notify(
-        _t("tg_restart_storm").format(
-            minutes=RESTART_STORM_WINDOW_MIN, count=count, time=now.strftime("%m-%d %H:%M KST")
-        )
-    )
 
 
 def _catchup_until_by_label() -> dict[str, str]:

@@ -258,24 +258,6 @@ def wal_checkpoint() -> None:
         logger.warning("WAL checkpoint failed: %s %s", type(e).__name__, e)
 
 
-def backup_db(dst: Path) -> None:
-    _guard_live_db(DB_PATH)
-    tmp = dst.with_suffix(".tmp")
-    tmp.unlink(missing_ok=True)
-    src = sqlite3.connect(str(DB_PATH))
-    try:
-        out = sqlite3.connect(str(tmp))
-        try:
-            src.backup(out)
-            # The copy inherits WAL mode; DELETE folds it into one self-contained file.
-            out.execute("PRAGMA journal_mode=DELETE")
-        finally:
-            out.close()
-    finally:
-        src.close()
-    os.replace(tmp, dst)  # noqa: TID251 - a database file, not JSON
-
-
 def get_connection() -> sqlite3.Connection:
     conn = getattr(_local, "conn", None)
     if conn is not None:

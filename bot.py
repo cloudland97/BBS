@@ -234,10 +234,6 @@ async def _run_step(name: str, factory, *, level: int = logging.WARNING) -> None
         logger.log(level, "%s failed: %s %s", name, type(e).__name__, e)
 
 
-async def _step_restart_storm():
-    await ops_health.check_restart_storm(Path(__file__).parent / "logs" / "startup_error.txt")
-
-
 async def _step_alembic():
     from alembic import command as _alembic_cmd
     from alembic.config import Config as _AlembicCfg
@@ -293,7 +289,6 @@ async def _step_presence():
 # Order matters: lockdown restore and state init read tables alembic may change.
 _PRE_LOOP_STARTUP_STEPS = [
     ("startup WAL checkpoint", wal_checkpoint, logging.WARNING),
-    ("restart storm check", _step_restart_storm, logging.ERROR),
     ("alembic upgrade", _step_alembic, logging.ERROR),
     ("lockdown restore", _step_lockdown_restore, logging.WARNING),
     ("state init", _step_state_init, logging.ERROR),

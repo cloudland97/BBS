@@ -28,6 +28,11 @@ def test_the_registry_source_gives_scv_every_interval():
     assert seen == {d.id: d.interval_sec for d in LOOP_REGISTRY}
 
 
+def test_run_bat_stamps_every_start_for_the_restart_storm_count():
+    script = (_ROOT / "run.bat").read_text(encoding="utf-8", errors="replace")
+    assert "echo [%date% %time%] bot start >> logs\\startup_error.txt" in script
+
+
 def test_bot_log_lines_match_what_scv_greps(caplog, monkeypatch):
     assert f'"{_LINE}", datefmt="{_DATE}"' in (_ROOT / "bot.py").read_text(encoding="utf-8")
     monkeypatch.setattr("utils.decorators.record_loop_run", lambda _name: None)

@@ -13,7 +13,6 @@ def _reset_state():
     yield
     guardian._global_cmd_times.clear()
     guardian._user_counts.clear()
-    guardian._anonymous_count = 0
     guardian._capped_total = 0
     guardian._lockdown = False
     guardian._lockdown_until = None

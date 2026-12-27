@@ -28,7 +28,7 @@ from loops import tarkov as _tarkov_loops
 from loops import telegram as _telegram_loops
 from loops import treasury as _treasury_loops
 from loops.context import LoopContext
-from utils import database, failure_alert, http_session, ops_health
+from utils import database, failure_alert, http_session, ops_health, tg_notify
 from utils import single_instance as _single_instance
 from utils.cards import Card
 from utils.database import (
@@ -111,6 +111,8 @@ def setup_logging() -> None:
         logging.getLogger().addHandler(tg_handler)
     except Exception as e:
         print(f"[warn] tg_notify handler not loaded: {e}")
+    if tg_notify.ENV_PROBLEM:
+        logger.warning("telegram alerts off: %s", tg_notify.ENV_PROBLEM)
 
     try:
         _install_redactor(*logging.getLogger().handlers)
@@ -238,17 +240,14 @@ async def _run_step(name: str, factory, *, level: int = logging.WARNING) -> None
         logger.log(level, "%s failed: %s %s", name, type(e).__name__, e)
 
 
-def _step_wal_checkpoint():
-    wal_checkpoint()
-
-
 async def _step_restart_storm():
     await ops_health.check_restart_storm(Path(__file__).parent / "logs" / "startup_error.txt")
 
 
 async def _step_alembic():
-    from alembic import command as _alembic_cmd
     from alembic.config import Config as _AlembicCfg
+
+    from alembic import command as _alembic_cmd
 
     _ini = str(Path(__file__).parent / "alembic.ini")
     await asyncio.to_thread(_alembic_cmd.upgrade, _AlembicCfg(_ini), "head")
@@ -274,7 +273,6 @@ def _step_dedup_cleanup():
 
 def _step_http_warmup():
     http_session.get_session()
-    resume_outbox()
     logger.info("aiohttp session warmed up")
 
 
@@ -304,15 +302,16 @@ async def _step_presence():
     await update_presence()
 
 
-# Order matters: persistent view must run before command sync.
+# Order matters: lockdown restore, state init and the cleanup read tables alembic may change.
 _PRE_LOOP_STARTUP_STEPS = [
-    ("startup WAL checkpoint", _step_wal_checkpoint, logging.WARNING),
+    ("startup WAL checkpoint", wal_checkpoint, logging.WARNING),
     ("restart storm check", _step_restart_storm, logging.ERROR),
     ("alembic upgrade", _step_alembic, logging.ERROR),
     ("lockdown restore", _step_lockdown_restore, logging.WARNING),
     ("state init", _step_state_init, logging.ERROR),
     ("daily notification state cleanup", _step_dedup_cleanup, logging.WARNING),
     ("aiohttp session warmup", _step_http_warmup, logging.WARNING),
+    ("telegram outbox resume", resume_outbox, logging.WARNING),
     ("interrupted fan-out report", _step_fanout_report, logging.ERROR),
     ("persistent view registration", _step_persistent_view, logging.ERROR),
     ("command sync", _step_command_sync, logging.ERROR),

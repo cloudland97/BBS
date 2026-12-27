@@ -15,10 +15,6 @@ class AsyncRateLimiter:
         self._lock: asyncio.Lock | None = None
         self._next_at = 0.0
 
-    @property
-    def interval(self) -> float:
-        return self._interval
-
     def _get_lock(self) -> asyncio.Lock:
         if self._lock is None:
             self._lock = asyncio.Lock()

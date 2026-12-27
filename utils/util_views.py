@@ -6,12 +6,11 @@ import discord
 from config import PUBG_API_KEY
 from utils.cards import ACCENT_PANEL, auto_close, close_later, send_card
 from utils.i18n import t as _t
-from utils.pubg import handle_pubg_error
-from utils.pubg_format import fetch_and_format_pubg
 from utils.pubg_modal import PUBG_NICK_RE, BasePubgModal
+from utils.pubg_presenters import fetch_and_format_pubg, handle_pubg_error
 from utils.tasks import fire_and_forget
 from utils.ui_helpers import BotLayoutView, _interaction_gate, reply_expired
-from utils.util_presenters import build_bbs_content, get_category_commands
+from utils.util_presenters import CATEGORY_CMDS, build_bbs_content
 
 logger = logging.getLogger(__name__)
 
@@ -64,13 +63,13 @@ class BBSButton(
         # The /bbs panel is ephemeral and keeps its replies.
         message = interaction.message
         if message is None or message.flags.ephemeral:
-            await _run_command(self.key, interaction, interaction.user.id)
+            await _run_command(self.key, interaction)
             return
 
         sent: list = []
         token = auto_close.set(sent)
         try:
-            await _run_command(self.key, interaction, interaction.user.id)
+            await _run_command(self.key, interaction)
         finally:
             auto_close.reset(token)
         if sent:
@@ -78,14 +77,14 @@ class BBSButton(
 
     async def _on_tab(self, interaction: discord.Interaction):
         category = self.key
-        if category not in get_category_commands():
+        if category not in CATEGORY_CMDS:
             await reply_expired(interaction)
             return
         uid = interaction.user.id
         if category == "daily":
             try:
                 await interaction.response.defer(ephemeral=True)
-            except (discord.NotFound, discord.HTTPException):
+            except discord.HTTPException:
                 logger.warning("BBS tab defer failed (uid=%s target=%s)", uid, category)
                 return
             try:
@@ -98,12 +97,12 @@ class BBSButton(
                     type(e).__name__,
                     e,
                 )
-            await _run_command("bbday", interaction, uid, predeferred=True)
+            await _run_command("bbday", interaction, predeferred=True)
             return
 
         try:
             await interaction.response.edit_message(view=BBSView(category))
-        except (discord.NotFound, discord.HTTPException):
+        except discord.HTTPException:
             logger.warning("BBS tab edit failed (uid=%s target=%s)", uid, category)
 
 
@@ -132,7 +131,7 @@ class BBSView(BotLayoutView):
             tabs.add_item(_bbs_button("tab", value, _t(i18n_key), style, emoji))
 
         cmds = discord.ui.ActionRow()
-        for i18n_key, cmd_key in get_category_commands()[category]:
+        for i18n_key, cmd_key in CATEGORY_CMDS[category]:
             cmds.add_item(_bbs_button("cmd", cmd_key, _t(i18n_key), discord.ButtonStyle.primary))
 
         sub_row = discord.ui.ActionRow()

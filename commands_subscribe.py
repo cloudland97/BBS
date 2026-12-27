@@ -1,56 +1,22 @@
 import asyncio
 import logging
-from datetime import datetime
 
 import discord
 
-from config import KST
+from commands_morning import _MorningCitySelectView
+from commands_pubg import _PubgManageView
 from utils import subscriptions
 from utils.booth_fetch import BOOTH_KINDS, get_booth_kind, set_booth_kind
 from utils.cards import ACCENT_PANEL
 from utils.database import record_subscription_event as _rec_sub
-from utils.db_storage import (
-    SPURS_LIVE_LEVELS,
-    clear_notification_sent,
-    get_spurs_live_level,
-    mark_notification_sent,
-    set_spurs_live_level,
-)
-from utils.delivery import reset_dm_block
+from utils.db_storage import SPURS_LIVE_LEVELS, get_spurs_live_level, set_spurs_live_level
 from utils.i18n import t as _t
 from utils.morning_subscribers import CITY_LIST, get_morning_cities
-from utils.pubg_fetch import get_pubg_subscriptions
 from utils.quiet_view import QuietHoursView, quiet_text
-from utils.subscribe_presenters import (
-    build_subscribe_panel_sections,
-    send_subscribe_dm,
-)
-from utils.subscriptions import REGISTRY, Subscription, unsubscribe_all
-from utils.subscriptions import turn_off_subscription as turn_off_subscription
+from utils.subscribe_presenters import build_subscribe_panel_sections, reopen_dms, send_welcome
+from utils.subscriptions import REGISTRY, Subscription, turn_off_subscription, unsubscribe_all
 from utils.tasks import fire_and_forget
-from utils.ui_helpers import BotLayoutView, BotView, owner_check, send_guard_msg
-
-
-def _welcome_key(uid: int, source: str) -> str:
-    return f"{datetime.now(KST):%Y-%m-%d}:{uid}:{source}"
-
-
-def _welcome_due(uid: int, source: str) -> bool:
-    return mark_notification_sent("sub_welcome", _welcome_key(uid, source))
-
-
-async def send_welcome(interaction: discord.Interaction, source: str) -> None:
-    """Call once the interaction is answered or has failed, so the notice cannot take its answer."""
-    if not await asyncio.to_thread(_welcome_due, interaction.user.id, source):
-        return
-    if await send_subscribe_dm(interaction.user, source):
-        return
-
-    # Cleared so that turning it on again the same day checks the DM again.
-    key = _welcome_key(interaction.user.id, source)
-    await asyncio.to_thread(clear_notification_sent, "sub_welcome", key)
-    await send_guard_msg(interaction, _t("sub_dm_closed"), deferred=False)
-
+from utils.ui_helpers import BotLayoutView, BotView, owner_check, refresh_parent_panel
 
 logger = logging.getLogger(__name__)
 
@@ -59,8 +25,7 @@ _ROW_CAPACITY = 5
 _ROW_EXTRAS = {0: 1, 3: 1}
 
 
-def _check_registry() -> frozenset[int]:
-    """Return the sections too full for one row; their parented buttons go to a second row."""
+def _split_rows() -> frozenset[int]:
     main: dict[int, int] = dict(_ROW_EXTRAS)
     parented: dict[int, int] = {}
     for sub in REGISTRY:
@@ -83,11 +48,7 @@ def _check_registry() -> frozenset[int]:
     return frozenset(split)
 
 
-_SPLIT_ROWS = _check_registry()
-
-
-def _reopen_dms(uid: int) -> None:
-    fire_and_forget(asyncio.to_thread(reset_dm_block, uid), "reset_dm_block")
+_SPLIT_ROWS = _split_rows()
 
 
 def _snapshot(uid: int) -> dict:
@@ -101,10 +62,9 @@ def _snapshot(uid: int) -> dict:
 
 
 def _toggle_off_sync(uid: int, key: str) -> tuple[bool, dict | None]:
-    if subscriptions.is_on(uid, key):
-        turn_off_subscription(uid, key)
-        return True, _snapshot(uid)
-    return False, None
+    if not turn_off_subscription(uid, key):
+        return False, None
+    return True, _snapshot(uid)
 
 
 class _OptionSelectView(BotView):
@@ -138,11 +98,7 @@ class _OptionSelectView(BotView):
         value = interaction.data["values"][0]
         await asyncio.to_thread(self._setter, self._uid, value)
         await interaction.response.edit_message(content=self.text(value, saved=True), view=self)
-        try:
-            await self._parent_view.refresh_state()
-            await self._parent_interaction.edit_original_response(view=self._parent_view)
-        except Exception as e:
-            logger.debug("bbdm panel refresh failed: %s %s", type(e).__name__, e)
+        await refresh_parent_panel(self._parent_view, self._parent_interaction)
 
 
 async def _await_or_defer(interaction: discord.Interaction, task: asyncio.Future) -> tuple:
@@ -315,30 +271,20 @@ class _SubscribeToggleView(BotLayoutView):
             return
         try:
             await interaction.response.defer(thinking=True, ephemeral=True)
-        except (discord.NotFound, discord.HTTPException):
+        except discord.HTTPException:
             return
 
-        try:
-            get_pubg_subscriptions(self._uid)
-        except Exception as e:
-            logger.warning(
-                "pubg manage: subscription load failed for %s: %s %s",
-                self._uid,
-                type(e).__name__,
-                e,
-            )
+        view = _PubgManageView(self._uid)
+        if view.load_failed:
             await interaction.followup.send(_t("cmd_error"), ephemeral=True)
             return
-        from commands_pubg import _PubgManageView
-
-        view = _PubgManageView(self._uid, self)
         view.message = await interaction.followup.send(view=view, ephemeral=True, wait=True)
 
     async def _turn_on(self, sub: Subscription) -> None:
         uid = self._uid
         await asyncio.to_thread(sub.turn_on, uid)
         fire_and_forget(asyncio.to_thread(_rec_sub, uid, sub.source, "subscribe"), "_rec_sub")
-        _reopen_dms(uid)
+        reopen_dms(uid)
 
     async def _toggle_morning(self, interaction: discord.Interaction) -> None:
         uid = self._uid
@@ -347,7 +293,6 @@ class _SubscribeToggleView(BotLayoutView):
             discord.SelectOption(label=name, value=name, default=(name in already))
             for name, *_ in CITY_LIST
         ]
-        from commands_morning import _MorningCitySelectView
 
         # Without thinking=True the defer is a message update, so edit_original_response
         # still targets this panel and the city selector can refresh it.
@@ -367,7 +312,6 @@ class _SubscribeToggleView(BotLayoutView):
     async def _apply_toggle(
         self, interaction: discord.Interaction, key: str, answered: asyncio.Event
     ) -> bool:
-        """Return whether the panel needs a redraw."""
         was_on, snap = await asyncio.to_thread(_toggle_off_sync, self._uid, key)
         if was_on:
             self._snap = snap

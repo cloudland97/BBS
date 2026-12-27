@@ -250,10 +250,10 @@ def _clear_result_caches():
 
     treasury_edgar_fetch._filings_cache.clear()
     market_views._history_cache.clear()
-    from utils import pubg_fetch, pubg_format
+    from utils import pubg_fetch, pubg_presenters
     from utils.rate_limit import WindowRateLimiter
 
-    pubg_format._result_cache.clear()
+    pubg_presenters._result_cache.clear()
     from utils import f1_fetch, football_data
 
     f1_fetch._standings_cache.clear()

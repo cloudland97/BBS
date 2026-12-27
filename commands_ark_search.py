@@ -20,38 +20,32 @@ async def _send_ark_ticker_result(followup, user_id: int, ticker: str) -> None:
     if not trades:
         await followup.send(f"**{ticker}** {_t('ark_no_history')}", ephemeral=True)
         return
-    msg, has_more = format_ark_ticker_message(trades, ticker, page=0)
+    await _send_ticker_page(followup, user_id, ticker, trades, page=0)
+
+
+async def _send_ticker_page(followup, user_id: int, ticker: str, trades: list, page: int) -> None:
+    msg, has_more = format_ark_ticker_message(trades, ticker, page=page)
     await _send_long(followup, msg, ephemeral=True)
-    if has_more:
-        next_view = _ticker_page_view(user_id, ticker, trades, page=1)
-        next_view.message = await followup.send(_t("ark_next_btn"), view=next_view, ephemeral=True)
+    if not has_more:
+        return
+
+    async def send_next(interaction: discord.Interaction, _user_id: int) -> None:
+        await _send_ticker_page(interaction.followup, user_id, ticker, trades, page + 1)
+
+    next_view = PagerView(user_id, _t("ark_next_btn"), send_next)
+    next_view.message = await followup.send(_t("ark_next_btn"), view=next_view, ephemeral=True)
 
 
-def _ticker_page_view(user_id: int, ticker: str, trades: list, page: int) -> PagerView:
-    async def send(interaction: discord.Interaction, _user_id: int) -> None:
-        msg, has_more = format_ark_ticker_message(trades, ticker, page=page)
-        await _send_long(interaction.followup, msg, ephemeral=True)
-        if has_more:
-            next_view = _ticker_page_view(user_id, ticker, trades, page + 1)
-            next_view.message = await interaction.followup.send(
-                _t("ark_next_btn"), view=next_view, ephemeral=True
-            )
-
-    return PagerView(user_id, _t("ark_next_btn"), send)
-
-
-class _ArkTickerSearchModal(BotModal, title="ARK Ticker Search"):
+class _ArkTickerSearchModal(BotModal):
     ticker_input = discord.ui.TextInput(
-        label="Ticker",
-        placeholder="e.g. TSLA, NVDA, COIN",
+        label=_t("ark_ticker_label"),
+        placeholder=_t("ark_ticker_ph"),
         min_length=1,
         max_length=10,
     )
 
     def __init__(self, user_id: int):
         super().__init__(title=_t("ark_search_title"))
-        self.ticker_input.label = _t("ark_ticker_label")
-        self.ticker_input.placeholder = _t("ark_ticker_ph")
         self._user_id = user_id
 
     async def on_submit(self, interaction: discord.Interaction):

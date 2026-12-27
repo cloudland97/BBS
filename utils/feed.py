@@ -22,7 +22,7 @@ class _FeedButtons(discord.ui.ActionRow):
     async def btn_commands(self, interaction: discord.Interaction, button: discord.ui.Button):
         try:
             await interaction.response.defer(ephemeral=True)
-        except (discord.NotFound, discord.HTTPException):
+        except discord.HTTPException:
             return
         try:
             await interaction.followup.send(view=BBSView(), ephemeral=True)
@@ -38,7 +38,7 @@ class _FeedButtons(discord.ui.ActionRow):
     async def btn_subscribe(self, interaction: discord.Interaction, button: discord.ui.Button):
         try:
             await interaction.response.defer(ephemeral=True)
-        except (discord.NotFound, discord.HTTPException):
+        except discord.HTTPException:
             return
         try:
             await open_subscribe_panel(interaction)

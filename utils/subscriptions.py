@@ -239,11 +239,6 @@ def get(key: str) -> Subscription:
     return _BY_KEY[key]
 
 
-def is_on(uid: int, key: str) -> bool:
-    sub = _BY_KEY.get(key)
-    return bool(sub.is_on(uid)) if sub is not None and sub.button is not None else False
-
-
 def turn_off_subscription(uid: int, key: str) -> bool:
     sub = _BY_KEY[key]
     if not sub.is_on(uid):
@@ -274,7 +269,6 @@ def _keys_on(uid: int) -> list[str]:
 
 
 def unsubscribe_all(uid: int) -> tuple[list[str], list[str]]:
-    """Return (sources turned off, keys still on or unreadable); one failed removal never stops the rest."""
     before = _keys_on(uid)
     for key in before:
         try:

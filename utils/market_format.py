@@ -15,6 +15,7 @@ from utils.market_assets import (
     EXRATE_SPEC,
     MARKET_COMMODITY_ASSETS,
     MARKET_INDEX_ASSETS,
+    PERIOD_KEYS,
 )
 from utils.market_calendar import krx_session
 
@@ -77,14 +78,7 @@ def generate_market_chart(label: str, history: dict, range_str: str = "3mo"):
     def _fmt(v: float) -> str:
         return f"{v:,.2f}" if v < 10000 else f"{int(v):,}"
 
-    _PERIOD_KEYS = {
-        "5d": "mkt_period_1w",
-        "1mo": "mkt_period_1m",
-        "3mo": "mkt_period_3m",
-        "6mo": "mkt_period_6m",
-        "1y": "mkt_period_1y",
-    }
-    period_label = _t(_PERIOD_KEYS.get(range_str, "mkt_period_3m"))
+    period_label = _t(PERIOD_KEYS[range_str])
     is_index = any(a["label"] == label for a in MARKET_INDEX_ASSETS)
     suffix = f" ({currency})" if currency and not is_index else ""
     title = f"{label}{suffix}  [{period_label} {_t('mkt_price_trend')}]"

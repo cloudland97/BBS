@@ -19,7 +19,8 @@ from utils.bluearchive_format import format_bluearchive_catchup
 from utils.booth_fetch import fetch_booth_events, group_events_by_source
 from utils.booth_format import format_booth_catchup
 from utils.cards import card_embed, card_messages
-from utils.delivery import get_quiet_hours
+from utils.db_storage import clear_notification_sent, mark_notification_sent
+from utils.delivery import get_quiet_hours, reset_dm_block
 from utils.epic_fetch import fetch_epic_free_games
 from utils.epic_format import format_epic_free
 from utils.f1_presenters import fetch_bbf1_content
@@ -36,6 +37,8 @@ from utils.morning_subscribers import get_morning_cities
 from utils.pubg_fetch import get_pubg_subscriptions
 from utils.tarkov_fetch import fetch_tarkov_news
 from utils.tarkov_format import format_tarkov_catchup
+from utils.tasks import fire_and_forget
+from utils.ui_helpers import send_guard_msg
 from utils.util_presenters import fetch_bbday_content
 
 logger = logging.getLogger(__name__)
@@ -171,7 +174,6 @@ async def _welcome_bongnews(user: Any) -> None:
 
 
 async def send_subscribe_dm(user: Any, category: str) -> bool:
-    """Return False only when Discord refused the DM because the user does not accept them."""
     from utils.subscriptions import REGISTRY
 
     logger.info("Sending subscribe welcome DM (category=%s, uid=%s)", category, user.id)
@@ -198,6 +200,31 @@ async def send_subscribe_dm(user: Any, category: str) -> bool:
         )
         return not isinstance(e, discord.Forbidden)
     return True
+
+
+def _welcome_key(uid: int, source: str) -> str:
+    return f"{datetime.now(KST):%Y-%m-%d}:{uid}:{source}"
+
+
+def _welcome_due(uid: int, source: str) -> bool:
+    return mark_notification_sent("sub_welcome", _welcome_key(uid, source))
+
+
+async def send_welcome(interaction: discord.Interaction, source: str) -> None:
+    """Call once the interaction is answered or has failed, so the notice cannot take its answer."""
+    if not await asyncio.to_thread(_welcome_due, interaction.user.id, source):
+        return
+    if await send_subscribe_dm(interaction.user, source):
+        return
+
+    # Cleared so that turning it on again the same day checks the DM again.
+    key = _welcome_key(interaction.user.id, source)
+    await asyncio.to_thread(clear_notification_sent, "sub_welcome", key)
+    await send_guard_msg(interaction, _t("sub_dm_closed"))
+
+
+def reopen_dms(uid: int) -> None:
+    fire_and_forget(asyncio.to_thread(reset_dm_block, uid), "reset_dm_block")
 
 
 def describe_quiet(setting: tuple[int, int, str]) -> dict[str, str]:

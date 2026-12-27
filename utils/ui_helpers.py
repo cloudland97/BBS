@@ -46,6 +46,8 @@ def _item_label(view, interaction, fallback: str) -> str:
     return fallback
 
 
+# CommandTree.interaction_check never sees component or modal clicks; the Bot* bases and
+# BBSButton must call this.
 async def _interaction_gate(
     interaction: discord.Interaction, usage_label: str, count_rate: bool = True
 ) -> bool:
@@ -53,9 +55,6 @@ async def _interaction_gate(
     if not await guardian.check(interaction):
         return False
 
-    # discord.py routes component interactions here, not through
-    # CommandTree.interaction_check, so without this a held-down button could
-    # burn the shared global budget without ever earning its own strike.
     if not await check_user_rate(interaction, count=count_rate):
         return False
 
@@ -87,9 +86,9 @@ async def reply_expired(interaction: discord.Interaction) -> None:
         logger.debug("expired-panel reply failed: %s %s", type(e).__name__, e)
 
 
-async def send_guard_msg(interaction: discord.Interaction, msg: str, deferred: bool) -> None:
+async def send_guard_msg(interaction: discord.Interaction, msg: str) -> None:
     try:
-        if deferred or interaction.response.is_done():
+        if interaction.response.is_done():
             await interaction.followup.send(msg, ephemeral=True)
         else:
             await interaction.response.send_message(msg, ephemeral=True)
@@ -105,15 +104,16 @@ async def send_guard_msg(interaction: discord.Interaction, msg: str, deferred: b
         logger.warning("guard response failed: %s %s", type(ex).__name__, ex)
 
 
-async def reply_error(interaction: discord.Interaction, e: Exception | None = None):
-    if e is not None:
-        logger.error(
-            "command error (user=%s): %s %s",
-            interaction.user.id,
-            type(e).__name__,
-            e,
-        )
-    await send_guard_msg(interaction, _t("cmd_error"), deferred=False)
+async def reply_error(interaction: discord.Interaction) -> None:
+    await send_guard_msg(interaction, _t("cmd_error"))
+
+
+async def refresh_parent_panel(parent_view, parent_interaction: discord.Interaction) -> None:
+    try:
+        await parent_view.refresh_state()
+        await parent_interaction.edit_original_response(view=parent_view)
+    except Exception as e:
+        logger.debug("bbdm panel refresh failed: %s %s", type(e).__name__, e)
 
 
 def _disable_all(view) -> None:
@@ -164,7 +164,7 @@ class BotView(discord.ui.View):
         content = f"{old}\n{_t('panel_expired')}" if old else _t("panel_expired")
         try:
             await self.message.edit(content=content[:2000], view=self)
-        except (discord.NotFound, discord.HTTPException) as e:
+        except discord.HTTPException as e:
             logger.debug("expiry notice edit failed: %s %s", type(e).__name__, e)
 
 
@@ -195,7 +195,7 @@ class BotLayoutView(discord.ui.LayoutView):
             pass
         try:
             await self.message.edit(view=self)
-        except (discord.NotFound, discord.HTTPException) as e:
+        except discord.HTTPException as e:
             logger.debug("expiry notice edit failed: %s %s", type(e).__name__, e)
 
 
@@ -205,17 +205,8 @@ class BotModal(discord.ui.Modal):
         return await _interaction_gate(interaction, label)
 
 
-async def owner_check(
-    interaction: discord.Interaction,
-    owner_id: int,
-    *,
-    silent: bool = False,
-) -> bool:
+async def owner_check(interaction: discord.Interaction, owner_id: int) -> bool:
     if interaction.user.id == owner_id:
         return True
-    if not silent:
-        await interaction.response.send_message(
-            _t("panel_wrong_user"),
-            ephemeral=True,
-        )
+    await interaction.response.send_message(_t("panel_wrong_user"), ephemeral=True)
     return False

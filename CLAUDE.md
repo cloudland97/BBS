@@ -25,7 +25,7 @@
 
 시황 카드의 MSTR 줄(보유량·공시) fetch는 공유 헬퍼 `market_presenters.fetch_market_extras()`로 일원화돼 있다. `/bbs` 패널의 시황 버튼과 정시 알림 루프가 같은 헬퍼를 쓰므로 MSTR 줄의 treasury fetch 로직은 **헬퍼 한 곳만** 고치면 양쪽에 반영된다.
 
-슬래시 커맨드는 `/bbs` `/bbdm` `/bbset` `/bbsync` 넷뿐이다(2026-11-02 축소, `/bbup`→`/bbdm` 개명 2026-11-10 — 코드 안 패널·버튼 키는 여전히 `bbup`). 나머지 기능은 `/bbs` 패널 버튼이 공유 함수(`_fetch_bbtt_content` 등)를 호출한다. 신규 기능은 공유 함수를 먼저 만들고 패널 버튼으로 붙인다.
+슬래시 커맨드는 `/bbs` `/bbdm` `/bbset` `/bbsync` 넷뿐이다(2026-11-02 축소, `/bbup`→`/bbdm` 개명 2026-11-10 — 코드 안 패널·버튼 키는 여전히 `bbup`). 나머지 기능은 `/bbs` 패널 버튼이 공유 함수(`spurs_presenters.fetch_bbtt_content` 등)를 호출한다. 신규 기능은 공유 함수를 먼저 만들고 패널 버튼으로 붙인다.
 
 화면은 카드 디자인이다(`utils/cards.py`): 명령·패널 응답은 V2 카드(`card_layout`), 구독 DM은 요약 한 줄 + 임베드(`send_dms`에 `Card`; 실시간 골·카드·교체와 미국 휴장 안내는 한 줄 텍스트) — V2 메시지는 휴대폰 푸시 미리보기가 빈칸이라서다(2026-11-02 실측).
 

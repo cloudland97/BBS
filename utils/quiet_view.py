@@ -1,5 +1,4 @@
 import asyncio
-import logging
 import re
 
 import discord
@@ -7,9 +6,7 @@ import discord
 from utils.delivery import clear_quiet_hours, get_quiet_hours, set_quiet_hours
 from utils.i18n import t as _t
 from utils.subscribe_presenters import describe_quiet
-from utils.ui_helpers import BotModal, BotView, owner_check
-
-logger = logging.getLogger(__name__)
+from utils.ui_helpers import BotModal, BotView, owner_check, refresh_parent_panel
 
 _ALL_DAYS = "0123456"
 _TIME_RE = re.compile(r"^(\d{1,2}):?(\d{2})$")
@@ -30,23 +27,13 @@ def quiet_text(uid: int) -> str:
     return f"**{_t('quiet_title')}**\n{_t('quiet_desc')}\n{state}"
 
 
-async def _refresh_panel(view: "QuietHoursView") -> None:
-    if view._parent_view is None or view._parent_interaction is None:
-        return
-    try:
-        await view._parent_view.refresh_state()
-        await view._parent_interaction.edit_original_response(view=view._parent_view)
-    except Exception as e:
-        logger.debug("bbdm panel refresh failed: %s %s", type(e).__name__, e)
-
-
 async def _save(interaction: discord.Interaction, view: "QuietHoursView", start: int, end: int):
     days = "".join(sorted(view._days))
     await asyncio.to_thread(set_quiet_hours, view._uid, start, end, days)
     await interaction.response.send_message(
         _t("quiet_saved").format(**describe_quiet((start, end, days))), ephemeral=True
     )
-    await _refresh_panel(view)
+    await refresh_parent_panel(view._parent_view, view._parent_interaction)
 
 
 class _QuietTimeModal(BotModal):
@@ -76,7 +63,7 @@ class _QuietTimeModal(BotModal):
 
 
 class QuietHoursView(BotView):
-    def __init__(self, uid: int, parent_view=None, parent_interaction=None):
+    def __init__(self, uid: int, parent_view, parent_interaction: discord.Interaction):
         super().__init__(timeout=600)
         self._uid = uid
         self._parent_view = parent_view
@@ -124,4 +111,4 @@ class QuietHoursView(BotView):
             return
         await asyncio.to_thread(clear_quiet_hours, self._uid)
         await interaction.response.send_message(_t("quiet_disabled"), ephemeral=True)
-        await _refresh_panel(self)
+        await refresh_parent_panel(self._parent_view, self._parent_interaction)

@@ -1,5 +1,5 @@
-"""fire_and_forget keeps a strong reference (asyncio holds tasks weakly, so a discarded task can
-be collected mid-flight) and logs whatever the task raises with the caller's label."""
+"""fire_and_forget keeps a strong reference: asyncio holds tasks weakly, so a discarded task can
+be collected mid-flight."""
 
 import asyncio
 import logging

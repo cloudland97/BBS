@@ -104,22 +104,19 @@ def card_container(
 
 
 def card_layout(
-    card: Card,
-    *,
-    rows: list[discord.ui.ActionRow] | None = None,
-    view_cls: type[discord.ui.LayoutView] = BotLayoutView,
-) -> list[discord.ui.LayoutView]:
+    card: Card, *, rows: list[discord.ui.ActionRow] | None = None
+) -> list[BotLayoutView]:
     rows = rows or []
     head = _head(card)
     row_cost = sum(1 + len(r.children) for r in rows)
     max_per_page = max(1, (_V2_COMPONENT_LIMIT - 2 - row_cost) // 2)
     pages = _pack(card.sections, len(head), _V2_TEXT_LIMIT, max_per_page, 0)
 
-    views: list[discord.ui.LayoutView] = []
+    views: list[BotLayoutView] = []
     for idx, page in enumerate(pages):
         last = idx == len(pages) - 1
         container = _container(card, page, head if idx == 0 else "", rows if last else [])
-        view = view_cls(timeout=_VIEW_TIMEOUT)
+        view = BotLayoutView(timeout=_VIEW_TIMEOUT)
         view.add_item(container)
         views.append(view)
     return views
@@ -144,8 +141,8 @@ auto_close: ContextVar[list | None] = ContextVar("auto_close", default=None)
 AUTO_CLOSE_S = 600
 
 
-async def close_later(messages: list, delay: float = AUTO_CLOSE_S) -> None:
-    await asyncio.sleep(delay)
+async def close_later(messages: list) -> None:
+    await asyncio.sleep(AUTO_CLOSE_S)
     for message in messages:
         try:
             await message.delete()

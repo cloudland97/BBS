@@ -25,13 +25,13 @@ def setup_admin(bot) -> None:
         if interaction.guild is None:
             try:
                 await interaction.response.send_message(_t("admin_guild_only"), ephemeral=True)
-            except (discord.NotFound, discord.HTTPException):
+            except discord.HTTPException:
                 pass
             return
         if not interaction.user.guild_permissions.administrator:
             try:
                 await interaction.response.send_message(_t("admin_no_perm"), ephemeral=True)
-            except (discord.NotFound, discord.HTTPException):
+            except discord.HTTPException:
                 pass
             return
 
@@ -51,7 +51,7 @@ def setup_admin(bot) -> None:
                 _t("admin_channel_set").format(mention=mention),
                 ephemeral=True,
             )
-        except (discord.NotFound, discord.HTTPException):
+        except discord.HTTPException:
             pass
         if moved and old_msg_id:
             old_ch = bot.get_channel(old_channel_id)
@@ -72,18 +72,18 @@ def setup_admin(bot) -> None:
                 await interaction.response.send_message(
                     _t("admin_bbsync_guild_only"), ephemeral=True
                 )
-            except (discord.NotFound, discord.HTTPException):
+            except discord.HTTPException:
                 pass
             return
         if not interaction.user.guild_permissions.administrator:
             try:
                 await interaction.response.send_message(_t("admin_no_perm"), ephemeral=True)
-            except (discord.NotFound, discord.HTTPException):
+            except discord.HTTPException:
                 pass
             return
         try:
             await interaction.response.defer(thinking=True, ephemeral=True)
-        except (discord.NotFound, discord.HTTPException) as e:
+        except discord.HTTPException as e:
             logger.error("bbsync defer failed: %s %s", type(e).__name__, e)
             return
         try:

@@ -1,9 +1,7 @@
 import asyncio
-import logging
 
 import discord
 
-from commands_subscribe import _reopen_dms, send_welcome
 from utils.database import record_subscription_event as _rec_sub
 from utils.i18n import t as _t
 from utils.morning_fetch import INTL_CITIES
@@ -14,28 +12,17 @@ from utils.morning_subscribers import (
     remove_morning_city,
     set_morning_intl,
 )
+from utils.subscribe_presenters import reopen_dms, send_welcome
 from utils.tasks import fire_and_forget
-from utils.ui_helpers import BotView, owner_check
-
-logger = logging.getLogger(__name__)
-
-
-async def _refresh_parent_panel(parent_view, parent_interaction) -> None:
-    if parent_view is None or parent_interaction is None:
-        return
-    try:
-        await parent_view.refresh_state()
-        await parent_interaction.edit_original_response(view=parent_view)
-    except Exception as e:
-        logger.debug("bbup panel refresh failed: %s %s", type(e).__name__, e)
+from utils.ui_helpers import BotView, owner_check, refresh_parent_panel
 
 
 async def _apply_city_selection(
     interaction: discord.Interaction,
     user_id: int,
     selected: set[str],
-    parent_view=None,
-    parent_interaction=None,
+    parent_view,
+    parent_interaction: discord.Interaction,
 ) -> None:
     def _apply() -> set[str]:
         # Read here, not when the selector opened: the panel may have changed the list since.
@@ -49,10 +36,10 @@ async def _apply_city_selection(
     current = await asyncio.to_thread(_apply)
     added = selected - current
     if added:
-        _reopen_dms(user_id)
+        reopen_dms(user_id)
 
     lines = []
-    for city in sorted(selected - current):
+    for city in sorted(added):
         lines.append(f"\u2705 {city}")
     for city in sorted(current - selected):
         lines.append(f"\u274c {city}")
@@ -72,9 +59,9 @@ async def _apply_city_selection(
     msg += summary
 
     await interaction.response.send_message(msg, ephemeral=True)
-    await _refresh_parent_panel(parent_view, parent_interaction)
+    await refresh_parent_panel(parent_view, parent_interaction)
 
-    if added and not current and selected:
+    if added and not current:
         fire_and_forget(send_welcome(interaction, "morning"), "send_welcome")
         fire_and_forget(
             asyncio.to_thread(_rec_sub, interaction.user.id, "morning", "subscribe"), "_rec_sub"
@@ -86,8 +73,8 @@ class _MorningCitySelectView(BotView):
         self,
         options: list,
         user_id: int,
-        parent_view=None,
-        parent_interaction=None,
+        parent_view,
+        parent_interaction: discord.Interaction,
     ):
         super().__init__(timeout=600)
         self._user_id = user_id

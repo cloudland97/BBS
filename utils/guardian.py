@@ -10,22 +10,29 @@ from utils.tg_notify import notify_lockdown
 
 logger = logging.getLogger(__name__)
 
-WHITELIST_GUILD_IDS: frozenset[int] = frozenset(
-    int(g.strip()) for g in os.getenv("WHITELIST_GUILD_IDS", "").split(",") if g.strip()
-)
+
+# Must not raise: bot.py imports this module at the top, so an error here is a restart loop.
+def _parse_guild_ids(raw: str) -> frozenset[int]:
+    tokens = [t.strip() for t in raw.split(",") if t.strip()]
+    valid = [t for t in tokens if t.isdecimal()]
+    if len(valid) < len(tokens):
+        logger.warning(
+            "WHITELIST_GUILD_IDS: skipped %d non-numeric token(s)", len(tokens) - len(valid)
+        )
+    return frozenset(int(t) for t in valid)
+
+
+WHITELIST_GUILD_IDS: frozenset[int] = _parse_guild_ids(os.getenv("WHITELIST_GUILD_IDS", ""))
 ACCOUNT_MIN_AGE_DAYS: int = 30
 GLOBAL_RATE_WINDOW: int = 60
+# 60 per minute locked a 50-member server out; a user counts at most 8, so 300 needs ~38 accounts.
 GLOBAL_RATE_LIMIT: int = 300
-# Sized for a 50-member server (2026-12-17): /bbs plus one button is 2 clicks, so 60/10 locked
-# everyone out at ~30 simultaneous users. A user counts at most 8, so 300 needs ~38 busy accounts,
-# and a lockdown also needs this many distinct users.
 GLOBAL_RATE_MIN_USERS: int = 30
 _PER_USER_GLOBAL_CAP: int = 8
 LOCKDOWN_DURATION_MIN: int = 30
 
 _global_cmd_times: deque = deque()
 _user_counts: Counter = Counter()
-_anonymous_count: int = 0
 _capped_total: int = 0
 _lockdown: bool = False
 _lockdown_until: datetime | None = None
@@ -86,21 +93,15 @@ def _scaled_thresholds(client) -> tuple[int, int]:
     return max(GLOBAL_RATE_LIMIT, members * 6), max(GLOBAL_RATE_MIN_USERS, members * 3 // 5)
 
 
-def _window_add(uid: int | None) -> None:
-    global _anonymous_count, _capped_total
-    if uid is None:
-        _anonymous_count += 1
-        return
+def _window_add(uid: int) -> None:
+    global _capped_total
     if _user_counts[uid] < _PER_USER_GLOBAL_CAP:
         _capped_total += 1
     _user_counts[uid] += 1
 
 
-def _window_drop(uid: int | None) -> None:
-    global _anonymous_count, _capped_total
-    if uid is None:
-        _anonymous_count -= 1
-        return
+def _window_drop(uid: int) -> None:
+    global _capped_total
     if _user_counts[uid] <= _PER_USER_GLOBAL_CAP:
         _capped_total -= 1
     _user_counts[uid] -= 1
@@ -108,18 +109,14 @@ def _window_drop(uid: int | None) -> None:
         del _user_counts[uid]
 
 
-def _record_and_count(uid: int | None = None) -> int:
+def _record_and_count(uid: int) -> int:
     now = datetime.now(timezone.utc)
     cutoff = now - timedelta(seconds=GLOBAL_RATE_WINDOW)
     while _global_cmd_times and _global_cmd_times[0][0] < cutoff:
         _window_drop(_global_cmd_times.popleft()[1])
     _global_cmd_times.append((now, uid))
     _window_add(uid)
-    return _anonymous_count + _capped_total
-
-
-def _distinct_recent_users() -> int:
-    return len(_user_counts)
+    return _capped_total
 
 
 def _save_lockdown_to_db(lockdown_until: datetime) -> None:
@@ -195,7 +192,7 @@ async def check(interaction) -> bool:
 
     count = _record_and_count(user.id)
     limit, min_users = _scaled_thresholds(interaction.client)
-    if count >= limit and _distinct_recent_users() >= min_users:
+    if count >= limit and len(_user_counts) >= min_users:
         reason = f"global rate {count}/{GLOBAL_RATE_WINDOW}s exceeded"
         await enter_lockdown(reason)
         if not whitelisted:

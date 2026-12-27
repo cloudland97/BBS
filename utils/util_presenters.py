@@ -4,7 +4,7 @@ from utils.morning_fetch import fetch_morning_briefing
 from utils.morning_format import format_morning_message
 from utils.morning_subscribers import get_morning_cities, get_morning_intl
 
-_CATEGORY_CMDS: dict[str, list[tuple[str, str]]] = {
+CATEGORY_CMDS: dict[str, list[tuple[str, str]]] = {
     "sports": [
         ("bbs_btn_spurs", "bbtt"),
         ("bbs_btn_f1", "bbf1"),
@@ -25,11 +25,7 @@ _CATEGORY_CONTENT_KEYS: dict[str, list[str]] = {
 }
 
 
-def get_category_commands() -> dict[str, list[tuple[str, str]]]:
-    return _CATEGORY_CMDS
-
-
-def build_bbs_content(category: str = "daily") -> str:
+def build_bbs_content(category: str) -> str:
     return "\n".join(_t(k) for k in _CATEGORY_CONTENT_KEYS[category])
 
 

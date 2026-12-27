@@ -6,7 +6,6 @@ from typing import NamedTuple
 
 from discord.ext import tasks
 
-from commands_sports import refresh_fd_snapshot
 from config import (
     F1_ICS_URL,
     FOOTBALL_DATA_TEAM_ID,
@@ -90,6 +89,7 @@ from utils.spurs_live_format import (
     is_scoreless,
     match_over,
 )
+from utils.spurs_presenters import refresh_fd_snapshot
 from utils.tasks import fire_and_forget
 
 logger = logging.getLogger(__name__)

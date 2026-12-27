@@ -14,7 +14,7 @@ from utils.cards import send_card
 from utils.delivery import send_long as _send_long
 from utils.f1_fetch import fetch_f1_standings
 from utils.i18n import t as _t
-from utils.market_assets import MARKET_CHART_ASSETS
+from utils.market_assets import MARKET_CHART_ASSETS, PERIOD_KEYS
 from utils.market_fetch import (
     _KIS_PINNED_SYMBOLS,
     cached_market_quote,
@@ -36,14 +36,6 @@ _CHART_PERIODS = [
     ("6mo", "1d"),
     ("1y", "1wk"),
 ]
-_CHART_PERIOD_KEYS = {
-    "5d": "mkt_period_1w",
-    "1mo": "mkt_period_1m",
-    "3mo": "mkt_period_3m",
-    "6mo": "mkt_period_6m",
-    "1y": "mkt_period_1y",
-}
-
 
 _HISTORY_TTL_S = 30 * 60
 _INTRADAY_HISTORY_TTL_S = 5 * 60
@@ -135,8 +127,9 @@ class MarketChartPeriodView(BotView):
         self._user_id = user_id
         self._buttons: dict[str, discord.ui.Button] = {}
         for range_str, interval in _CHART_PERIODS:
-            btn_label = _t(_CHART_PERIOD_KEYS.get(range_str, "mkt_period_3m"))
-            btn = discord.ui.Button(label=btn_label, style=discord.ButtonStyle.secondary)
+            btn = discord.ui.Button(
+                label=_t(PERIOD_KEYS[range_str]), style=discord.ButtonStyle.secondary
+            )
             btn.callback = self._make_callback(range_str, interval)
             self._buttons[range_str] = btn
             self.add_item(btn)
@@ -153,7 +146,7 @@ class MarketChartPeriodView(BotView):
             return
         try:
             await self.message.edit(view=None)
-        except (discord.NotFound, discord.HTTPException) as e:
+        except discord.HTTPException as e:
             logger.debug("chart buttons removal failed: %s %s", type(e).__name__, e)
 
     def _make_callback(self, range_str: str, interval: str):
@@ -170,7 +163,7 @@ class MarketChartPeriodView(BotView):
                 await interaction.edit_original_response(
                     content=None, attachments=[file], view=self
                 )
-            except (discord.NotFound, discord.HTTPException) as e:
+            except discord.HTTPException as e:
                 logger.warning("chart period edit failed: %s %s", type(e).__name__, e)
 
         return callback
@@ -202,22 +195,14 @@ def market_chart_rows(user_id: int) -> list[discord.ui.ActionRow]:
 
 async def _send_treasury_page(interaction: discord.Interaction, user_id: int, page: int) -> None:
     try:
-        pp = 1
-        start = pp * (page + 1)
-        end = start + pp
-        total_fetch = end + 1
-        recent = await fetch_recent_filings(n=total_fetch)
-        filings = (recent.get("strategy", []) or [])[start:end]
-        has_more = len(recent.get("strategy", []) or []) > end
-
-        if not filings:
+        idx = page + 1
+        filings = (await fetch_recent_filings(n=idx + 2)).get("strategy", []) or []
+        if len(filings) <= idx:
             await interaction.followup.send(_t("tsy_no_more"), ephemeral=True)
             return
 
-        for idx, purchase in enumerate(filings):
-            last = idx == len(filings) - 1
-            rows = [treasury_more_row(user_id, page + 1)] if has_more and last else None
-            await send_card(interaction.followup, purchase_card(purchase), rows=rows)
+        rows = [treasury_more_row(user_id, page + 1)] if len(filings) > idx + 1 else None
+        await send_card(interaction.followup, purchase_card(filings[idx]), rows=rows)
     except Exception as e:
         logger.error(
             "treasury more view error (user=%s): %s %s",
@@ -227,7 +212,7 @@ async def _send_treasury_page(interaction: discord.Interaction, user_id: int, pa
         )
         try:
             await interaction.followup.send(_t("cmd_error"), ephemeral=True)
-        except (discord.NotFound, discord.HTTPException):
+        except discord.HTTPException:
             pass
 
 
@@ -252,7 +237,7 @@ async def _send_ark_page(interaction: discord.Interaction, user_id: int, page: i
         )
         try:
             await interaction.followup.send(_t("cmd_error"), ephemeral=True)
-        except (discord.NotFound, discord.HTTPException):
+        except discord.HTTPException:
             pass
 
 
@@ -263,7 +248,7 @@ async def _send_ark_ranking(interaction: discord.Interaction, user_id: int) -> N
         logger.error("ARK ranking error (user=%s): %s %s", user_id, type(e).__name__, e)
         try:
             await interaction.followup.send(_t("cmd_error"), ephemeral=True)
-        except (discord.NotFound, discord.HTTPException):
+        except discord.HTTPException:
             pass
 
 
@@ -285,7 +270,7 @@ def _pager_button(user_id: int, label: str, send) -> discord.ui.Button:
         if view is not None:
             try:
                 await interaction.response.edit_message(view=view)
-            except (discord.NotFound, discord.HTTPException) as e:
+            except discord.HTTPException as e:
                 logger.warning("pager edit failed: %s %s", type(e).__name__, e)
                 return
         await send(interaction, user_id)

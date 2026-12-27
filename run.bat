@@ -16,8 +16,8 @@ set VENV_TRIES=0
 if errorlevel 1 (
     echo [%date% %time%] venv broken, recreating... >> logs\startup_error.txt
     echo venv broken - recreating...
-    :: Only processes holding this venv open, never every python.exe on the machine:
-    :: a bare IMAGENAME filter also killed the BBS-SCV bridge and the external watchers.
+    rem Only processes holding this venv open, never every python.exe on the machine:
+    rem a bare IMAGENAME filter also killed the BBS-SCV bridge and the external watchers.
     powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'python.exe' -and ($_.ExecutablePath -like '%~dp0.venv\*' -or $_.CommandLine -like '*bot.py*') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
     powershell -NoProfile -Command "Start-Sleep -Seconds 2"
     rmdir /s /q .venv > nul 2>&1
@@ -77,9 +77,8 @@ exit /b 0
 :: watchdog that started before us.
 call :count_other_watchdogs
 if not "!OTHER_WATCHDOGS!"=="0" exit /b 1
-:: Only the redirection itself runs with stderr suppressed. Everything the
-:: watchdog launches keeps its own stderr, or bot.py crash output would be
-:: discarded for the whole lifetime of the watchdog.
+:: 2>nul hides the error of a refused lock. It also silences everything :runloop
+:: runs, so bot.py must keep its own 2> redirect below or its crash output is lost.
 2>nul (
     9>>"logs\watchdog.lock" (
         call :runloop
@@ -117,7 +116,6 @@ exit /b 0
 
 :runloop
 :restart
-:: 이전 bot.py 프로세스 잔존 시 종료
 :: Matches bot.py alone: an instance started as `python bot.py` from this folder
 :: has no venv path anywhere in its command line, so the old path filter left it
 :: running and every DM went out twice. bot.py is unique to this project on this

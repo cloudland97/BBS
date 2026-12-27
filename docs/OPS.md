@@ -8,7 +8,7 @@
 
 - **런처**: 시작프로그램 `BBS_Bots.lnk` → `C:\DEV\BBS\start-bots.vbs`(숨김) → `BBS\run.bat` + `BBS-SCV\start_bot.bat`. vbs/bat 모두 멱등 — 이미 도는 봇은 건너뜀. 둘 다 재시작 루프다 — `start_bot.bat`은 종료코드 3(다른 브리지가 단일 인스턴스 락 보유)이면 멈춘다. 예약 작업 `BBS_Bots_Watch`(2026-12-20)가 같은 vbs를 10분마다 다시 돌려 죽은 런처를 되살린다 — 봇을 일부러 세워 둘 땐 [RECOVERY.md](RECOVERY.md) 0단계대로 한다(이 작업만 끄면 SCV가 20분 뒤 BBS를 다시 띄운다).
 - **멈춤 자동 복구**(2026-12-20): BBS 루프가 20분 멈추면 SCV가 `!re`와 같은 절차로 재시작(1시간 간격, 계속 실패하면 2·4·6시간), SCV 생존 신호가 60분 끊기면 BBS가 브리지 프로세스를 종료해 `start_bot.bat`이 다시 띄운다. 둘 다 텔레그램으로 알린다.
-- **재부팅 = 자동 복귀**: 자동 로그인(AutoAdminLogon=1, 2026-12-19 레지스트리 확인)이 켜져 있어 재부팅 뒤 시작프로그램이 두 봇을 띄운다(12-05·12-09·12-12 업데이트 재부팅 모두 약 1분 안에 복귀). 봇이 안 돌아오면 크롬 원격(서비스라 로그인 화면에서도 뜸)으로 들어가 로그인 상태부터 본다.
+- **재부팅 = 자동 복귀**: 자동 로그인(AutoAdminLogon=1, 2026-12-19 레지스트리 확인)이 켜져 있어 재부팅 뒤 시작프로그램이 두 봇을 띄운다. 봇이 안 돌아오면 크롬 원격(서비스라 로그인 화면에서도 뜸)으로 들어가 로그인 상태부터 본다.
 - **감시자 2개 = 크래시 루프**: `run.bat` 두 개가 뜨면 서로의 `bot.py`를 5분마다 죽인다. `logs/watchdog.lock` + 선행 감시자 카운트로 두 번째 인스턴스가 물러남. 진단: `logs/startup_error.txt` 꼬리 + `Get-CimInstance Win32_Process | ? CommandLine -like '*run.bat*'`.
 - **venv `python.exe`는 런처 shim**: 봇마다 프로세스가 2개(shim + 베이스 인터프리터, 생성 시각 동일)로 보인다. 중복 인스턴스 아님.
 - **`.bat` 편집 시 감시자 재기동**: cmd.exe는 배치 파일을 바이트 오프셋으로 읽으므로 실행 중 편집하면 다음 루프에서 깨진다. 편집 후 감시자 cmd + 봇을 죽이고 `run.bat`을 새로 띄울 것.
@@ -17,12 +17,13 @@
 - **재시작 폭주 알림**: 부팅 시 `utils/ops_health`가 최근 1시간 재시작 4회 이상이면 텔레그램(폭주가 이어지면 시간당 1회). 놓친 정시 알림 통지(`check_missed_windows`)도 같은 모듈(`notification_state` `ops` 카테고리로 dedupe).
 - **배포 재시작은 `logs/deploy.flag`를 먼저 터치**(`type nul > logs\deploy.flag`): 그 mtime 뒤 10분 안의 `bot start` 줄은 재시작 폭주 집계에서 빠진다. 텔레그램 `!re`는 스스로 터치한다 — 손으로 죽이고 띄울 때만 직접 한다.
 - **배포로 봇을 죽이기 전에 `logs/fanout_inflight/`에 `*.json`이 없을 때까지 기다린다**(최대 60초): 파일 하나가 진행 중인 DM 팬아웃 하나다. 남은 채로 죽으면 다음 부팅 때 `DM fan-out interrupted: <label> <done>/<total>` 텔레그램 1회(`utils/delivery.report_interrupted_fanouts`).
+- **BBS-SCV가 BBS 내부를 직접 읽는다 — 바꾸면 SCV가 조용히 틀린다**: ①`utils/loop_registry.py`를 AST로 읽어 `LoopDefinition(` 호출의 `id=`·`interval_sec=` **리터럴 키워드**만 본다(상수·위치 인자는 건너뛴다, SCV `tg_config._registry_intervals_sec`) ②로그 문구 `upstream '…' failing`/`still failing`, `logged in:`, `on_ready: reconnect detected`(SCV `cmd_digest.py`) ③`data/failure_alert_state.json`의 `alerted`와 `streaks.*.last_at` ④`logs/fanout_inflight/*.json`, `logs/deploy.flag` ⑤테이블 `loop_health`·`loop_health_daily`·`dm_failures`·구독자 테이블, 그리고 `delivery.is_quiet`·403 5회 차단 규칙의 복제본(SCV `discord_helpers.py`).
 
 ## Discord
 
 - **슬래시 커맨드 설명 확인**: `GET /applications/{id}/commands`의 `description` 필드를 본다.
 - **기동 시 `tree.sync`는 유지**(가드 `tests/test_startup_and_sync.py`). 정상 운전에서 하루 0~2회라 429 없음.
-- **시황 카드(`/bbs` 시황 버튼) 표시를 바꿨으면 데스크톱과 모바일에서 한 번씩 연다**: 표시층은 테스트로 고정하지 않으므로(2026-10-11 4라운드) 자산 목록, `MSTR` 줄과 `Gold/Silver` 정렬이 좁은 화면에서 접히는지는 사람이 본다.
+- **시황 카드(`/bbs` 시황 버튼) 표시를 바꿨으면 데스크톱과 모바일에서 한 번씩 연다**: 표시층은 테스트로 고정하지 않으므로 자산 목록과 `MSTR` 줄이 좁은 화면에서 접히는지는 사람이 본다.
 
 ## 데이터·값
 
@@ -51,4 +52,4 @@
 
 ## 의존성
 
-- `requirements.txt`는 직접 의존성만 고정하고, 전이 의존성까지 전부는 `requirements.lock`(pip freeze)이 `-c`로 묶는다(`run.bat`·`rebuild_venv.bat`). 패키지를 올리면 lock도 다시 뽑을 것. 갱신 점검은 10세션마다 규칙 점검이 같이 알린다. 올릴 때는 운영 venv가 아니라 임시 venv에서 전체 테스트를 먼저 돌리고, 봇을 멈춘 뒤 운영 venv에 설치한다(도는 중에는 `.pyd`가 잠겨 있다).
+- `requirements.txt`는 직접 의존성을 고정하고(`>=` 줄 넷은 전이 의존성의 보안 하한), 전이 의존성까지 전부는 `requirements.lock`(pip freeze)이 `-c`로 묶는다(`run.bat`·`rebuild_venv.bat`). 패키지를 올리면 lock도 다시 뽑을 것. 갱신 점검은 10세션마다 규칙 점검이 같이 알린다. 올릴 때는 운영 venv가 아니라 임시 venv에서 전체 테스트를 먼저 돌리고, 봇을 멈춘 뒤 운영 venv에 설치한다(도는 중에는 `.pyd`가 잠겨 있다).

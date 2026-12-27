@@ -19,15 +19,15 @@
 
 ## 반응성 우선
 
-정시 알림·버튼 응답은 늦추지 않는다 — 데이터가 덜 맞으면 발송을 미루는 대신 미리 받아둔 값(DB 캐시)이나 같은 발송에서 이미 쓴 값으로 맞춘다(운영자 확정 2026-12-18: 몇 분 늦게 오는 봇은 쓸 이유가 없다). 예: 코스피·코스닥 차트의 오늘 값은 카드의 KIS 값으로 덮는다(`market_fetch.pin_history_to_quote` — 패널 버튼은 5분 이내 시황 캐시만 읽고 새로 받지 않는다).
+정시 알림·버튼 응답은 늦추지 않는다 — 데이터가 덜 맞으면 발송을 미루는 대신 미리 받아둔 값(DB 캐시)이나 같은 발송에서 이미 쓴 값으로 맞춘다(운영자 확정 2026-12-18: 몇 분 늦게 오는 봇은 쓸 이유가 없다). 예: 코스피·코스닥 차트의 오늘 값은 카드의 KIS 값으로 덮는다(`market_fetch.pin_history_to_quote` — 패널 버튼은 5분 이내 시황 캐시를 읽고, 없으면 1.5초까지만 새로 받는다).
 
 ## 한 곳만 고치면 되는 지점
 
-시황 fetch는 공유 헬퍼 `market_presenters.fetch_market_extras()`로 일원화돼 있다. `/bbs` 패널의 시황 버튼과 정시 알림 루프가 같은 헬퍼를 쓰므로 MSTR 줄의 treasury fetch 로직은 **헬퍼 한 곳만** 고치면 양쪽에 반영된다.
+시황 카드의 MSTR 줄(보유량·공시) fetch는 공유 헬퍼 `market_presenters.fetch_market_extras()`로 일원화돼 있다. `/bbs` 패널의 시황 버튼과 정시 알림 루프가 같은 헬퍼를 쓰므로 MSTR 줄의 treasury fetch 로직은 **헬퍼 한 곳만** 고치면 양쪽에 반영된다.
 
 슬래시 커맨드는 `/bbs` `/bbdm` `/bbset` `/bbsync` 넷뿐이다(2026-11-02 축소, `/bbup`→`/bbdm` 개명 2026-11-10 — 코드 안 패널·버튼 키는 여전히 `bbup`). 나머지 기능은 `/bbs` 패널 버튼이 공유 함수(`_fetch_bbtt_content` 등)를 호출한다. 신규 기능은 공유 함수를 먼저 만들고 패널 버튼으로 붙인다.
 
-화면은 카드 디자인이다(`utils/cards.py`): 명령·패널 응답은 V2 카드(`card_layout`), 구독 DM은 요약 한 줄 + 임베드(`send_dms`에 `Card`) — V2 메시지는 휴대폰 푸시 미리보기가 빈칸이라서다(2026-11-02 실측).
+화면은 카드 디자인이다(`utils/cards.py`): 명령·패널 응답은 V2 카드(`card_layout`), 구독 DM은 요약 한 줄 + 임베드(`send_dms`에 `Card`; 실시간 골·카드·교체와 미국 휴장 안내는 한 줄 텍스트) — V2 메시지는 휴대폰 푸시 미리보기가 빈칸이라서다(2026-11-02 실측).
 
 ## Coding Convention
 
@@ -47,4 +47,3 @@
 
 - 운영자가 알아야 할 일은 텔레그램(BBS-SCV 봇)으로 보낸다(운영자 확정 2026-12-18) — `failure_alert`·`tg_notify`, 또는 `logger.error`(`TelegramLogHandler`가 전달). Discord DM·로그 파일만으로는 운영자에게 안 닿는다. 봇이 죽은 동안은 SCV의 `BBS bot down` 감시가 대신한다.
 - `bss.env`는 git 미포함 — 토큰은 파일을 직접 고친다.
-- Claude Code 훅 3개(`scripts/hooks/`, user 설정에 등록)의 계약·오탐 처리 → [docs/OPS.md](docs/OPS.md) "Claude Code 훅".

@@ -97,7 +97,7 @@ wscript start-bots.vbs
 |---|---|
 | `notification_state` | 이미 보낸 알림을 **다시 보낼 수 있음** (dedup 키 유실). 백업이 오래됐다면 기동 직후 중복 DM 주의 |
 | 구독자 테이블 | 백업 이후 가입/해지가 되돌아감 |
-| `loop_health` | 통계만 리셋. 동작 무관 |
+| `loop_health` | 통계 리셋. `last_run`이 과거로 돌아가 기동 직후 `ark_loop` 캐치업이 돈다(ARK DM 중복 가능) |
 | `ban_strikes` / `temp_bans` | 리셋. 남용자 사다리가 초기화됨 |
 
 중복 DM이 걱정되면 복구 직후 `notification_state`에 오늘 날짜 키를 미리 채워 넣는 것보다,

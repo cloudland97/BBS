@@ -13,7 +13,7 @@
 | `user_quiet_hours` | 분은 KST 자정 기준, `days`는 `weekday()` 숫자열. 창 안의 DM은 무음으로 간다 |
 | `dm_failures` | 403이 5회 연속이면 발송 중단, 주 1회 재시도. 구독은 건드리지 않는다 |
 | `dm_alert_messages` | 🔕 반응이 붙은 DM → 구독. 30일 보존 |
-| `notification_state` | 발송 기록. 일자 키 7일, 이벤트 키 180일 보존. 정리 예외는 `database._PRUNE_EXEMPT_CATEGORIES` |
+| `notification_state` | 발송 기록. 일자 키 7일(시황은 2일), 경기 키는 킥오프 7일 뒤, 그 밖의 이벤트 키 180일 보존. 정리 예외는 `database._PRUNE_EXEMPT_CATEGORIES` |
 | `context_snapshots` | F1 순위 기준값과 레이스 결과 정정 비교용 |
 | `loop_health` | BBS-SCV 감시가 **모든 행**을 본다. 루프를 없애면 행도 지워야 거짓 경보가 없다 |
 | `subscription_events`, `command_usage` | 90일 보존 |

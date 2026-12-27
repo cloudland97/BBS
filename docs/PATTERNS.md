@@ -60,7 +60,3 @@ import는 그 이름을 정의한 모듈에서 직접, 파일 맨 위에서 한�
 - stockcircle `?page=2&format=json`은 보유 배열이 아니라 `html` 조각과 `nextPage`를 준다.
 - 한글 이름은 `utils/ark_names_ko.json`에 추가한다. 없는 티커는 텔레그램이 한 번 알려 준다.
 - 출력이 깨지면 cathiesark 페이지 형식 → stockcircle 2페이지 JSON → `html` 조각 → `ark_stockcircle.py` 정규식 순으로 본다.
-
-## 환율 캐시
-
-smbs.biz는 자정 뒤 통화별로 순차 발행한다. 4개 통화가 다 있는 날만 하루 캐시하고, 부분·과거 값은 30분만 쓴다.

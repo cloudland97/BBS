@@ -4,7 +4,6 @@
 
 ## 화면·알림
 
-- 명령·패널 응답은 V2 카드, 구독 DM은 요약 한 줄 + 임베드. V2 메시지는 휴대폰 푸시 미리보기가 빈칸이다(2026-11-02 폰 실측).
 - 봇 임베드가 붙은 메시지는 Discord가 링크 미리보기를 펼치지 않는다. Booth 링크는 무음 후속 메시지로 따로 보낸다.
 - 구독 알림 DM마다 🔕 반응을 달고, 누르면 그 구독만 끈다(운영자 확정 2026-11-10). 환영·도움말·운영 DM에는 달지 않는다.
 - 전체 구독 해제는 확인 단계 없는 원클릭이다(의도, 변경 금지). 저장된 PUBG 닉네임도 지운다.
@@ -13,7 +12,7 @@
 
 ## 시황·ARK·금리
 
-- 시황 카드 순서는 기준금리 → 환율 → 증시 → 원자재. 지수명은 KOSPI·NASDAQ, 등락 점(🟢/🔴)은 유지(운영자 확정).
+- 시황 카드 순서는 기준금리 → 환율 → 증시 → 원자재. 지수명은 KOSPI·NASDAQ, 등락 점(🔴 상승/🔵 하락)은 유지(운영자 확정).
 - 코스피·나스닥 구독 구분은 받는 시각만 정한다. 카드는 늘 전체 시황이다.
 - 등락률을 소스가 안 주면 N/A다. 0.00%로 채우지 않는다. 가격은 KIS가 Yahoo를 이긴다.
 - 금리 조회 실패 시 회의일을 추정해 넣지 않는다 — 동결이 확정된 것처럼 보인다.
@@ -34,6 +33,6 @@
 - guardian 게이트는 fail-open이다. WARNING 로그가 유일한 흔적이다.
 - treasury의 정리 예외와 120일 공시 컷오프는 둘 다 필요하다 — 하나만 있으면 DB 복구 때 옛 공시가 다시 나간다.
 - `bot.py`는 임포트만으로 부작용이 없어야 한다. 부팅은 전부 `main()` 안.
-- HTTP는 `http_session.get_session()` 공유 세션만 쓴다(stockcircle만 `curl_cffi` 예외 — Cloudflare). 재시도 규칙은 소스마다 달라 공용으로 묶지 않는다.
-- 새 fetch는 `raise_for_status()`를 부른다. 없으면 4xx가 빈 데이터로 파싱돼 로그 없이 사라진다.
+- HTTP는 `http_session.get_session()` 공유 세션만 쓴다(stockcircle만 `curl_cffi` 예외 — Cloudflare). 단순 JSON 재시도는 `get_json_with_retry`를 쓰고, 429 대기 규칙이 따로 있는 football_data·pubg_fetch만 각자 둔다.
+- `get_json_with_retry`를 안 쓰는 새 fetch는 `raise_for_status()`를 부른다. 없으면 4xx가 빈 데이터로 파싱돼 로그 없이 사라진다.
 - Alembic autogenerate는 빈 리비전만 만든다. 리비전은 `op.execute`로 손으로 쓴다.

@@ -20,12 +20,23 @@ def strip_git_commit_heredoc(command: str) -> str:
     return command
 
 
-def read_payload() -> dict | None:
+def read_payload(hook: str) -> dict | None:
     try:
         return json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
     except Exception as e:
-        sys.stderr.write(f"[hook] {Path(__file__).name} internal error: {type(e).__name__}: {e}\n")
+        sys.stderr.write(f"[hook] {hook} internal error: {type(e).__name__}: {e}\n")
         return None
+
+
+def run(hook: str, check, field: str) -> int:
+    payload = read_payload(hook)
+    if payload is None:
+        return 0
+    code, msg = check(payload)
+    if code != 2:
+        return 0
+    log_block(hook, payload, payload.get("tool_input", {}).get(field, ""))
+    return block(msg)
 
 
 def log_block(hook: str, payload: dict, summary: str) -> None:

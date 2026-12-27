@@ -3,7 +3,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from _hook_util import block, log_block, read_payload
+from _hook_util import run
 
 # compile, not ast.parse: ast.parse accepts `return` outside a function, which only fails at compile time.
 PARSE = "import sys; p = sys.argv[1]; compile(open(p, encoding='utf-8').read(), p, 'exec')"
@@ -59,16 +59,5 @@ def check(payload: dict) -> tuple:
         return 0, None
 
 
-def main() -> int:
-    payload = read_payload()
-    if payload is None:
-        return 0
-    code, msg = check(payload)
-    if code != 2:
-        return 0
-    log_block("check_py_syntax", payload, payload.get("tool_input", {}).get("file_path", ""))
-    return block(msg)
-
-
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run("check_py_syntax", check, "file_path"))

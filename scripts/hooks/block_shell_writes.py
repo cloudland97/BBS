@@ -3,7 +3,7 @@ import shlex
 import sys
 from pathlib import Path
 
-from _hook_util import block, log_block, read_payload, strip_git_commit_heredoc
+from _hook_util import run, strip_git_commit_heredoc
 
 GUARDED = r"(?:\.md|\.py|i18n\.json)\b"
 GUARDED_EXT = re.compile(GUARDED, re.IGNORECASE)
@@ -187,16 +187,5 @@ def check(payload: dict) -> tuple:
         return 0, None
 
 
-def main() -> int:
-    payload = read_payload()
-    if payload is None:
-        return 0
-    code, msg = check(payload)
-    if code != 2:
-        return 0
-    log_block("block_shell_writes", payload, payload.get("tool_input", {}).get("command", ""))
-    return block(msg)
-
-
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run("block_shell_writes", check, "command"))

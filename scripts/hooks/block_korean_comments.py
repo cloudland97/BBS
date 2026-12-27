@@ -7,7 +7,7 @@ import tokenize
 import warnings
 from pathlib import Path
 
-from _hook_util import HANGUL, block, log_block, read_payload
+from _hook_util import HANGUL, run
 
 TRIPLE_QUOTED = re.compile(r'("""|\'\'\')(.*?)\1', re.S)
 QUOTED = re.compile(r"""("[^"\n]*"|'[^'\n]*')""")
@@ -136,16 +136,5 @@ def check(payload: dict) -> tuple:
         return 0, None
 
 
-def main() -> int:
-    payload = read_payload()
-    if payload is None:
-        return 0
-    code, msg = check(payload)
-    if code != 2:
-        return 0
-    log_block("block_korean_comments", payload, payload.get("tool_input", {}).get("file_path", ""))
-    return block(msg)
-
-
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run("block_korean_comments", check, "file_path"))

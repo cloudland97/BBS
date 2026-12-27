@@ -334,6 +334,7 @@
   "admin_guild_only": "❌ `/bbset`은 서버 채널에서만 됨",
   "admin_no_perm": "❌ 관리자만 쓸 수 있음",
   "admin_bbsync_guild_only": "❌ `/bbsync`는 서버 채널에서만 됨",
+  "admin_bbsync_done": "✅ 명령 {count}개 동기화함: {names}",
   "admin_channel_set": "✅ 이 채널을 봇 전용 채널로 설정함.\n이제 이 서버에선 {mention} 에서만 명령어 동작",
   "ark_no_history": "최근 30일 ARK 거래 이력 없음",
   "ark_count_sfx": "{n}건",

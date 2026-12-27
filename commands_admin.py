@@ -95,7 +95,8 @@ def setup_admin(bot) -> None:
             names = [c.name for c in synced]
             logger.info("bbsync: synced %d commands: %s", len(names), names)
             await interaction.followup.send(
-                f"Synced {len(names)} commands: {', '.join(names)}", ephemeral=True
+                _t("admin_bbsync_done").format(count=len(names), names=", ".join(names)),
+                ephemeral=True,
             )
         except Exception as e:
             logger.error("bbsync failed: %s %s", type(e).__name__, e)

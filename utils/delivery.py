@@ -435,6 +435,7 @@ async def _fan_out(
     source: str | None,
     content: bytes,
 ) -> int:
+    fan_out_since = time.monotonic()
     digest = _alert_digest(label, content)
     dm_cache = _ensure_dm_cache()
     _ensure_forbidden_cache()
@@ -573,7 +574,13 @@ async def _fan_out(
                 marker.unlink(missing_ok=True)
             except OSError as e:
                 logger.warning("fanout marker delete failed (%s): %s", marker.name, e)
-    logger.info("DM fan-out sent %d/%d (%s)", delivered, len(uids), label)
+    logger.info(
+        "DM fan-out sent %d/%d (%s) in %.1fs",
+        delivered,
+        len(uids),
+        label,
+        time.monotonic() - fan_out_since,
+    )
     _count_gather_errors(results, label, failed_types)
     if failed_types:
         # Not record_failure: the next subscriber's success would announce a false recovery.

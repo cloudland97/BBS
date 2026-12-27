@@ -67,7 +67,8 @@ async def _cmd_bbup(interaction: discord.Interaction) -> None:
         view = await asyncio.wait_for(asyncio.shield(task), 2.0)
     except TimeoutError:
         await interaction.response.defer(ephemeral=True, thinking=True)
-        await interaction.followup.send(view=await task, ephemeral=True)
+        view = await task
+        view.message = await interaction.followup.send(view=view, ephemeral=True)
         return
     await interaction.response.send_message(view=view, ephemeral=True, delete_after=_TTL)
 

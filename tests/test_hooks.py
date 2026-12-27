@@ -126,6 +126,8 @@ class TestBlockKoreanComments:
             f'    except OSError as e:\n        self.logger.error(\n            "{KO}: %s", e\n        )\n',
             f'    else:\n        logger.info(\n            "{KO}",\n',
             f'def f():\n    "{KO}"\n    return 1\n',
+            f'logger.info("{KO}',
+            f'x = "a\\"#"; logger.info("{KO}")\n    else:\n',
         ],
     )
     def test_multi_line_log_call_and_plain_docstring_are_blocked(self, fragment):
@@ -137,6 +139,8 @@ class TestBlockKoreanComments:
             f'"{KO}"',
             f'    else:\n        logger.info(\n            "sent"\n        )\n        name = "{KO}"\n',
             f'logger.info("sent")\nNAMES = {{"a": "{KO}"}}\n',
+            f'logger.info("sent"); name = "{KO}"\n',
+            f'HINT = "logger.info(x) {KO}"\n',
         ],
     )
     def test_korean_data_strings_pass(self, fragment):

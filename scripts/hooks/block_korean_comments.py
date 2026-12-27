@@ -10,7 +10,7 @@ from pathlib import Path
 from _hook_util import HANGUL, run
 
 TRIPLE_QUOTED = re.compile(r'("""|\'\'\')(.*?)\1', re.S)
-QUOTED = re.compile(r"""("[^"\n]*"|'[^'\n]*')""")
+QUOTED = re.compile(r"""("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')""")
 LOG_NAMES = ("logger", "logging", "log")
 LOG_METHODS = ("debug", "info", "warning", "error", "critical", "exception")
 LOG_CALL = re.compile(rf"\b(?:{'|'.join(LOG_NAMES)})\.(?:{'|'.join(LOG_METHODS)})\(")
@@ -90,7 +90,9 @@ def _scan_log_calls(text: str) -> list:
                 elif HANGUL.search(tok.string):
                     hits.append((first_line + tok.start[0], tok.string.strip()[:60]))
         except (tokenize.TokenError, SyntaxError):
-            continue
+            line = text[m.start() :].split("\n", 1)[0]
+            if HANGUL.search(line):
+                hits.append((first_line + 1, line.strip()[:60]))
     return hits
 
 
@@ -101,9 +103,6 @@ def find_hits(text: str, whole_file: bool = True) -> list:
         hits = _scan_fallback(text)
     tree = _parse(text)
     hits += _scan_log_calls(text) if tree is None else _scan_ast(tree, whole_file)
-    for lineno, line in enumerate(text.split("\n"), start=1):
-        if LOG_CALL.search(line) and HANGUL.search(line):
-            hits.append((lineno, line.strip()[:60]))
     return sorted(set(hits))
 
 

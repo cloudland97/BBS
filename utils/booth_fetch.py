@@ -9,7 +9,7 @@ from utils import failure_alert
 from utils.cache import SingleFlight, TTLCache, TTLKeyCache
 from utils.database import get_db
 from utils.db_storage import latest_notification_time, make_subscriber_crud
-from utils.http_session import get_json_with_retry, get_session
+from utils.http_session import BROWSER_HEADERS, get_json_with_retry, get_session
 
 logger = logging.getLogger(__name__)
 
@@ -17,13 +17,7 @@ logger = logging.getLogger(__name__)
 # Events come oldest-first; eventId ("sha256:...") is the dedup key and carries no ISO
 # timestamp, so only the 180-day age prune ever removes it.
 _FEED_API = "https://wasans.cloud/api/booth-signal/v1/events?limit=100"
-_HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-    ),
-    "Accept": "application/json",
-}
+_HEADERS = {**BROWSER_HEADERS, "Accept": "application/json"}
 
 _events_cache = TTLCache(ttl=300)
 

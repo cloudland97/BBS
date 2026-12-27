@@ -38,7 +38,6 @@ _news_cache = TTLCache(ttl=300)
 
 def strip_markup(text: str, limit: int = 300) -> str:
     text = re.sub(r"<[^>]+>", " ", text or "")
-    text = re.sub(r"\[/?[a-zA-Z*][^\]]*\]", " ", text)
     text = re.sub(r"\s+", " ", html.unescape(text)).strip()
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 

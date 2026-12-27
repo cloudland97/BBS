@@ -6,7 +6,7 @@ import aiohttp
 from utils import failure_alert
 from utils.cache import TTLCache
 from utils.db_storage import make_subscriber_crud
-from utils.http_session import get_json_with_retry
+from utils.http_session import BROWSER_HEADERS, get_json_with_retry
 
 logger = logging.getLogger(__name__)
 
@@ -21,11 +21,7 @@ _POST_URL = "https://forum.nexon.com/bluearchive/board_view?board=1039&thread={t
 # The forum API returns HTTP 500 unless the request fully mimics the browser's same-origin XHR:
 # the anti-bot gate checks Origin / Sec-Fetch-*, and UA+Referer+XHR alone is NOT reliably enough.
 _HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-    ),
-    "Accept": "application/json, text/plain, */*",
+    **BROWSER_HEADERS,
     "Accept-Language": "ko-KR,ko;q=0.9,en;q=0.8",
     "X-Requested-With": "XMLHttpRequest",
     "Origin": "https://forum.nexon.com",

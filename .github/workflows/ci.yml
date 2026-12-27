@@ -17,13 +17,11 @@ jobs:
           python-version: "3.14"
           cache: "pip"
       - name: Install ruff
-        run: pip install ruff~=0.15 -c requirements.lock
+        run: pip install -r requirements-dev.txt -c requirements.lock
       - name: Lint (ruff)
         run: ruff check .
       - name: Format (ruff)
         run: ruff format --check .
-      - name: Syntax check
-        run: python -c "import glob; [compile(open(f,encoding='utf-8').read(), f, 'exec') for f in glob.glob('**/*.py',recursive=True) if '.venv' not in f and 'site-packages' not in f]; print('Syntax OK')"
 
   test:
     runs-on: ubuntu-latest

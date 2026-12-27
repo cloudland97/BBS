@@ -256,7 +256,7 @@ async def fetch_kis_indices() -> dict[str, MarketQuote]:
     }
 
 
-_KIS_TARGETS = (("0001", "^KS11"), ("1001", "^KQ11"))
+_KIS_TARGETS = (("0001", "^KS11"),)
 
 
 async def _fetch_live_indices() -> dict[str, MarketQuote]:

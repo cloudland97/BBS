@@ -113,7 +113,6 @@ RATE_LIMIT = 8
 MARKET_YF_SYMBOLS = [
     "^IXIC",
     "^KS11",
-    "^KQ11",
     "GC=F",
     "SI=F",
     "CL=F",

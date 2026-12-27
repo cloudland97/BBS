@@ -47,7 +47,7 @@
 
 ## 비밀
 
-- 로컬 `backup/pre-squash-full-history` 브랜치(양 레포)는 스쿼시 전 전체 이력 — **절대 push 금지**(제3자 PII·개인 수집기 포함). `git push --all` 쓰지 말 것.
+- 로컬 `backup/pre-squash-full-history` 브랜치(양 레포)와 `archive/full-history`(비공개 `archive` 원격에만 있음)는 공개 전 전체 이력 — **공개 저장소(`origin`)로 절대 push 금지**(제3자 PII·개인 수집기 포함). `git push --all` 쓰지 말 것.
 - SCV 로깅 필터가 `bot<TOKEN>` 상시 마스킹.
 
 ## 의존성

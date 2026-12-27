@@ -14,7 +14,7 @@ URL·파라미터·타임아웃은 각 fetch 모듈에 있다. 여기에는 상�
 | OpenF1 | F1 세션 결과 | 세션 30분 전~종료 30분 뒤 401(무료 티어). 예선의 `duration`은 [Q1, Q2, Q3] |
 | F1DB (**CC BY 4.0 — 출처 표기 의무**) | F1 서킷 카드 | 새 릴리스 때만 받는다 |
 | arkfunds / cathiesark / stockcircle | ARK | [PATTERNS.md](PATTERNS.md#ark-notes) |
-| 한국투자증권 OpenAPI | 코스피·코스닥 지수 | 평일 08:50~17:00에만 폴링, 그 밖에는 마지막 종가. Yahoo와 5% 넘게 벌어지면 텔레그램(채택은 KIS) |
+| 한국투자증권 OpenAPI | 코스피 지수 | 평일 08:50~17:00에만 폴링, 그 밖에는 마지막 종가. Yahoo와 5% 넘게 벌어지면 텔레그램(채택은 KIS) |
 | Naver Finance | 투자자별 매매동향 | 개장 직후 전부 0은 거래 없음이다. 당일 값은 18:00까지 움직인다 |
 | Yahoo Finance | 지수·종목·차트 | `chartPreviousClose`는 2세션 전 값이라 못 쓴다. `=F` 연속 선물은 롤오버 날 옛 계약 종가가 섞여 근월물을 직접 읽는다 |
 | CoinGecko | 코인 시세, 기업 BTC 보유량 | |

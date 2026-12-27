@@ -319,7 +319,7 @@ _MARKET_TTL_S = 60
 _market_cache = TTLCache(_MARKET_TTL_S)
 _market_flight = SingleFlight()
 
-_KIS_PINNED_SYMBOLS = frozenset({"^KS11", "^KQ11"})
+_KIS_PINNED_SYMBOLS = frozenset({"^KS11"})
 _PINNED_QUOTE_MAX_AGE_SEC = 300
 
 

@@ -121,7 +121,6 @@ async def _fetch_fed_rate_from_fomc() -> tuple[float, float, str] | None:
                 fetch_errors.append("calendar page without meeting links")
             return None
 
-        # Newest first, three at a time, until the run of the current rate ends.
         # Every release must arrive and parse: a gap could hide the decision itself.
         rates: list[tuple[float, str]] = []
         for start in range(0, min(len(date_codes), _FOMC_MAX_RELEASES), 3):

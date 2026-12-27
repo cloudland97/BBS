@@ -436,7 +436,6 @@ async def _kma_fetch_base(
                     except (ValueError, TypeError):
                         continue
                     result.setdefault(cat.lower(), num)
-                    # The rest of the day: the highest chance and the first wet slot.
                     if cat == "POP":
                         result["day_pop"] = max(num, result.get("day_pop", 0))
                     elif cat == "PTY" and num and (not wet_at or ftime < wet_at):

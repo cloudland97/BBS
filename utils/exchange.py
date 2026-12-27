@@ -15,7 +15,6 @@ from utils.market_assets import EXRATE_SPEC
 # still be served to the next morning's briefing.
 _exrate_cache = TTLKeyCache(86400)
 
-# How long a fallback (older day's rates, or a partial page) is served.
 _FALLBACK_TTL_SEC = 1800.0
 # Short, so the 09:00 card picks up today's rates soon after an outage ends.
 _OUTAGE_TTL_SEC = 120.0

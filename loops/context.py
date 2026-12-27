@@ -34,7 +34,6 @@ def alert_window_ok(
 
 
 def within_catchup_horizon(now: datetime, hour: int, minute: int, until_hm: str) -> bool:
-    """True once the alert window has closed but *now* is still at or before *until_hm* the same day."""
     alert_dt = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
     until_hour, until_minute = (int(part) for part in until_hm.split(":"))
     until_dt = now.replace(hour=until_hour, minute=until_minute, second=0, microsecond=0)

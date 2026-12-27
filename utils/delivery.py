@@ -389,8 +389,7 @@ async def send_dms(
     label: str,
     source: str | None = None,
 ) -> int:
-    """DM each uid concurrently, retrying 429, 5xx and network errors.
-    source adds the mute reaction to the last part.
+    """source adds the mute reaction to the last part.
     Returns the number of uids delivered to; per-user failures are swallowed ("no raise" != "delivered").
     """
     if not uids:

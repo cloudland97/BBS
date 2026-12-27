@@ -559,9 +559,8 @@ def _check_date_list(source: str, dates, today: _date, detail_key: str) -> None:
         failure_alert.record_success(source)
 
 
-# A rate change is breaking news only while it is actually new. Both sources
-# report the decision date as YY.MM.DD; anything older than this is history the
-# subscriber has already lived through, so it is recorded but never DM'd.
+# Both sources report the decision date as YY.MM.DD; a change older than this is
+# recorded but never DM'd.
 _RATE_MAX_AGE_DAYS = 7
 
 

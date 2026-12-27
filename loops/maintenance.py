@@ -7,7 +7,7 @@ import sqlite3
 import subprocess
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from discord.ext import tasks
@@ -32,6 +32,7 @@ from utils.i18n import t as _t
 from utils.loop_registry import check_loop_health, get_definition, register, running_loop_ids
 
 logger = logging.getLogger(__name__)
+_STARTED_AT = datetime.now(timezone.utc)
 
 _KEEP_ALIVE_WARN_AFTER_S = 2 * 2 * 60
 
@@ -52,7 +53,9 @@ _bridge_down_since: float | None = None
 
 def _log_loop_health() -> list[tuple[str, str]] | None:
     try:
-        issues = check_loop_health(running_loop_ids(), database.load_loop_last_runs())
+        issues = check_loop_health(
+            running_loop_ids(), database.load_loop_last_runs(), started_at=_STARTED_AT
+        )
     except Exception as e:
         logger.warning("loop health check failed: %s %s", type(e).__name__, e)
         return None
@@ -253,6 +256,9 @@ async def wal_checkpoint_loop():
 
 
 def setup(ctx: "LoopContext") -> None:
+    # Here, not at import: a slow login would otherwise count as time the loops stood still.
+    global _STARTED_AT
+    _STARTED_AT = datetime.now(timezone.utc)
     register(wal_checkpoint_loop, get_definition("wal_checkpoint_loop"))
 
     bot = ctx.bot

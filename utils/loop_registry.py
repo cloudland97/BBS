@@ -229,6 +229,7 @@ def stale_threshold_sec(definition: LoopDefinition) -> int:
 def check_loop_health(
     running_loop_ids: set[str],
     last_runs: dict[str, datetime] | None = None,
+    started_at: datetime | None = None,
 ) -> list[dict]:
     issues = []
     now = datetime.now(timezone.utc)
@@ -247,9 +248,12 @@ def check_loop_health(
         last = last_runs.get(defn.id)
         if last is None:
             continue
+        # After an outage every row predates this process: time spent down is not a stalled loop,
+        # and paging for it uses up the loop's one page of the day.
+        since = last if started_at is None else max(last, started_at)
         threshold = stale_threshold_sec(defn)
         age = int((now - last).total_seconds())
-        if age > threshold:
+        if (now - since).total_seconds() > threshold:
             issues.append(
                 {
                     "id": defn.id,

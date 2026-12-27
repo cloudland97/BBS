@@ -1,10 +1,10 @@
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 from config import KST
 from tests.fakes import FakeInteraction
-from utils.loop_registry import missed_daily_loops
+from utils.loop_registry import LOOP_REGISTRY, check_loop_health, missed_daily_loops
 
 
 class _Tree:
@@ -121,3 +121,16 @@ def test_a_stale_last_run_is_reported_missed():
     last_runs = {"ark_loop": datetime(2026, 9, 8, 11, 0, tzinfo=timezone.utc)}
     now = datetime(2026, 9, 9, 20, 22, tzinfo=KST)
     assert missed_daily_loops(now, last_runs) == ["ark_loop"]
+
+
+def test_time_spent_down_is_not_a_stalled_loop():
+    now = datetime.now(timezone.utc)
+    ids = {defn.id for defn in LOOP_REGISTRY}
+    last_runs = {"notify_loop": now - timedelta(minutes=33)}
+
+    def stale(**kw):
+        return [i["id"] for i in check_loop_health(ids, last_runs, **kw)]
+
+    assert stale() == ["notify_loop"]
+    assert stale(started_at=now - timedelta(seconds=6)) == []
+    assert stale(started_at=now - timedelta(minutes=20)) == ["notify_loop"]

@@ -19,7 +19,7 @@ import는 그 이름을 정의한 모듈에서 직접, 파일 맨 위에서 한�
 
 ## 재사용할 것
 
-- 캐시는 `cache.py`의 `TTLCache`/`TTLKeyCache`. 수동 `(data, ts)` 튜플 금지.
+- 캐시는 `cache.py`의 `TTLCache`/`TTLKeyCache`. 수동 `(data, ts)` 튜플 금지(키별로 묵은 값을 계속 내줘야 하는 `market_views._history_cache`·`spurs_presenters._fd_snapshot` 둘만 예외 — `TTLKeyCache`는 만료된 값을 못 준다).
 - 외부 소스의 숫자는 `formatters.as_number`로 읽는다 — AQICN 등이 숫자 자리에 `"-"`를 보낸다. 축약 표시는 `abbrev_count`.
 - View·Modal은 `ui_helpers`의 `BotLayoutView`/`BotView`/`BotModal`을 상속한다. `discord.ui`를 직접 상속하면 남용 방어 게이트가 빠진다.
 - DB는 `with get_db() as conn:`, 스키마 변경은 Alembic과 `database.SCHEMA` 둘 다.

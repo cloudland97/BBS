@@ -10,6 +10,7 @@ from utils.db_storage import (
     mark_notification_sent,
     notification_keys_with_prefix,
 )
+from utils.i18n import t as _t
 from utils.loop_registry import ALERT_WINDOW_MINUTES, LOOP_REGISTRY, AlertWindow
 from utils.market_calendar import (
     _us_half_days,
@@ -189,9 +190,9 @@ async def check_restart_storm(log_path, now: datetime | None = None) -> None:
     if not mark_notification_sent("ops", f"restart_storm:{now.strftime('%Y-%m-%d-%H')}"):
         return
     await _notify(
-        "⚠️ <b>Bot restart storm</b>\n"
-        f"Restarted <b>{count}</b> times in the last {RESTART_STORM_WINDOW_MIN} minutes.\n"
-        f"Time: {now.strftime('%m-%d %H:%M KST')}"
+        _t("tg_restart_storm").format(
+            minutes=RESTART_STORM_WINDOW_MIN, count=count, time=now.strftime("%m-%d %H:%M KST")
+        )
     )
 
 
@@ -242,9 +243,8 @@ async def check_missed_windows(now: datetime | None = None) -> list[str]:
     if not fresh:
         return missed
     await _notify(
-        "\U0001f4ed <b>Alert windows missed while offline</b>\n"
-        f"Missed: <code>{', '.join(fresh)}</code>\n"
-        f"Time: {now.strftime('%m-%d %H:%M KST')}\n"
-        "These are not resent."
+        _t("tg_missed_windows").format(
+            labels=", ".join(fresh), time=now.strftime("%m-%d %H:%M KST")
+        )
     )
     return missed

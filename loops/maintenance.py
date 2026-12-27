@@ -230,18 +230,15 @@ async def wal_checkpoint_loop():
         failure_alert.record_success("Loop health check")
     if paged:
         lines = "\n".join(html.escape(text) for _, text in paged)
-        if not await tg_notify._send(f"🛑 <b>Loops down</b>\n{lines}\nTime: {now_txt}"):
+        if not await tg_notify._send(_t("tg_loops_down").format(lines=lines, time=now_txt)):
             for key, _ in paged:
                 clear_notification_sent("ops", key)
     page_due, killed = await asyncio.to_thread(_bridge_page_due)
     if killed:
-        await tg_notify._send("⚠️ <b>Telegram bridge</b>\n" + _t("tg_bridge_killed"))
+        await tg_notify._send(_t("tg_bridge_title") + _t("tg_bridge_killed"))
     if page_due:
         sent = await tg_notify._send(
-            "⚠️ <b>Telegram bridge down</b>\n"
-            "BBS-SCV bridge not running or its heartbeat stalled "
-            f"for {_BRIDGE_DOWN_AFTER_S // 60}+ min.\n"
-            f"Time: {now_txt}"
+            _t("tg_bridge_down").format(minutes=_BRIDGE_DOWN_AFTER_S // 60, time=now_txt)
         )
         if not sent:
             clear_notification_sent("ops", _bridge_key())

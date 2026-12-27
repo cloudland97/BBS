@@ -221,20 +221,18 @@ async def _post(text: str, preview: bool) -> bool | None:
 
 
 async def notify_lockdown(reason: str, duration_min: int) -> None:
-    now_kst = datetime.now(KST)
-    text = (
-        f"🔒 <b>LOCKDOWN ACTIVATED</b>\n"
-        f"Reason: <code>{html.escape(reason)}</code>\n"
-        f"Duration: {duration_min} min (auto-unlock)\n"
-        f"Whitelist: guild bypass active\n"
-        f"Time: {now_kst.strftime('%H:%M:%S KST')}"
+    await _send(
+        _t("tg_lockdown").format(
+            reason=html.escape(reason),
+            minutes=duration_min,
+            time=datetime.now(KST).strftime("%H:%M:%S KST"),
+        )
     )
-    await _send(text)
 
 
 async def notify_missing_ko_names(items: list[tuple[str, str]]) -> bool:
     lines = "\n".join(f"<code>{html.escape(pid)}</code> {html.escape(name)}" for pid, name in items)
-    return await _send(f"🇰🇷 <b>Korean name missing (utils/kor_nt_names_espn.json)</b>\n{lines}")
+    return await _send(f"🇰🇷 <b>{_t('tg_ko_name_missing')}</b>\n{lines}")
 
 
 async def notify_missing_ark_names(tickers: list[str]) -> bool:
@@ -243,11 +241,7 @@ async def notify_missing_ark_names(tickers: list[str]) -> bool:
 
 
 async def notify_f1_ics_stale(first_session: str) -> bool:
-    return await _send(
-        "🏎 <b>F1 ICS has no upcoming sessions</b>\n"
-        f"OpenF1 lists one at <code>{html.escape(first_session)}</code>.\n"
-        "Update <code>F1_ICS_URL</code> in bss.env and restart the bot."
-    )
+    return await _send(_t("tg_f1_ics_stale").format(first=html.escape(first_session)))
 
 
 _DM_FWD_WINDOW_SEC = 60
@@ -269,31 +263,32 @@ async def notify_user_dm(user_id: int, user_name: str, content: str) -> None:
     _dm_fwd_times.append((now, user_id))
     dropped, _dm_fwd_dropped = _dm_fwd_dropped, 0
 
-    now_kst = datetime.now(KST)
     # Cut before escaping: escaping can grow text 6x, and a cut entity breaks the HTML.
     body = html.escape(content[:600]) + ("…" if len(content) > 600 else "")
-    text = (
-        f"💬 <b>User DM</b>\n"
-        f"From: {html.escape(user_name)} (<code>{user_id}</code>)\n"
-        f"Time: {now_kst.strftime('%m-%d %H:%M KST')}\n"
-        f"<blockquote>{body}</blockquote>"
+    text = _t("tg_user_dm").format(
+        name=html.escape(user_name),
+        uid=user_id,
+        time=datetime.now(KST).strftime("%m-%d %H:%M KST"),
+        body=body,
     )
     if dropped:
-        text += f"\n(+{dropped} more DMs not forwarded; see the user_dm table)"
+        text += _t("tg_user_dm_dropped").format(n=dropped)
     await _send(text, preview=False)
 
 
 async def notify_temp_ban(user_id: int, duration_sec: int, strike: int) -> None:
-    now_kst = datetime.now(KST)
-    dur = f"{duration_sec // 3600} h" if duration_sec >= 3600 else f"{duration_sec // 60} min"
-    text = (
-        f"🚨 <b>Temp Ban</b>\n"
-        f"User: <code>{user_id}</code>\n"
-        f"Reason: Rate limit exceeded (strike {strike} in 48h)\n"
-        f"Duration: {dur}\n"
-        f"Time: {now_kst.strftime('%H:%M:%S KST')}"
+    if duration_sec >= 3600:
+        duration = _t("tg_duration_hours").format(n=duration_sec // 3600)
+    else:
+        duration = _t("tg_duration_minutes").format(n=duration_sec // 60)
+    await _send(
+        _t("tg_temp_ban").format(
+            uid=user_id,
+            strike=strike,
+            duration=duration,
+            time=datetime.now(KST).strftime("%H:%M:%S KST"),
+        )
     )
-    await _send(text)
 
 
 _COOLDOWN_SEC = 300

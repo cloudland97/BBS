@@ -19,6 +19,7 @@ import discord
 from config import KST
 from utils import tg_notify
 from utils.database import get_db
+from utils.i18n import t as _t
 
 if TYPE_CHECKING:
     from utils.cards import Card
@@ -344,12 +345,11 @@ async def report_interrupted_fanouts() -> int:
             )
         except Exception:
             started = "?"
-        text = (
-            f"DM fan-out interrupted: {html.escape(str(state.get('label', '?')))} "
-            f"{state.get('done', '?')}/{state.get('total', '?')} recipients reached "
-            f"(started {started})"
+        label, done, total = (state.get(k, "?") for k in ("label", "done", "total"))
+        logger.warning("DM fan-out interrupted: %s %s/%s (started %s)", label, done, total, started)
+        text = _t("tg_fanout_interrupted").format(
+            label=html.escape(str(label)), done=done, total=total, started=started
         )
-        logger.warning("%s", text)
         if not await tg_notify._send(text):
             continue
         try:

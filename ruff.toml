@@ -2,25 +2,18 @@ exclude = [".venv", "__pycache__", "site-packages"]
 line-length = 100
 
 [lint]
-# S110/S112: except Exception with a bare pass/continue. TID251: the banned calls listed below.
-select = ["E", "F", "W", "S110", "S112", "TID251"]
-# E501: line-too-long — handled by formatter / not enforced
-# F401 (unused import) is enforced; re-export hubs are exempted per file below.
-# E402: module-level-import-not-at-top — circular-import avoidance requires late imports
-# E701: multiple statements on one line (colon)
-# E702: multiple statements on one line (semicolon)
-# E731: lambda assignment
-# E741: ambiguous variable name
-ignore = ["E501", "E402", "E701", "E702", "E731", "E741"]
+# I: import order. S110/S112: except Exception with a bare pass/continue. TID251: the banned calls listed below.
+select = ["E", "F", "W", "I", "S110", "S112", "TID251"]
+# E501: line length is the formatter's job. E741: short loop names such as `l`.
+ignore = ["E501", "E741"]
 
 [lint.per-file-ignores]
-"utils/__init__.py" = ["F401"]  # re-export hub — unused imports are intentional
-"utils/treasury_sec.py" = ["F401"]  # re-export layer
-"utils/feed.py" = ["F401"]  # re-export layer
-"utils/storage.py" = ["F401"]  # re-export layer
-"utils/*.py" = ["E402"]  # circular-import avoidance requires late imports
 # E402: conftest stubs must run before imports
 "tests/*.py" = ["E402", "S110", "S112", "TID251"]
+
+[lint.isort]
+# The repo's alembic/ directory would otherwise make ruff sort the alembic package as first-party.
+known-third-party = ["alembic"]
 
 [lint.flake8-tidy-imports.banned-api]
 "os.replace".msg = "Use utils.storage.save_json (atomic write with retry while Windows holds the file)."

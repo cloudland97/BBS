@@ -1,8 +1,9 @@
 import asyncio
 from unittest.mock import patch
 
-from utils import market_fetch as mf, market_rates as mr
 from tests.fakes import HttpSession
+from utils import market_fetch as mf
+from utils import market_rates as mr
 
 
 def _chart(closes, price):

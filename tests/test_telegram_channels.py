@@ -5,7 +5,6 @@ from types import SimpleNamespace
 import discord
 import pytest
 
-from utils.subscriptions import turn_off_subscription
 from tests.fakes import LoopCtx
 from utils import subscriptions
 from utils.db_storage import (
@@ -19,6 +18,7 @@ from utils.market_fetch import (
     get_market_subscriber_mode,
     is_kr_brief_on,
 )
+from utils.subscriptions import turn_off_subscription
 from utils.telegram_format import clean_transfer_text, is_spurs_transfer
 
 _DEAL = "🚨⚪️ Tottenham agree deal to sign the winger, here we go!"

@@ -239,9 +239,8 @@ async def _step_restart_storm():
 
 
 async def _step_alembic():
-    from alembic.config import Config as _AlembicCfg
-
     from alembic import command as _alembic_cmd
+    from alembic.config import Config as _AlembicCfg
 
     _ini = str(Path(__file__).parent / "alembic.ini")
     await asyncio.to_thread(_alembic_cmd.upgrade, _AlembicCfg(_ini), "head")

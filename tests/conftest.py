@@ -1,8 +1,8 @@
-import sys
+import datetime as _datetime
 import os
 import pathlib
+import sys
 import types
-import datetime as _datetime
 
 discord_stub = types.ModuleType("discord")
 discord_stub.Intents = type("Intents", (), {"default": classmethod(lambda cls: cls())})

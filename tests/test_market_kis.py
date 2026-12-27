@@ -22,8 +22,8 @@ class TestTokenRedaction:
         _reset()
 
     def test_a_freshly_issued_token_is_registered_for_masking(self):
-        import tempfile
         import os
+        import tempfile
 
         path = os.path.join(tempfile.mkdtemp(), "kis_token.json")
         payload = {"access_token": "tok-abcdefghijkl", "expires_in": 86400}
@@ -43,8 +43,8 @@ class TestTokenRedaction:
         assert "tok-abcdefghijkl" in registered
 
     def test_a_token_restored_from_disk_is_registered_too(self):
-        import tempfile
         import os
+        import tempfile
 
         path = os.path.join(tempfile.mkdtemp(), "kis_token.json")
         expires = (datetime.now(KST) + timedelta(hours=5)).isoformat()

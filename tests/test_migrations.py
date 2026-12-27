@@ -20,20 +20,28 @@ def _upgrade_head(db_path: Path) -> subprocess.CompletedProcess:
     )
 
 
-def test_upgrade_head_succeeds_on_empty_database(tmp_path):
+def _columns(conn: sqlite3.Connection) -> dict[str, set[str]]:
+    tables = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'"
+        " AND name NOT LIKE 'sqlite_%' AND name != 'alembic_version'"
+    )
+    return {
+        t: {r[1] for r in conn.execute(f"PRAGMA table_info({t})")} for (t,) in tables.fetchall()
+    }
+
+
+def test_upgrade_head_builds_the_schema_the_code_declares(tmp_path):
+    from utils.database import SCHEMA
+
     fresh_db = tmp_path / "fresh.db"
     result = _upgrade_head(fresh_db)
     assert result.returncode == 0, f"alembic upgrade head failed:\n{result.stderr}"
 
-    conn = sqlite3.connect(fresh_db)
+    migrated = sqlite3.connect(fresh_db)
+    declared = sqlite3.connect(tmp_path / "declared.db")
     try:
-        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        declared.executescript(SCHEMA)
+        assert _columns(migrated) == _columns(declared)
     finally:
-        conn.close()
-    assert {
-        "treasury_subscribers",
-        "bluearchive_subscribers",
-        "booth_subscribers",
-        "context_snapshots",
-        "dm_failures",
-    } <= tables
+        migrated.close()
+        declared.close()

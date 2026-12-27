@@ -41,7 +41,7 @@
 
 ## 테스트
 
-- 테스트에서 실 DB는 `tests/conftest.py` autouse 가드가, `bss.env` 로드는 같은 파일의 dotenv 스텁이 막는다. 실제 텔레그램 토큰은 같은 파일이 `TG_ENV_PATH`를 빈 장치로 돌려 읽지 않고, 토큰이 들어오면 autouse 픽스처가 모든 테스트를 실패시킨다. 네트워크는 aiohttp 스텁이 막는다. `_startup`을 실행하는 테스트의 `tg_notify._send` 스텁은 이중 안전장치로 남겨 둔다.
+- 테스트에서 실 DB는 `tests/conftest.py` autouse 가드가, `bss.env` 로드는 같은 파일의 dotenv 스텁이 막는다. 실제 텔레그램 토큰은 같은 파일이 `TG_ENV_PATH`를 빈 장치로 돌려 읽지 않고, 토큰이 들어오면 autouse 픽스처가 모든 테스트를 실패시킨다. 네트워크는 aiohttp 스텁이 막는다(`curl_cffi`를 쓰는 stockcircle fetch는 스텁이 없다 — 그 함수를 부르는 테스트를 쓰면 직접 막는다). `_startup`을 실행하는 테스트의 `tg_notify._send` 스텁은 이중 안전장치로 남겨 둔다.
 - **실 DB는 `utils/database._guard_live_db`가 지킨다** — `bot.py` 외 프로세스의 접근을 거부한다(우회 `BBS_ALLOW_LIVE_DB=1`). 재현은 pytest 안에서, 또는 `DB_PATH`를 임시 파일로 돌려서.
 - **DB 가드는 실패 알림을 못 막는다.** `logs/*.py` 같은 일회용 렌더·시뮬 스크립트는 `utils.failure_alert`의 `record_failure`·`record_success`·`_save_state`를 루프 모듈 import 전에 스텁한다 — 안 하면 실 `data/failure_alert_state.json`에 기록되고 운영자에게 가짜 실패·회복 알림이 나간다.
 

@@ -190,7 +190,10 @@ def _edgar(entries, parsed):
     async def _subs(session, cik, cache):
         return _submissions(entries)
 
+    fetched_docs: list[str] = []
+
     async def _text(session, cik_num, acc_nodash, filename):
+        fetched_docs.append(acc_nodash)
         return "BTC Update " + acc_nodash[-2:]
 
     with (
@@ -199,7 +202,7 @@ def _edgar(entries, parsed):
         patch.object(tef, "_fetch_text", _text),
         patch.object(tef, "_parse_strategy_btc", lambda t: parsed[t.split()[-1]]),
     ):
-        yield
+        yield fetched_docs
 
 
 def _poll_and_claim():
@@ -211,8 +214,9 @@ def _poll_and_claim():
 
 
 def test_old_filings_are_skipped_when_a_cutoff_is_set():
-    with _edgar([_entry("0001-25-000001", 400)], {"01": _buy(100, 2)}):
+    with _edgar([_entry("0001-25-000001", 400)], {"01": _buy(100, 2)}) as fetched_docs:
         assert _poll_and_claim() == []
+        assert fetched_docs == []
 
 
 def test_failed_index_leaves_filing_unmarked_and_next_poll_alerts_once():

@@ -18,23 +18,24 @@ class HttpResponse:
         return None
 
     async def json(self, content_type=None):
+        assert not isinstance(self._body, str), "the code read a text body as JSON"
         return self._body
 
     async def text(self):
+        assert isinstance(self._body, str), "the code read a JSON body as text"
         return self._body
 
 
 class HttpSession:
-    def __init__(self, respond):
+    def __init__(self, respond, *, method="get"):
         self._respond = respond if callable(respond) else lambda _url, **_kw: respond
         self.calls = []
+        setattr(self, method, self._request)
 
-    def get(self, url, **kwargs):
+    def _request(self, url, **kwargs):
         self.calls.append((url, kwargs))
         body = self._respond(url, **kwargs)
         return body if isinstance(body, HttpResponse) else HttpResponse(body)
-
-    post = get
 
 
 class LoopCtx:

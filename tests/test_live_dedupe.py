@@ -37,7 +37,7 @@ class TestLiveDedupe:
             return b""
 
         async def _no_kor():
-            return []
+            raise RuntimeError("espn down")
 
         async def _events(_kickoff):
             return list(self.feed)

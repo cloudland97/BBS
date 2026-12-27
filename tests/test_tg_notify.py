@@ -17,7 +17,8 @@ def wired(monkeypatch):
 
     def _install(statuses):
         session = HttpSession(
-            lambda _url, **_kw: HttpResponse(status=statuses.pop(0) if statuses else 200)
+            lambda _url, **_kw: HttpResponse(status=statuses.pop(0) if statuses else 200),
+            method="post",
         )
         import utils.http_session as hs
 

@@ -34,7 +34,7 @@ class TestTokenRedaction:
                 patch.object(mk, "KIS_APP_KEY", "k"),
                 patch.object(mk, "KIS_APP_SECRET", "s"),
                 patch.object(mk, "_KIS_TOKEN_PATH", path),
-                patch.object(mk, "get_session", lambda: HttpSession(payload)),
+                patch.object(mk, "get_session", lambda: HttpSession(payload, method="post")),
                 patch.object(mk, "register_secret", lambda v: registered.append(v)),
             ):
                 return await mk._fetch_kis_token()

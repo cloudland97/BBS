@@ -19,6 +19,7 @@ from utils.db_storage import (
 from utils.decorators import loop_error_handler
 from utils.f1_fetch import fetch_f1_last_result, fetch_f1_standings, standings_fetch_error
 from utils.f1_format import (
+    classified_count,
     f1_gp_name,
     f1_is_race,
     f1_points,
@@ -26,19 +27,18 @@ from utils.f1_format import (
     f1_skipped,
     f1_standings_card,
     format_f1_race_result,
+    format_race_control,
+    format_session_result,
 )
 from utils.f1db import refresh_f1db_cards
-from utils.http_session import get_session as _get_session
+from utils.formatters import parse_iso_utc
 from utils.ics import fetch_ics_bytes_cached, find_next_event, parse_events
 from utils.loop_registry import get_definition, register
 from utils.openf1 import (
-    classified_count,
     fetch_openf1_sessions,
     fetch_race_control,
     fetch_session_drivers,
     fetch_session_result,
-    format_race_control,
-    format_session_result,
 )
 from utils.tg_notify import notify_f1_ics_stale
 
@@ -215,8 +215,7 @@ async def f1_standings_loop():
         logger.warning("f1db refresh raised: %s %s", type(e).__name__, e)
     global _f1_standings_hash
 
-    session = _get_session()
-    drivers, constructors, round_no, _ = await fetch_f1_standings(session, fresh=True)
+    drivers, constructors, round_no, _ = await fetch_f1_standings(fresh=True)
 
     err = standings_fetch_error()
     if err:
@@ -338,7 +337,6 @@ async def _check_jolpica_behind_ics(race_data: dict | None) -> None:
 
 
 _RESULT_SNAPSHOT_TYPE = "f1_result_sent"
-_REVISION_WINDOW = timedelta(hours=72)
 _MAX_REVISIONS = 2
 
 
@@ -396,15 +394,9 @@ def _race_start_utc(race_data: dict) -> datetime | None:
     return start.replace(tzinfo=timezone.utc)
 
 
-async def _check_result_revision(
-    race_data: dict,
-    season: str,
-    round_no: str,
-    uids: list[int],
-    window: timedelta = _REVISION_WINDOW,
-):
+async def _check_result_revision(race_data: dict, season: str, round_no: str, uids: list[int]):
     start = _race_start_utc(race_data)
-    if start is None or datetime.now(timezone.utc) - start > window:
+    if start is None or datetime.now(timezone.utc) - start > _LATE_CHECK_WINDOW:
         return
     sent = _load_result_snapshot(season, round_no)
     cur = _result_snapshot(race_data)
@@ -478,10 +470,9 @@ async def _race_control_section(race_data: dict) -> str:
         for s in sessions or []:
             if s.get("session_name") != "Race":
                 continue
-            s_start, s_end = _parse_iso(s.get("date_start")), _parse_iso(s.get("date_end"))
+            s_start, s_end = parse_iso_utc(s.get("date_start")), parse_iso_utc(s.get("date_end"))
             if s_start is None or s_end is None or abs(s_start - start) > timedelta(days=1):
                 continue
-            # OpenF1 free tier answers 401 until 30 min after the session ends.
             if datetime.now(timezone.utc) - s_end <= timedelta(minutes=35):
                 return ""
             return format_race_control(await fetch_race_control(s.get("session_key")))
@@ -497,8 +488,7 @@ async def f1_result_loop():
         return
     if not await _f1_active_window() and not await _late_check_due("result"):
         return
-    session = _get_session()
-    race_data = await fetch_f1_last_result(session)
+    race_data = await fetch_f1_last_result()
     await _check_jolpica_behind_ics(race_data)
     if not race_data:
         return
@@ -516,9 +506,7 @@ async def f1_result_loop():
             if (_date.today() - _date.fromisoformat(race_date_str)).days > 3:
                 uids = get_subscribers_for_source("f1")
                 if uids and has_notification_key("f1_result", state_key):
-                    await _check_result_revision(
-                        race_data, season, round_no, uids, window=_LATE_CHECK_WINDOW
-                    )
+                    await _check_result_revision(race_data, season, round_no, uids)
                 else:
                     logger.info(
                         "f1_result_loop: stale race %s R%s (%s), skip DM",
@@ -534,8 +522,6 @@ async def f1_result_loop():
     if not uids:
         return
 
-    _race_data = race_data
-
     sent = has_notification_key("f1_result", state_key)
     rc_section = "" if sent else await _race_control_section(race_data)
     result = await deliver_or_release(
@@ -543,7 +529,7 @@ async def f1_result_loop():
         category="f1_result",
         key=state_key,
         uids=uids,
-        builder=lambda: format_f1_race_result(_race_data, extra_section=rc_section),
+        builder=lambda: format_f1_race_result(race_data, extra_section=rc_section),
         label="f1_result",
         source="f1",
         give_up_after_s=60 * 60,
@@ -557,7 +543,7 @@ async def f1_result_loop():
             result.delivered,
         )
     elif result.status == "duplicate":
-        await _check_result_revision(race_data, season, round_no, uids, window=_LATE_CHECK_WINDOW)
+        await _check_result_revision(race_data, season, round_no, uids)
     elif result.status != "skipped":
         logger.error(
             "f1_result_loop: race result send failed for %s R%s: status=%s delivered=%d",
@@ -580,14 +566,6 @@ _session_done: set = set()
 _session_alerted: set = set()
 
 
-def _parse_iso(v) -> datetime | None:
-    try:
-        dt = datetime.fromisoformat(str(v))
-    except (TypeError, ValueError):
-        return None
-    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
-
-
 def f1_session_candidates(
     sessions: list[dict], events: list[dict], now: datetime
 ) -> list[tuple[dict, dict]]:
@@ -595,7 +573,7 @@ def f1_session_candidates(
     for s in sessions:
         if s.get("session_name") == "Race" or s.get("is_cancelled"):
             continue
-        start, end = _parse_iso(s.get("date_start")), _parse_iso(s.get("date_end"))
+        start, end = parse_iso_utc(s.get("date_start")), parse_iso_utc(s.get("date_end"))
         if start is None or end is None:
             continue
         if not (now - _SESSION_MAX_AGE <= end <= now - _SESSION_MIN_AGE):
@@ -618,7 +596,7 @@ async def _deliver_session_result(s: dict, ev: dict, uids: list[int], now: datet
     results = await fetch_session_result(key)
     if classified_count(results) < _MIN_CLASSIFIED:
         if (
-            now - _parse_iso(s.get("date_end")) >= _SESSION_ALERT_AGE
+            now - parse_iso_utc(s.get("date_end")) >= _SESSION_ALERT_AGE
             and key not in _session_alerted
         ):
             _session_alerted.add(key)
@@ -631,7 +609,7 @@ async def _deliver_session_result(s: dict, ev: dict, uids: list[int], now: datet
     if not drivers:
         logger.warning("f1_session_result_loop: drivers unavailable for session %s", key)
         if (
-            now - _parse_iso(s.get("date_end")) >= _SESSION_ALERT_AGE
+            now - parse_iso_utc(s.get("date_end")) >= _SESSION_ALERT_AGE
             and key not in _session_alerted
         ):
             _session_alerted.add(key)

@@ -5,10 +5,8 @@ from zoneinfo import ZoneInfo
 
 import aiohttp
 
-from utils import failure_alert
 from utils.cache import _MISSING, TTLKeyCache
 from utils.http_session import get_session
-from utils.i18n import t as _t
 
 logger = logging.getLogger(__name__)
 
@@ -78,14 +76,11 @@ def _map_player(p: dict) -> dict:
     known = p.get("knownName") or ""
     name = known if known.strip() else f"{p.get('firstName', '')} {p.get('lastName', '')}".strip()
     return {
-        "id": p.get("id"),
         "number": str(p.get("shirtNum") or ""),
         "name": name,
-        "position": p.get("position", ""),
         "is_captain": bool(p.get("isCaptain")),
         "subbed_off": False,
         "subbed_on": False,
-        "injured": False,
         "goals": 0,
         "yellow": 0,
         "red": 0,
@@ -117,7 +112,7 @@ def _split_players(
     return [_map_player(p) for p in starters], [_map_player(p) for p in bench]
 
 
-def _build_result(match_id: int, envelope: dict, lineups: dict) -> dict | None:
+def _build_result(envelope: dict, lineups: dict) -> dict | None:
     home_team = lineups.get("home_team") or {}
     away_team = lineups.get("away_team") or {}
     home_formation = home_team.get("formation") or {}
@@ -137,7 +132,6 @@ def _build_result(match_id: int, envelope: dict, lineups: dict) -> dict | None:
         return None
 
     return {
-        "game_id": match_id,
         "competition": envelope.get("competition", ""),
         "round": str(envelope.get("matchWeek") or ""),
         "home_team": (envelope.get("homeTeam") or {}).get("name", ""),
@@ -148,8 +142,6 @@ def _build_result(match_id: int, envelope: dict, lineups: dict) -> dict | None:
         "away_xi": away_xi,
         "home_bench": home_bench,
         "away_bench": away_bench,
-        "state": envelope.get("period", ""),
-        "status": envelope.get("period", ""),
     }
 
 
@@ -194,10 +186,8 @@ async def fetch_pulselive_lineup(kickoff_kst: datetime) -> dict | None:
         lineups = await _fetch_lineups(session, match_id)
         envelope = await _fetch_envelope(session, match_id)
         if not (lineups and envelope):
-            # A fetch failure is not "no lineup published": caching None here
-            # would blank the live alerts' name map for the next 5 minutes.
             return None
-        result = _build_result(match_id, envelope, lineups)
+        result = _build_result(envelope, lineups)
         _lineup_cache.set(str(match_id), result, ttl=None if result else UNPUBLISHED_TTL_S)
     except Exception as e:
         logger.warning("pulselive lineup fetch failed: %s %s", type(e).__name__, e)
@@ -206,7 +196,7 @@ async def fetch_pulselive_lineup(kickoff_kst: datetime) -> dict | None:
     if result:
         logger.info(
             "pulselive lineup collected: matchId=%s %s vs %s",
-            result["game_id"],
+            match_id,
             result["home_team"],
             result["away_team"],
         )
@@ -245,81 +235,3 @@ async def fetch_pulselive_player_names(kickoff_kst: datetime) -> dict[str, str]:
 def envelope_score(team: dict) -> int:
     score = team.get("score")
     return _SCORE_UNKNOWN if score is None else score
-
-
-async def fetch_pulselive_result(kickoff_kst: datetime) -> dict | None:
-    from utils.pulselive_events import fetch_pulselive_events
-
-    envelope = await fetch_pulselive_envelope(kickoff_kst)
-    if not envelope:
-        return None
-
-    # [] is "nothing happened", None is "could not read the feed" -- reporting a
-    # goalless match for the second would ship a result DM with no scorers.
-    events = await fetch_pulselive_events(kickoff_kst)
-    if events is None:
-        return None
-
-    home_team = envelope.get("homeTeam") or {}
-    away_team = envelope.get("awayTeam") or {}
-    is_home_tot = home_team.get("name", "") == _TOTTENHAM
-    period = envelope.get("period", "")
-
-    # resultType is NormalResult, AfterExtraTime or PenaltyShootout (measured 2026-09-20 on
-    # finished matches 2645244, 2644534, 2649029). That it stays empty at the 90min whistle
-    # of a tie going to extra time is unconfirmed.
-    result_type = envelope.get("resultType", "")
-
-    home_scorers: list[str] = []
-    away_scorers: list[str] = []
-    unnamed = False
-    for event in events:
-        if event.get("kind") != "goal":
-            continue
-        goal_is_home = (event.get("side") == "tot") == is_home_tot
-        name = event.get("player", "")
-        if not name:
-            unnamed = True
-            continue
-        minute = event.get("minute", "")
-        entry = f"{name} {minute}'" if minute else name
-        if (event.get("detail") or "").lower() == "own":
-            entry += f" {_t('og_suffix')}"
-        elif event.get("assist"):
-            entry += f" ({event['assist']})"
-        (home_scorers if goal_is_home else away_scorers).append(entry)
-
-    if unnamed:
-        home_scorers, away_scorers = [], []
-
-    match_id = str(envelope.get("matchId") or "")
-    scores = (envelope_score(home_team), envelope_score(away_team))
-    if period == "FullTime" and result_type and min(scores) >= 0 and sum(scores) > 0:
-        if any(e.get("kind") == "goal" for e in events):
-            failure_alert.record_success("Pulselive events schema")
-        else:
-            failure_alert.record_failure(
-                "Pulselive events schema",
-                after_s=5 * 60,
-                detail=f"matchId={match_id} 0 goal rows",
-            )
-    return {
-        "game_id": int(match_id) if match_id.isdigit() else None,
-        "competition": envelope.get("competition", ""),
-        "home_team": home_team.get("name", ""),
-        "away_team": away_team.get("name", ""),
-        "home_score": envelope_score(home_team),
-        "away_score": envelope_score(away_team),
-        "home_pens": envelope.get("homePenaltyScore"),
-        "away_pens": envelope.get("awayPenaltyScore"),
-        "status": period,
-        "is_finished": period == "FullTime" and bool(result_type),
-        # A shootout that skipped extra time is decided by kickoff+2h15
-        # (2649029 and 2649034 ended on clock 95 and 97), so only a real extra
-        # time earns the longer wait.
-        "went_to_et": result_type == "AfterExtraTime",
-        "home_scorers": home_scorers,
-        "away_scorers": away_scorers,
-        "unnamed": unnamed,
-        "is_home_tot": is_home_tot,
-    }

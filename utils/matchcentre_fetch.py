@@ -76,7 +76,7 @@ def _nearest_game(games: list[ET.Element], kickoff_utc: datetime) -> tuple[int |
         if date_el is None:
             continue
         try:
-            game_dt = datetime.fromisoformat(date_el.get("Timestamp", "").replace("Z", "+00:00"))
+            game_dt = datetime.fromisoformat(date_el.get("Timestamp", ""))
             diff = abs((game_dt - kickoff_utc).total_seconds())
             if diff < best_diff:
                 best_id = int(game.get("Id", 0))
@@ -144,14 +144,12 @@ def _parse_players(parent: ET.Element | None) -> list[dict]:
             {
                 "number": p.get("Number", ""),
                 "name": p.get("Name", ""),
-                "position": p.get("Position", ""),
                 "is_captain": p.get("IsCaptain", "false").lower() == "true",
                 "subbed_off": p.get("SubbedOff", "false").lower() == "true",
                 "subbed_on": p.get("SubbedOn", "false").lower() == "true",
                 "yellow": _safe_int(p.get("YellowCards")),
                 "red": _safe_int(p.get("RedCards")),
                 "goals": _safe_int(p.get("Goals")),
-                "injured": p.get("Injured", "false").lower() == "true",
             }
         )
     return players
@@ -190,10 +188,7 @@ async def fetch_matchcentre_formation(game_id: int) -> dict | None:
     home_el = root.find("HomeTeam")
     away_el = root.find("AwayTeam")
 
-    state = root.findtext("State", "")
-
     result = {
-        "game_id": game_id,
         "competition": root.findtext("Competition", ""),
         "round": root.findtext("Round", ""),
         "home_team": home_el.get("FullName", "") if home_el is not None else "",
@@ -204,8 +199,6 @@ async def fetch_matchcentre_formation(game_id: int) -> dict | None:
         "away_xi": away_xi,
         "home_bench": home_bench,
         "away_bench": away_bench,
-        "state": state,
-        "status": root.get("Status") or root.get("GameStatus") or root.findtext("Status") or state,
     }
     _formation_cache.set(key, result)
     logger.info(

@@ -14,7 +14,6 @@ import aiohttp
 
 from utils import failure_alert
 from utils.http_session import T_NORMAL, get_json_with_retry, get_session
-from utils.i18n import t as _t
 from utils.storage import save_json
 
 logger = logging.getLogger(__name__)
@@ -224,24 +223,3 @@ def load_circuit_card(race_start_utc: datetime) -> dict | None:
     except Exception as e:
         logger.warning("F1DB card load failed: %s %s", type(e).__name__, e)
         return None
-
-
-def format_circuit_card(card: dict) -> str:
-    facts = " · ".join(
-        [
-            _t("f1_card_first").format(year=card.get("first_year")),
-            f"{card.get('laps')}{_t('f1_laps_unit')}",
-            f"{card.get('length_km')}km",
-            _t("f1_card_total").format(km=card.get("distance_km")),
-        ]
-    )
-    lines = [f"🏟 **{card.get('name', '')}**", facts]
-    record = card.get("lap_record")
-    if record:
-        lines.append(
-            f"{_t('f1_card_lap_record')} {record['time']} · {record['driver']} ({record['year']})"
-        )
-    winner = card.get("prev_winner")
-    if winner:
-        lines.append(f"{_t('f1_card_prev_winner')} {winner['driver']} ({winner['year']})")
-    return "\n".join(lines)

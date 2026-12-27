@@ -44,7 +44,6 @@ from utils.delivery import send_dms as _delivery_send_dms
 from utils.dm_mute import handle_mute_reaction
 from utils.f1_format import f1_session_short, f1_skipped
 from utils.feed import FeedView
-from utils.fotmob import ko_team_name
 from utils.guardian import restore_lockdown_from_db
 from utils.http_session import close_session as _close_http_session
 from utils.i18n import t as _t
@@ -60,6 +59,7 @@ from utils.loop_registry import (
 from utils.morning_fetch import fetch_kma_forecast
 from utils.morning_format import _kma_icon
 from utils.morning_subscribers import CITY_LIST
+from utils.names_ko import ko_team_name
 from utils.tasks import fire_and_forget
 from utils.tg_notify import TelegramLogHandler as _TgHandler
 from utils.tg_notify import notify_user_dm, resume_outbox
@@ -114,8 +114,6 @@ def setup_logging() -> None:
         if tg_handler is not None:
             logging.getLogger().removeHandler(tg_handler)
         print(f"[warn] log redaction not installed; Telegram log forwarding disabled: {e}")
-    if guardian.ENV_PROBLEM:
-        logger.error("%s", guardian.ENV_PROBLEM)
 
 
 logger = logging.getLogger(__name__)
@@ -251,6 +249,9 @@ async def _step_alembic():
 
 
 def _step_lockdown_restore():
+    # Logged here, not in setup_logging: the Telegram log handler drops records until the loop runs.
+    if guardian.ENV_PROBLEM:
+        logger.error("%s", guardian.ENV_PROBLEM)
     restore_lockdown_from_db()
 
 
@@ -377,7 +378,7 @@ def _check_daily_schedule_drift() -> None:
         drift = daily_schedule_drift(get_all_loops())
         if drift:
             detail = "; ".join(drift)
-            logger.warning("loop schedule drift: %s", detail)
+            logger.error("loop schedule drift: %s", detail)
             failure_alert.record_failure("Loop schedule drift", after_s=0, detail=detail)
         else:
             failure_alert.record_success("Loop schedule drift")

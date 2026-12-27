@@ -3,6 +3,7 @@ from datetime import datetime
 from unittest.mock import AsyncMock, patch
 from zoneinfo import ZoneInfo
 
+import utils.pulselive_events as pe
 import utils.pulselive_lineup as pl
 from utils.i18n import t as _t
 
@@ -72,13 +73,10 @@ class TestFetchPulseliveResultOwnGoal:
 
         async def _run():
             with (
-                patch.object(pl, "fetch_pulselive_envelope", AsyncMock(return_value=fake_envelope)),
-                patch(
-                    "utils.pulselive_events.fetch_pulselive_events",
-                    AsyncMock(return_value=fake_events),
-                ),
+                patch.object(pe, "fetch_pulselive_envelope", AsyncMock(return_value=fake_envelope)),
+                patch.object(pe, "fetch_pulselive_events", AsyncMock(return_value=fake_events)),
             ):
-                return await pl.fetch_pulselive_result(kickoff)
+                return await pe.fetch_pulselive_result(kickoff)
 
         result = asyncio.run(_run())
         assert result["home_scorers"] == [f"Opponent Player 10' {_t('og_suffix')}"]
@@ -99,13 +97,10 @@ class TestFetchPulseliveResultSettlement:
 
         async def _run():
             with (
-                patch.object(pl, "fetch_pulselive_envelope", AsyncMock(return_value=envelope)),
-                patch(
-                    "utils.pulselive_events.fetch_pulselive_events",
-                    AsyncMock(return_value=[]),
-                ),
+                patch.object(pe, "fetch_pulselive_envelope", AsyncMock(return_value=envelope)),
+                patch.object(pe, "fetch_pulselive_events", AsyncMock(return_value=[])),
             ):
-                return await pl.fetch_pulselive_result(kickoff)
+                return await pe.fetch_pulselive_result(kickoff)
 
         return asyncio.run(_run())
 

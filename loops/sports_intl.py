@@ -5,7 +5,6 @@ from datetime import datetime, timedelta, timezone
 from discord.ext import tasks
 
 from loops.context import LoopContext, deliver_or_release
-from utils.cards import ACCENT_SPURS, Card
 from utils.db_storage import (
     clear_notification_sent,
     get_subscribers_for_source,
@@ -13,6 +12,7 @@ from utils.db_storage import (
     mark_notification_sent,
 )
 from utils.decorators import loop_error_handler
+from utils.espn import fetch_espn_summary
 from utils.espn_intl import (
     SETTLE,
     WINDOW,
@@ -21,11 +21,9 @@ from utils.espn_intl import (
     fetch_spurs_squad,
     parse_spurs_players,
 )
-from utils.espn_kor import fetch_espn_summary, ko_competition
 from utils.failure_alert import record_failure, record_success
-from utils.fotmob import ko_player_name, ko_team_name
-from utils.i18n import t as _t_i18n
 from utils.loop_registry import get_definition, register
+from utils.spurs_intl_format import build_intl_card, intl_match_section
 
 logger = logging.getLogger(__name__)
 
@@ -43,33 +41,6 @@ def setup(ctx: "LoopContext") -> None:
     _ctx = ctx
 
     register(spurs_intl_loop, get_definition("spurs_intl_loop"))
-
-
-def _player_line(p: dict) -> str:
-    line = _t_i18n("spurs_intl_player").format(name=ko_player_name(p["name"]), minutes=p["minutes"])
-    if p["goals"] > 0:
-        line += f" ⚽{p['goals']}"
-    if p["assists"] > 0:
-        line += f" 🅰️{p['assists']}"
-    return line
-
-
-def _match_line(m: dict) -> str:
-    teams = (
-        f"{ko_team_name(m['home'])} {m['home_score']}-{m['away_score']} {ko_team_name(m['away'])}"
-    )
-    league = ko_competition(m["league"])
-    return f"{teams} · {league}" if league else teams
-
-
-def _match_section(m: dict) -> str:
-    return "\n".join([_match_line(m), *map(_player_line, m["players"])])
-
-
-def build_intl_card(sections: list[str]) -> Card:
-    title = _t_i18n("spurs_intl_title")
-    lines = " / ".join(s.partition("\n")[0] for s in sections)
-    return Card(ACCENT_SPURS, title, sections=sections, summary=f"{title} {lines}")
 
 
 async def _due_matches(now: datetime) -> tuple[list[dict], int]:
@@ -106,7 +77,7 @@ async def _find_sections(
             if not parsed["both_rosters"]:
                 return None
         if parsed["players"]:
-            return _match_section(parsed)
+            return intl_match_section(parsed)
         _checked[match["id"]] = match["kickoff"]
         return None
 

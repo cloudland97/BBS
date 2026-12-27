@@ -6,49 +6,6 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-
-# UK/US-licensed books whose name may appear in a DM; for anything else (offshore books, renamed keys)
-# the odds line is dropped, so a partner change can never surface an offshore brand.
-_LICENSED_BOOKS = (
-    ("bet365", "bet365"),
-    ("betfair", "Betfair"),
-    ("william hill", "William Hill"),
-    ("williamhill", "William Hill"),
-    ("sky bet", "Sky Bet"),
-    ("skybet", "Sky Bet"),
-    ("sky_bet", "Sky Bet"),
-    ("paddy power", "Paddy Power"),
-    ("paddypower", "Paddy Power"),
-    ("betfred", "Betfred"),
-    ("ladbrokes", "Ladbrokes"),
-    ("coral", "Coral"),
-    ("draftkings", "DraftKings"),
-    ("fanduel", "FanDuel"),
-    ("betmgm", "BetMGM"),
-    ("caesars", "Caesars"),
-    ("espn bet", "ESPN BET"),
-)
-
-
-def licensed_book_name(raw: str) -> str | None:
-    low = raw.split("_")[0].strip().lower() if "sky_bet" not in raw.lower() else "sky bet"
-    return next((n for key, n in _LICENSED_BOOKS if low == key or low.startswith(key + " ")), None)
-
-
-def implied_pct(odds) -> tuple[int, int, int] | None:
-    try:
-        inv = [1 / float(o) for o in odds]
-    except (TypeError, ValueError, ZeroDivisionError):
-        return None
-    if len(inv) != 3:
-        return None
-    raw = [x / sum(inv) * 100 for x in inv]
-    out = [int(r) for r in raw]
-    for i in sorted(range(3), key=lambda i: raw[i] - out[i], reverse=True)[: 100 - sum(out)]:
-        out[i] += 1
-    return out[0], out[1], out[2]
-
-
 _TEAM_KO_PATH = Path(__file__).with_name("team_names_ko.json")
 _team_ko: dict[str, str] = {}
 _team_ko_mtime: float | None = None

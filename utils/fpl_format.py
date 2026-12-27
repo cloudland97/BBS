@@ -2,8 +2,8 @@ import re
 from datetime import date, datetime
 
 from config import KST
-from utils.fotmob import _name_key, ko_player_name, ko_team_name
 from utils.i18n import t as _t
+from utils.names_ko import _name_key, ko_player_name, ko_team_name
 
 _MIN_OVERLAP = 5
 _MAX_PER_TEAM = 8
@@ -115,7 +115,7 @@ def _since_date(news_added: str | None) -> date | None:
     if not news_added:
         return None
     try:
-        added = datetime.fromisoformat(news_added.strip().replace("Z", "+00:00"))
+        added = datetime.fromisoformat(news_added.strip())
     except ValueError:
         return None
     return added.astimezone(KST).date() if added.tzinfo else added.date()

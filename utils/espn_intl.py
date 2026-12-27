@@ -3,7 +3,7 @@ import re
 from datetime import date, datetime, timedelta, timezone
 
 from utils.cache import TTLKeyCache
-from utils.espn_kor import _BASE, _HEADERS
+from utils.espn import ESPN_BASE, ESPN_HEADERS
 from utils.http_session import T_NORMAL, get_session
 
 logger = logging.getLogger(__name__)
@@ -40,7 +40,7 @@ _board_cache = TTLKeyCache(default_ttl=20 * 3600)
 
 
 async def _get_json(url: str) -> dict:
-    async with get_session().get(url, headers=_HEADERS, timeout=T_NORMAL) as r:
+    async with get_session().get(url, headers=ESPN_HEADERS, timeout=T_NORMAL) as r:
         r.raise_for_status()
         return await r.json(content_type=None)
 
@@ -50,7 +50,7 @@ async def fetch_spurs_squad() -> set[str] | None:
     if cached is not None:
         return cached
     try:
-        data = await _get_json(f"{_BASE}/eng.1/teams/{_SPURS_ESPN_ID}/roster")
+        data = await _get_json(f"{ESPN_BASE}/eng.1/teams/{_SPURS_ESPN_ID}/roster")
         squad = {str(a["id"]) for a in data["athletes"]}
     except Exception as e:
         logger.warning("espn spurs squad failed: %s %s", type(e).__name__, e)
@@ -67,7 +67,7 @@ def _senior_match(event: dict) -> dict | None:
         league = _LEAGUE_RE.search(event["uid"])
         if league is None or league.group(1) not in _SENIOR_LEAGUES:
             return None
-        kickoff = datetime.fromisoformat(event["date"].replace("Z", "+00:00"))
+        kickoff = datetime.fromisoformat(event["date"])
         if kickoff.tzinfo is None:
             kickoff = kickoff.replace(tzinfo=timezone.utc)
         return {"id": str(event["id"]), "kickoff": kickoff.astimezone(timezone.utc)}
@@ -81,7 +81,7 @@ async def fetch_senior_matches(day: date) -> list[dict] | None:
     if cached is not None:
         return cached
     try:
-        data = await _get_json(f"{_BASE}/all/scoreboard?dates={key}&limit=1000")
+        data = await _get_json(f"{ESPN_BASE}/all/scoreboard?dates={key}&limit=1000")
         matches = [m for m in map(_senior_match, data["events"]) if m is not None]
     except Exception as e:
         logger.warning("espn scoreboard %s failed: %s %s", key, type(e).__name__, e)

@@ -3,10 +3,8 @@ import logging
 import time
 from datetime import datetime, timezone
 
-import aiohttp
-
 from utils.cache import SingleFlight, TTLKeyCache
-from utils.http_session import T_NORMAL
+from utils.http_session import T_NORMAL, get_session
 from utils.tasks import fire_and_forget
 
 logger = logging.getLogger(__name__)
@@ -14,7 +12,7 @@ logger = logging.getLogger(__name__)
 _standings_cache = TTLKeyCache(default_ttl=3600)
 _standings_flight = SingleFlight()
 _standings_last_good: dict[str, tuple[float, tuple]] = {}
-_LAST_GOOD_MAX_AGE_S = 7 * 86400
+STANDINGS_LAST_GOOD_MAX_AGE_S = 7 * 86400
 
 # `current/` lists the upcoming round before it is raced (2026-11-08: round 20 with
 # round-19 points plus a 0-point entrant); `current/last/` is the last raced round.
@@ -25,12 +23,11 @@ _JOLPICA_CONSTRUCTOR_URL = "https://api.jolpi.ca/ergast/f1/{season}/last/constru
 _standings_error: dict[str, str | None] = {}
 
 
-def standings_fetch_error(season: str = "current") -> str | None:
-    return _standings_error.get(season)
+def standings_fetch_error() -> str | None:
+    return _standings_error.get("current")
 
 
 async def fetch_f1_standings(
-    session: aiohttp.ClientSession,
     season: str = "current",
     *,
     max_stale_s: float | None = None,
@@ -43,18 +40,14 @@ async def fetch_f1_standings(
         at, good = _standings_last_good.get(season, (0.0, None))
         if good is not None and time.monotonic() - at <= max_stale_s:
             fire_and_forget(
-                _standings_flight.run(
-                    season, lambda: _fetch_f1_standings_uncached(session, season)
-                ),
+                _standings_flight.run(season, lambda: _fetch_f1_standings_uncached(season)),
                 "f1_standings_refresh",
             )
             return good
-    result = await _standings_flight.run(
-        season, lambda: _fetch_f1_standings_uncached(session, season)
-    )
+    result = await _standings_flight.run(season, lambda: _fetch_f1_standings_uncached(season))
     if result is None:
         at, good = _standings_last_good.get(season, (0.0, None))
-        if good is not None and time.monotonic() - at <= _LAST_GOOD_MAX_AGE_S:
+        if good is not None and time.monotonic() - at <= STANDINGS_LAST_GOOD_MAX_AGE_S:
             return good
         return [], [], None, None
     return result
@@ -69,7 +62,8 @@ def _has_this_seasons_standings(season: str) -> bool:
     return good is not None and good[3] == str(datetime.now(timezone.utc).year)
 
 
-async def _fetch_f1_standings_uncached(session: aiohttp.ClientSession, season: str) -> tuple | None:
+async def _fetch_f1_standings_uncached(season: str) -> tuple | None:
+    session = get_session()
 
     def _empty_season() -> tuple:
         empty = ([], [], None, None)
@@ -129,7 +123,8 @@ async def _fetch_f1_standings_uncached(session: aiohttp.ClientSession, season: s
 _JOLPICA_LAST_RESULT_URL = "https://api.jolpi.ca/ergast/f1/current/last/results.json"
 
 
-async def fetch_f1_last_result(session: aiohttp.ClientSession) -> dict | None:
+async def fetch_f1_last_result() -> dict | None:
+    session = get_session()
     try:
         timeout = T_NORMAL
         async with session.get(_JOLPICA_LAST_RESULT_URL, timeout=timeout) as r:

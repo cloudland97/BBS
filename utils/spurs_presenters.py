@@ -20,7 +20,6 @@ from utils.formatters import (
     format_previous_result,
     format_recent_form,
 )
-from utils.fotmob import ko_team_name
 from utils.i18n import t as _t
 from utils.i18n import weekday_ko
 from utils.ics import (
@@ -33,6 +32,7 @@ from utils.ics import (
 )
 from utils.lineup_chain import fetch_lineup_any
 from utils.matchcentre_format import format_matchcentre_lineup_message
+from utils.names_ko import ko_team_name
 from utils.tasks import fire_and_forget
 
 _FD_SNAPSHOT_TTL_S = 600
@@ -129,12 +129,8 @@ async def fetch_bbtt_content() -> tuple[Card, "int | None", bool]:
             sections.append(as_section("\U0001f4c8 " + form_text))
 
     lineup_target = live_ev or recent_ev
-    if lineup_target and lineup_target["uid"] != spurs_ev["uid"]:
-        lineup_data_mc = await fetch_lineup_any(lineup_target["start_kst"])
-        if lineup_data_mc:
-            sections.append(as_section(format_matchcentre_lineup_message(lineup_data_mc)))
-    elif live_ev and live_ev["uid"] == spurs_ev["uid"]:
-        lineup_data = await fetch_lineup_any(spurs_ev["start_kst"])
+    if lineup_target:
+        lineup_data = await fetch_lineup_any(lineup_target["start_kst"])
         if lineup_data:
             sections.append(as_section(format_matchcentre_lineup_message(lineup_data)))
 

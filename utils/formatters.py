@@ -1,13 +1,13 @@
 import re
 import unicodedata
-from datetime import datetime
+from datetime import datetime, timezone
 
 from config import FOOTBALL_DATA_TEAM_ID, KST
 from utils.cards import ACCENT_SPURS, Card, as_section, heading
-from utils.fotmob import ko_player_name, ko_team_name
 from utils.i18n import t as _t
 from utils.i18n import weekday_ko
 from utils.ics import plain_match_title
+from utils.names_ko import ko_player_name, ko_team_name
 
 _ABBREV_UNITS = ((1_000, "K"), (1_000_000, "M"), (1_000_000_000, "B"))
 
@@ -39,6 +39,14 @@ def as_number(value) -> float | None:
         return None
 
 
+def parse_iso_utc(value) -> datetime | None:
+    try:
+        dt = datetime.fromisoformat(str(value))
+    except (TypeError, ValueError):
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
 _COMP_ABBR = {
     "Premier League": "PL",
     "FA Cup": "FA",
@@ -61,7 +69,7 @@ def _ko_side(team: dict | None) -> str:
 
 def _kst_date(utc_date: str | None, fmt: str) -> str:
     try:
-        when = datetime.fromisoformat((utc_date or "").replace("Z", "+00:00"))
+        when = datetime.fromisoformat(utc_date or "")
     except ValueError:
         return ""
     return when.astimezone(KST).strftime(fmt)
@@ -88,7 +96,7 @@ def fd_score(match: dict) -> tuple[int | None, int | None, tuple[int, int] | Non
     )
 
 
-def _pens_suffix(pens: tuple[int, int] | None) -> str:
+def pens_suffix(pens: tuple[int, int] | None) -> str:
     return f" ({_t('pens_label')} {pens[0]}-{pens[1]})" if pens else ""
 
 
@@ -103,7 +111,7 @@ def format_previous_result(match: dict) -> str:
 
     return (
         f"{_t('prev_result')} **{comp_abbr}** \u00b7 {date_short}\n"
-        f"**{home_name} {h or 0} - {a or 0} {away_name}**{_pens_suffix(pens)} {icon}"
+        f"**{home_name} {h or 0} - {a or 0} {away_name}**{pens_suffix(pens)} {icon}"
     )
 
 
@@ -161,7 +169,7 @@ def format_h2h_message(h2h_data: dict) -> str:
             outcomes.append(outcome)
             match_lines.append(
                 f"{_OUTCOME_ICON[outcome]} {date_short}  {home_name} {h}-{a} {away_name}"
-                f"{_pens_suffix(pens)}"
+                f"{pens_suffix(pens)}"
             )
         else:
             match_lines.append(f"\u2753 {date_short}  {home_name} vs {away_name}")
@@ -232,11 +240,27 @@ def next_fixture_line(fx: dict) -> str:
     return f"⚽ {summary} | {when} KST"
 
 
+def fd_scorers(match_detail: dict) -> tuple[list[str], list[str]] | None:
+    goals = match_detail.get("goals") or []
+    if not goals:
+        return None
+    home_id = (match_detail.get("homeTeam") or {}).get("id")
+    home: list[str] = []
+    away: list[str] = []
+    for g in goals:
+        scorer = ko_player_name((g.get("scorer") or {}).get("name", "?"))
+        entry = f"{scorer} {g.get('minute', '?')}'"
+        if g.get("type") == "OWN":
+            entry += f" {_t('og_suffix')}"
+        (home if (g.get("team") or {}).get("id") == home_id else away).append(entry)
+    return home, away
+
+
 def format_result_message(
     match: dict,
     is_home: bool,
     standings_data: tuple[list, int | None],
-    next_fixtures: list,
+    next_fixture: dict | None,
 ) -> Card:
     home_name = _ko_side(match.get("homeTeam"))
     away_name = _ko_side(match.get("awayTeam"))
@@ -245,27 +269,17 @@ def format_result_message(
     result_str = _t({"W": "win", "D": "draw", "L": "loss"}[_spurs_outcome(match) or "D"])
 
     goal_lines = []
-    goals = match.get("goals") or []
-    if goals:
-        spurs_goals, opp_goals = [], []
-        for g in goals:
-            scorer = ko_player_name((g.get("scorer") or {}).get("name", "?"))
-            minute = g.get("minute", "?")
-            team_id = (g.get("team") or {}).get("id")
-            entry = f"{scorer} {minute}'"
-            if team_id == FOOTBALL_DATA_TEAM_ID:
-                spurs_goals.append(entry)
-            else:
-                opp_goals.append(entry)
-
+    scorers = fd_scorers(match)
+    if scorers:
+        spurs_goals, opp_goals = scorers if is_home else scorers[::-1]
         if spurs_goals:
             goal_lines.append(f"{_t('src_spurs')}: {' · '.join(spurs_goals)}")
         if opp_goals:
             opp_name = away_name if is_home else home_name
             goal_lines.append(f"{opp_name}: {' · '.join(opp_goals)}")
 
-    mini_table, spurs_pos = standings_data if standings_data else ([], None)
-    standings_str = format_pl_full_standings(mini_table, spurs_pos) if mini_table else ""
+    mini_table, spurs_pos = standings_data
+    standings_str = format_pl_full_standings(mini_table, spurs_pos)
     if standings_str:
         standings_section = as_section(standings_str)
     elif spurs_pos is not None:
@@ -275,11 +289,11 @@ def format_result_message(
 
     return result_card(
         result_str,
-        f"{home_name} {home_score or 0} - {away_score or 0} {away_name}{_pens_suffix(pens)}",
+        f"{home_name} {home_score or 0} - {away_score or 0} {away_name}{pens_suffix(pens)}",
         tournament,
         goal_lines,
         standings_section,
-        [next_fixture_line(fx) for fx in next_fixtures or []],
+        [next_fixture_line(next_fixture)] if next_fixture else [],
     )
 
 

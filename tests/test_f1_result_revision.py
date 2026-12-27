@@ -46,7 +46,7 @@ class TestResultRevision:
         async def _true():
             return True
 
-        async def _fetch(_session):
+        async def _fetch():
             return self.race
 
         async def _noop(_race):
@@ -64,7 +64,6 @@ class TestResultRevision:
         monkeypatch.setattr(f1, "fetch_f1_last_result", _fetch)
         monkeypatch.setattr(f1, "_check_jolpica_behind_ics", _noop)
         monkeypatch.setattr(f1, "_race_control_section", _no_section)
-        monkeypatch.setattr(f1, "_get_session", lambda: None)
         monkeypatch.setattr(f1, "get_subscribers_for_source", lambda _s: [1])
         monkeypatch.setattr(f1, "_date", _Today)
         self.ctx = LoopCtx()

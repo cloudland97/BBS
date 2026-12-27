@@ -172,7 +172,6 @@ def _f1_standings(monkeypatch):
     monkeypatch.setattr(f1, "_f1_active_window", _returns(True))
     monkeypatch.setattr(f1, "_next_race_start", _none)
     monkeypatch.setattr(f1, "refresh_f1db_cards", _none)
-    monkeypatch.setattr(f1, "_get_session", lambda: None)
     monkeypatch.setattr(f1, "fetch_f1_standings", _returns(([driver], [], "3", None)))
     monkeypatch.setattr(f1, "_f1_standings_hash", "ver:25")
     monkeypatch.setattr(f1, "f1_standings_card", lambda *_a, **_kw: "standings")

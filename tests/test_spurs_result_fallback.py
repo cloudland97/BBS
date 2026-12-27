@@ -39,8 +39,8 @@ class TestResultFallback:
                 "is_home_tot": False,
             }
 
-        async def _none(*_a, **_kw):
-            return None
+        async def _no_standings(*_a, **_kw):
+            return [], None
 
         monkeypatch.setattr(sports, "fetch_ics_bytes_cached", _ics)
         monkeypatch.setattr(sports, "parse_events", lambda _b: [])
@@ -48,8 +48,8 @@ class TestResultFallback:
         monkeypatch.setattr(sports, "find_fd_match_cached", _fd_match_cached)
         monkeypatch.setattr(sports, "fetch_fd_match", _fd_match)
         monkeypatch.setattr(sports, "fetch_pulselive_result", _pl_result)
-        monkeypatch.setattr(sports, "fetch_standings_mini", _none)
-        monkeypatch.setattr(sports, "find_next_n_events", lambda _e, _n: [])
+        monkeypatch.setattr(sports, "fetch_standings_mini", _no_standings)
+        monkeypatch.setattr(sports, "find_next_event", lambda _e: None)
         monkeypatch.setattr(sports, "get_subscribers_for_source", lambda _s: [1])
         monkeypatch.setattr(
             sports, "format_matchcentre_result_message", lambda *_a, **_kw: "pulselive"

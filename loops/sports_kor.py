@@ -2,12 +2,11 @@ import logging
 from datetime import datetime, timedelta
 
 from config import KOR_NT_ESPN_ID, KOR_NT_ICS_URL, KST
-from loops.context import LoopContext
 from utils import failure_alert
-from utils.cards import ACCENT_KOR, Card, as_section
+from utils.cards import ACCENT_KOR, Card
 from utils.db_storage import has_notification_key, mark_notification_sent
+from utils.espn import fetch_espn_summary
 from utils.espn_kor import (
-    fetch_espn_summary,
     fetch_kor_results,
     find_espn_event,
     parse_espn_events,
@@ -16,7 +15,6 @@ from utils.espn_kor import (
     pop_missing_espn_names,
 )
 from utils.espn_kor import score_line as espn_score_line
-from utils.fotmob import ko_team_name
 from utils.i18n import t as _t_i18n
 from utils.ics import (
     _has_event_within,
@@ -26,15 +24,16 @@ from utils.ics import (
     find_next_event,
     parse_events,
 )
-from utils.matchcentre_format import format_fotmob_result_card
-from utils.spurs_live_format import (
+from utils.live_events import (
     _LIVE_HOLD_TICKS,
+    _LIVE_OVER_GRACE_TICKS,
     _RESULT_SETTLED_AFTER,
     _RESULT_SETTLED_AFTER_ET,
-    _format_live_event,
-    _format_sub_group,
     _sub_group_key,
 )
+from utils.matchcentre_format import format_espn_result_card, kor_lineup_card
+from utils.names_ko import ko_team_name
+from utils.spurs_live_format import _format_live_event, _format_sub_group
 from utils.tg_notify import notify_missing_ko_names
 
 logger = logging.getLogger(__name__)
@@ -44,13 +43,6 @@ _KOR_NOTIFY_AHEAD = timedelta(days=8)
 
 _KOR_RESULT_MAX_AGE = timedelta(days=3)
 _RESULTS_IDLE_TTL_S = 6 * 3600
-
-_ctx: "LoopContext | None" = None
-
-
-def setup(ctx: "LoopContext") -> None:
-    global _ctx
-    _ctx = ctx
 
 
 class _KorLive:
@@ -64,16 +56,15 @@ class _KorLive:
 
 
 _kor_live = _KorLive()
-_LIVE_OVER_GRACE_TICKS = 5
 # ESPN files one minute's substitutions over several minutes (2026-11-17 QAT-KOR 60': 00:19-00:26).
 _SUB_QUIET_TICKS = 2
 
 
-def _drain_kor_subs(flush: bool = False) -> list[tuple[Card, str]]:
+def _drain_kor_subs(flush: bool = False) -> list[tuple[str, str]]:
     out = []
     for key, entry in list(_kor_live.sub_hold.items()):
         if flush or entry[1] >= _SUB_QUIET_TICKS:
-            out.append(_format_sub_group(entry[0], _t_i18n("odds_kor"), ACCENT_KOR))
+            out.append(_format_sub_group(entry[0], _t_i18n("odds_kor")))
             del _kor_live.sub_hold[key]
         else:
             entry[1] += 1
@@ -109,7 +100,7 @@ async def _kor_espn_event(match: dict) -> tuple[str, str] | None:
     return found
 
 
-async def _kor_live_tick() -> list[tuple[Card, str]]:
+async def _kor_live_tick() -> list[tuple[str, str]]:
     live = find_live_match(parse_events(await fetch_ics_bytes_cached(KOR_NT_ICS_URL)))
     if not live:
         _kor_live.event_id = None
@@ -168,7 +159,7 @@ async def _kor_live_tick() -> list[tuple[Card, str]]:
         )
     except (KeyError, TypeError, IndexError, StopIteration):
         opp = ""
-    out: list[tuple[Card, str]] = []
+    out: list[tuple[str, str]] = []
     for e in events:
         if e["id"] in _kor_live.alerted_ids:
             continue
@@ -198,31 +189,9 @@ async def _kor_live_tick() -> list[tuple[Card, str]]:
             entry[1] = 0
             continue
         score = espn_score_line(summary, events) if kind == "goal" else ""
-        out.append(_format_live_event(view, score, _t_i18n("odds_kor"), ACCENT_KOR))
+        out.append(_format_live_event(view, score, _t_i18n("odds_kor")))
     # Held subs happened before anything first seen this tick (a sub's goal must not precede it).
     return _drain_kor_subs() + out
-
-
-def _kor_lineup_card(lineup: dict) -> Card:
-    title = _t_i18n("lineup").replace("**", "")
-    sections = []
-    for side in sorted(lineup["sides"], key=lambda s: not s["is_kor"]):
-        team = _t_i18n("odds_kor") if side["is_kor"] else ko_team_name(side["team"])
-        formation = f" ({side['formation']})" if side["formation"] else ""
-        lines = [f"\U0001f455 **{team}**{formation}"]
-        lines += [f"{p['jersey']} {p['name']}" for p in side["starters"]]
-        if side["bench"]:
-            bench = ", ".join(f"{p['jersey']} {p['name']}" for p in side["bench"])
-            lines.append(f"-# {_t_i18n('bench')}: {bench}")
-        sections.append(as_section("\n".join(lines)))
-    home, away = (ko_team_name(s["team"]) for s in lineup["sides"])
-    return Card(
-        ACCENT_KOR,
-        title,
-        subtitle=lineup["league"],
-        sections=sections,
-        summary=f"{title} · {home} vs {away}",
-    )
 
 
 # ESPN may show a predicted XI earlier; team sheets are published about 60 min before kickoff.
@@ -248,7 +217,7 @@ async def _kor_lineup_check() -> tuple[Card, str] | None:
             lineup = parse_espn_lineup(summary)
     if lineup:
         failure_alert.record_success("KOR lineup")
-        return _kor_lineup_card(lineup), key
+        return kor_lineup_card(lineup), key
     if now >= kickoff + timedelta(minutes=5):
         minutes_since = int((now - kickoff).total_seconds() // 60)
         detail = f"no ESPN XI {minutes_since}min after kickoff: {match['summary']}"
@@ -291,7 +260,7 @@ async def _kor_result_check() -> tuple[Card, str] | None:
         try:
             if not ev["competitions"][0]["status"]["type"]["completed"]:
                 continue
-            ko = datetime.fromisoformat(ev["date"].replace("Z", "+00:00"))
+            ko = datetime.fromisoformat(ev["date"])
             started.append((ko, str(ev["id"]), str(ev["league"]["slug"])))
         except (AttributeError, TypeError, KeyError, IndexError, ValueError):
             malformed += 1
@@ -346,4 +315,4 @@ async def _kor_result_check() -> tuple[Card, str] | None:
     except Exception as e:
         logger.warning("kor result next fixture failed: %s", type(e).__name__)
         next_fx = None
-    return format_fotmob_result_card(result, KOR_NT_ESPN_ID, ACCENT_KOR, next_fx), key
+    return format_espn_result_card(result, KOR_NT_ESPN_ID, ACCENT_KOR, next_fx), key

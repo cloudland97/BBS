@@ -1,13 +1,17 @@
 import logging
 from datetime import datetime
 
-from utils.fotmob import ko_player_name
+from utils import failure_alert
 from utils.http_session import get_session
+from utils.i18n import t as _t
+from utils.names_ko import ko_player_name
 from utils.pulselive_lineup import (
     _BASE,
     _TOTTENHAM,
     _get_json,
     _resolve_match_id,
+    envelope_score,
+    fetch_pulselive_envelope,
     fetch_pulselive_player_names,
 )
 
@@ -26,9 +30,7 @@ _PERIOD_ORDER = [
     "ShootOut",
 ]
 
-# The feed does not publish shootout kicks as goals (measured 2026-09-20 on
-# 2649029 and 2649034: the only ShootOut rows were cards). The skip stays as a
-# cheap guard, because one DM per kick would carry the level 90min score.
+# Guard: one goal DM per shootout kick would carry the level 90min score.
 _SHOOTOUT_PERIOD = "ShootOut"
 
 
@@ -80,7 +82,6 @@ def _normalize_goal(row: dict, side: str, names: dict[str, str]) -> dict:
         "kind": "goal",
         "side": side,
         "minute": minute,
-        "period": row.get("period", ""),
         "player": _player_name(names, player_id),
         "assist": _player_name(names, assist_id),
         "detail": row.get("goalType", ""),
@@ -97,7 +98,6 @@ def _normalize_card(row: dict, side: str, names: dict[str, str]) -> dict:
         "kind": "card",
         "side": side,
         "minute": minute,
-        "period": row.get("period", ""),
         "player": _player_name(names, player_id),
         "assist": "",
         "detail": row.get("type", ""),
@@ -115,7 +115,6 @@ def _normalize_sub(row: dict, side: str, names: dict[str, str]) -> dict:
         "kind": "sub",
         "side": side,
         "minute": minute,
-        "period": row.get("period", ""),
         "player": _player_name(names, on_id),
         "assist": "",
         "detail": _player_name(names, off_id),
@@ -165,3 +164,73 @@ async def fetch_pulselive_events(kickoff_kst: datetime) -> list[dict] | None:
     except Exception as e:
         logger.warning("pulselive events fetch failed: %s %s", type(e).__name__, e)
         return None
+
+
+async def fetch_pulselive_result(kickoff_kst: datetime) -> dict | None:
+    envelope = await fetch_pulselive_envelope(kickoff_kst)
+    if not envelope:
+        return None
+
+    # [] is "nothing happened", None is "could not read the feed" -- reporting a
+    # goalless match for the second would ship a result DM with no scorers.
+    events = await fetch_pulselive_events(kickoff_kst)
+    if events is None:
+        return None
+
+    home_team = envelope.get("homeTeam") or {}
+    away_team = envelope.get("awayTeam") or {}
+    is_home_tot = home_team.get("name", "") == _TOTTENHAM
+    period = envelope.get("period", "")
+    result_type = envelope.get("resultType", "")
+
+    home_scorers: list[str] = []
+    away_scorers: list[str] = []
+    unnamed = False
+    for event in events:
+        if event.get("kind") != "goal":
+            continue
+        goal_is_home = (event.get("side") == "tot") == is_home_tot
+        name = event.get("player", "")
+        if not name:
+            unnamed = True
+            continue
+        minute = event.get("minute", "")
+        entry = f"{name} {minute}'" if minute else name
+        if (event.get("detail") or "").lower() == "own":
+            entry += f" {_t('og_suffix')}"
+        elif event.get("assist"):
+            entry += f" ({event['assist']})"
+        (home_scorers if goal_is_home else away_scorers).append(entry)
+
+    if unnamed:
+        home_scorers, away_scorers = [], []
+
+    match_id = str(envelope.get("matchId") or "")
+    scores = (envelope_score(home_team), envelope_score(away_team))
+    if period == "FullTime" and result_type and min(scores) >= 0 and sum(scores) > 0:
+        if any(e.get("kind") == "goal" for e in events):
+            failure_alert.record_success("Pulselive events schema")
+        else:
+            failure_alert.record_failure(
+                "Pulselive events schema",
+                after_s=5 * 60,
+                detail=f"matchId={match_id} 0 goal rows",
+            )
+    return {
+        "competition": envelope.get("competition", ""),
+        "home_team": home_team.get("name", ""),
+        "away_team": away_team.get("name", ""),
+        "home_score": envelope_score(home_team),
+        "away_score": envelope_score(away_team),
+        "home_pens": envelope.get("homePenaltyScore"),
+        "away_pens": envelope.get("awayPenaltyScore"),
+        "is_finished": period == "FullTime" and bool(result_type),
+        # A shootout that skipped extra time is decided by kickoff+2h15
+        # (2649029 and 2649034 ended on clock 95 and 97), so only a real extra
+        # time earns the longer wait.
+        "went_to_et": result_type == "AfterExtraTime",
+        "home_scorers": home_scorers,
+        "away_scorers": away_scorers,
+        "unnamed": unnamed,
+        "is_home_tot": is_home_tot,
+    }

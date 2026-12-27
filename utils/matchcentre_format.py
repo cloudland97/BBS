@@ -1,11 +1,13 @@
 import logging
 
-from utils.cards import ACCENT_SPURS, Card, as_section
-from utils.formatters import next_fixture_line, result_card
-from utils.fotmob import ko_player_name, ko_team_name
+from utils.cards import ACCENT_KOR, ACCENT_SPURS, Card, as_section, heading
+from utils.formatters import next_fixture_line, pens_suffix, result_card
 from utils.i18n import t as _t
+from utils.names_ko import ko_player_name, ko_team_name
 
 logger = logging.getLogger(__name__)
+
+_MAX_PLAYER_LINES = 11
 
 
 def _fmt_player(p: dict) -> str:
@@ -78,6 +80,32 @@ def matchcentre_lineup_card(data: dict, absentees: str | None = None) -> Card:
     )
 
 
+def kor_lineup_card(lineup: dict) -> Card:
+    title = _t("lineup").replace("**", "")
+    sections = []
+    for side in sorted(lineup["sides"], key=lambda s: not s["is_kor"]):
+        team = _t("odds_kor") if side["is_kor"] else ko_team_name(side["team"])
+        formation = f" ({side['formation']})" if side["formation"] else ""
+        lines = [f"\U0001f455 **{team}**{formation}"]
+        lines += [f"{p['jersey']} {p['name']}" for p in side["starters"]]
+        if side["bench"]:
+            bench = ", ".join(f"{p['jersey']} {p['name']}" for p in side["bench"])
+            lines.append(f"-# {_t('bench')}: {bench}")
+        sections.append(as_section("\n".join(lines)))
+    home, away = (ko_team_name(s["team"]) for s in lineup["sides"])
+    return Card(
+        ACCENT_KOR,
+        title,
+        subtitle=lineup["league"],
+        sections=sections,
+        summary=f"{title} · {home} vs {away}",
+    )
+
+
+def _outcome_label(ours: int, opp: int) -> str:
+    return _t("win") if ours > opp else (_t("draw") if ours == opp else _t("loss"))
+
+
 def format_matchcentre_result_message(
     result: dict,
     standings_str: str = "",
@@ -100,16 +128,12 @@ def format_matchcentre_result_message(
         # drop back to the level score and announce a decided tie as a draw.
         logger.warning("pulselive result: half a shootout tally (%s-%s)", home_pens, away_pens)
     if home_pens is not None and away_pens is not None:
-        score_str += f" ({_t('pens_label')} {home_pens}-{away_pens})"
+        score_str += pens_suffix((home_pens, away_pens))
         hs, as_ = home_pens, away_pens
         score_known = True
     spurs_g = hs if is_home else as_
     opp_g = as_ if is_home else hs
-    result_icon = (
-        (_t("win") if spurs_g > opp_g else (_t("draw") if spurs_g == opp_g else _t("loss")))
-        if score_known
-        else None
-    )
+    result_icon = _outcome_label(spurs_g, opp_g) if score_known else None
 
     home_sc = result.get("home_scorers", [])
     away_sc = result.get("away_scorers", [])
@@ -131,7 +155,7 @@ def format_matchcentre_result_message(
     )
 
 
-def format_fotmob_result_card(
+def format_espn_result_card(
     result: dict, team_id: int, accent: int, next_fixture: dict | None
 ) -> Card:
     hs, as_, pens = result["hs"], result["as"], result["pens"]
@@ -139,9 +163,9 @@ def format_fotmob_result_card(
     ours_home = result["home_id"] == team_id
     ours, opp = (hs, as_) if ours_home else (as_, hs)
     if pens:
-        score_str += f" ({_t('pens_label')} {pens[0]}-{pens[1]})"
+        score_str += pens_suffix(pens)
         ours, opp = pens if ours_home else pens[::-1]
-    icon = _t("win") if ours > opp else (_t("draw") if ours == opp else _t("loss"))
+    icon = _outcome_label(ours, opp)
 
     goal_lines = []
     for is_home in (ours_home, not ours_home):
@@ -164,3 +188,42 @@ def format_fotmob_result_card(
         [next_fixture_line(next_fixture)] if next_fixture else [],
         accent,
     )
+
+
+def _side_section(side: dict) -> str | None:
+    lines = []
+    team = side.get("team")
+    if team:
+        lines.append(
+            _t("result_side_team_stats").format(
+                poss=round(team["poss"]), shots=round(team["shots"]), sot=round(team["sot"])
+            )
+        )
+    shown = [
+        p
+        for p in side.get("players") or []
+        if any(p[k] > 0 for k in ("goals", "assists", "sot", "saves", "yellow", "red"))
+    ]
+    shown.sort(key=lambda p: (-p["goals"], -p["assists"], -p["sot"]))
+    for p in shown[:_MAX_PLAYER_LINES]:
+        parts = [ko_player_name(p["name"])]
+        for key, label in (
+            ("goals", "stat_goal"),
+            ("assists", "stat_assist"),
+            ("sot", "stat_sot"),
+            ("saves", "stat_save"),
+        ):
+            if p[key] > 0:
+                parts.append(f"{_t(label)} {p[key]}")
+        tail = "🟨" * min(p["yellow"], 2) + "🟥" * min(p["red"], 1)
+        lines.append(" · ".join(parts) + (f" {tail}" if tail else ""))
+    if not lines:
+        return None
+    title = _t("result_side_stats_title").format(team=ko_team_name(side["name"]))
+    return heading(title) + "\n" + "\n".join(lines)
+
+
+def format_match_stats_sections(stats: dict | None) -> list[str]:
+    if not stats:
+        return []
+    return [sec for side in stats.get("sides") or [] if (sec := _side_section(side))]

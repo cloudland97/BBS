@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import partial
 from typing import NamedTuple
@@ -13,7 +14,6 @@ from config import (
     KST,
     SPURS_ICS_URL,
 )
-from loops import sports_kor
 from loops.context import LoopContext, alert_window_release, deliver_or_release, within_window
 from loops.sports_kor import (
     _KOR_NOTIFY_AHEAD,
@@ -35,11 +35,10 @@ from utils.db_storage import (
     notification_keys_with_prefix,
 )
 from utils.decorators import loop_error_handler
-from utils.espn_match_stats import fetch_espn_match_stats, format_match_stats_sections
-from utils.f1_format import f1_is_race, f1_session_label, f1_skipped
-from utils.f1db import format_circuit_card, load_circuit_card
+from utils.espn_match_stats import fetch_espn_match_stats, fetch_espn_pickcenter, implied_pct
+from utils.f1_format import f1_is_race, f1_session_label, f1_skipped, format_circuit_card
+from utils.f1db import load_circuit_card
 from utils.football_data import (
-    fetch_espn_pickcenter,
     fetch_fd_h2h,
     fetch_fd_match,
     fetch_opponent_standing,
@@ -48,12 +47,12 @@ from utils.football_data import (
 )
 from utils.formatters import (
     fd_score,
+    fd_scorers,
     format_h2h_message,
     format_opponent_brief,
     format_pl_full_standings,
     format_result_message,
 )
-from utils.fotmob import implied_pct, ko_player_name, ko_team_name
 from utils.fpl_fetch import fetch_fpl_availability
 from utils.fpl_format import absentees_section
 from utils.i18n import t as _t_i18n
@@ -63,31 +62,38 @@ from utils.ics import (
     find_lineup_window_match,
     find_live_match,
     find_next_event,
-    find_next_n_events,
     find_recent_spurs_match,
     ko_match_title,
-    notify_card,
     parse_events,
 )
 from utils.lineup_chain import fetch_lineup_any
-from utils.loop_registry import get_definition, register
-from utils.matchcentre_format import format_matchcentre_result_message, matchcentre_lineup_card
-from utils.pulselive_events import fetch_pulselive_events
-from utils.pulselive_lineup import fetch_pulselive_envelope, fetch_pulselive_result
-from utils.spurs_live_format import (
+from utils.live_events import (
     _LIVE_HOLD_TICKS,
+    _LIVE_OVER_GRACE_TICKS,
     _RESULT_SETTLED_AFTER,
     _RESULT_SETTLED_AFTER_ET,
-    _format_goal_cancelled,
-    _format_live_event,
-    _format_sub_group,
     _group_tick_events,
     _missing_goals,
     _new_live_events,
-    _score_line,
     _unique_by_key,
     is_scoreless,
     match_over,
+)
+from utils.loop_registry import get_definition, register
+from utils.matchcentre_format import (
+    format_match_stats_sections,
+    format_matchcentre_result_message,
+    matchcentre_lineup_card,
+)
+from utils.names_ko import ko_team_name
+from utils.notify_format import notify_card
+from utils.pulselive_events import fetch_pulselive_events, fetch_pulselive_result
+from utils.pulselive_lineup import fetch_pulselive_envelope
+from utils.spurs_live_format import (
+    _format_goal_cancelled,
+    _format_live_event,
+    _format_sub_group,
+    _score_line,
 )
 from utils.spurs_presenters import refresh_fd_snapshot
 from utils.tasks import fire_and_forget
@@ -95,14 +101,15 @@ from utils.tasks import fire_and_forget
 logger = logging.getLogger(__name__)
 
 
+@dataclass
 class _LiveState:
     match_uid: str | None = None
-    alerted_keys: set[str] | None = None
-    alerted_slots: dict[str, list[str]] | None = None
-    held_ticks: dict[str, int] = {}
-    goal_missing: dict[tuple[str, str], int] = {}
+    alerted_keys: set[str] = field(default_factory=set)
+    alerted_slots: dict[str, list[str]] = field(default_factory=dict)
+    held_ticks: dict[str, int] = field(default_factory=dict)
+    goal_missing: dict[tuple[str, str], int] = field(default_factory=dict)
     tick: int = 0
-    goal_alert_tick: dict[tuple[str, str], int] = {}
+    goal_alert_tick: dict[tuple[str, str], int] = field(default_factory=dict)
     due_fetched: frozenset[tuple[str, str]] = frozenset()
     due_fetch_tick: int = 0
     over_ticks: int = 0
@@ -114,7 +121,6 @@ _live = _LiveState()
 # The live window reaches past extra time, so polling ends on the feed's own verdict instead,
 # a few ticks late to catch rows filed after the whistle.
 _LIVE_OVER_CHECK_AFTER = timedelta(minutes=105)
-_LIVE_OVER_GRACE_TICKS = 5
 
 _MINOR_LIVE_LABELS = frozenset({"yellow_card", "sub_alert"})
 
@@ -171,8 +177,7 @@ _SHRINK_ACCEPT_TICKS = 3
 _shrink_ticks = 0
 _shrink_uids: frozenset[str] | None = None
 
-# Wide enough that a shootout, which settles around kickoff+3h, is still inside
-# the window. Only result_loop needs this; the /bbs command keeps the default.
+# Wide enough that a shootout, which settles around kickoff+3h, is still inside the window.
 _RESULT_WINDOW_HOURS = 4
 
 _RESULT_GIVE_UP_AFTER = timedelta(hours=3, minutes=30)
@@ -183,7 +188,6 @@ _ctx: "LoopContext | None" = None
 def setup(ctx: "LoopContext") -> None:
     global _ctx
     _ctx = ctx
-    sports_kor.setup(ctx)
 
     register(live_score_loop, get_definition("live_score_loop"))
     register(notify_loop, get_definition("notify_loop"))
@@ -191,17 +195,15 @@ def setup(ctx: "LoopContext") -> None:
     register(result_loop, get_definition("result_loop"))
 
 
-async def _optional_section(name: str, coro, timeout: float = 5) -> str:
+async def _optional_section(name: str, coro) -> str:
     try:
-        return await asyncio.wait_for(coro, timeout)
+        return await asyncio.wait_for(coro, 5)
     except Exception as e:
         logger.warning("%s section skipped: %s %s", name, type(e).__name__, e)
         return ""
 
 
-async def _h2h_suffix(kickoff: datetime, source: str) -> str:
-    if source != "spurs":
-        return ""
+async def _h2h_suffix(kickoff: datetime) -> str:
     fd_match = await find_fd_match_cached(kickoff)
     if not fd_match:
         return ""
@@ -210,9 +212,7 @@ async def _h2h_suffix(kickoff: datetime, source: str) -> str:
     return as_section(h2h) if h2h else ""
 
 
-async def _odds_section(kickoff: datetime, source: str) -> str:
-    if source != "spurs":
-        return ""
+async def _odds_section(kickoff: datetime) -> str:
     espn = await fetch_espn_pickcenter(kickoff)
     if not isinstance(espn, dict) or not espn.get("provider"):
         return ""
@@ -240,9 +240,7 @@ def _circuit_card_suffix(start: datetime, summary: str) -> str:
         return ""
 
 
-async def _opponent_brief_suffix(kickoff: datetime, source: str) -> str:
-    if source != "spurs":
-        return ""
+async def _opponent_brief_suffix(kickoff: datetime) -> str:
     fd_match = await find_fd_match_cached(kickoff)
     if not fd_match:
         return ""
@@ -255,6 +253,7 @@ async def _opponent_brief_suffix(kickoff: datetime, source: str) -> str:
 @tasks.loop(seconds=60)
 @loop_error_handler("live_score_loop")
 async def live_score_loop():
+    global _live
     if _ctx is None:
         return
     try:
@@ -274,16 +273,7 @@ async def live_score_loop():
     live_event = find_live_match(parse_events(spurs_ics))
 
     if not live_event:
-        _live.match_uid = None
-        _live.alerted_keys = None
-        _live.alerted_slots = None
-        _live.held_ticks = {}
-        _live.goal_missing = {}
-        _live.goal_alert_tick = {}
-        _live.due_fetched = frozenset()
-        _live.due_fetch_tick = 0
-        _live.over_ticks = 0
-        _live.phase = None
+        _live = _LiveState()
         return
 
     if _live.match_uid == live_event["uid"] and _live.over_ticks > _LIVE_OVER_GRACE_TICKS:
@@ -324,6 +314,7 @@ async def _is_scoreless_so_far(kickoff: datetime) -> bool:
 
 
 async def _spurs_live_tick(live_event: dict) -> None:
+    global _live
     kickoff = live_event["start_kst"]
     events = await fetch_pulselive_events(kickoff)
     if events is None:
@@ -344,24 +335,14 @@ async def _spurs_live_tick(live_event: dict) -> None:
         if not rows and datetime.now(KST) > kickoff and not await _is_scoreless_so_far(kickoff):
             logger.info("live seed postponed: empty feed without a 0-0 score")
             return
-        _live.match_uid = live_event["uid"]
-        _live.alerted_keys = {e["key"] for e in rows}
-        _live.alerted_slots = {}
+        _live = _LiveState(match_uid=live_event["uid"], alerted_keys={e["key"] for e in rows})
         for e in rows:
             _live.alerted_slots.setdefault(e["slot"], []).append(e["pid"])
-        _live.held_ticks = {}
-        _live.goal_missing = {}
-        _live.tick = 0
-        _live.goal_alert_tick = {}
-        _live.due_fetched = frozenset()
-        _live.due_fetch_tick = 0
-        _live.over_ticks = 0
         return
 
     _live.tick += 1
-    alerted = _live.alerted_keys or set()
-    slots = _live.alerted_slots if _live.alerted_slots is not None else {}
-    _live.alerted_slots = slots
+    alerted = _live.alerted_keys
+    slots = _live.alerted_slots
     new_events = []
     for e in _new_live_events(rows, alerted, slots):
         if not e["player"]:
@@ -795,12 +776,12 @@ async def notify_loop():
             return []
 
         async def _m30_suffix(start=start, source=source):
-            if source == "f1":
+            if source != "spurs":
                 return []
             return await asyncio.gather(
-                _optional_section("opponent brief", _opponent_brief_suffix(start, source)),
-                _optional_section("h2h", _h2h_suffix(start, source)),
-                _optional_section("odds", _odds_section(start, source)),
+                _optional_section("opponent brief", _opponent_brief_suffix(start)),
+                _optional_section("h2h", _h2h_suffix(start)),
+                _optional_section("odds", _odds_section(start)),
             )
 
         async def _no_suffix():
@@ -895,13 +876,12 @@ async def lineup_loop():
                 logger.warning("absentees section failed: %s %s", type(e).__name__, e)
                 absentees = None
             spurs_uids = get_subscribers_for_source("spurs")
-            _data = data
             result = await deliver_or_release(
                 _ctx,
                 category="lineup",
                 key=state_key,
                 uids=spurs_uids,
-                builder=lambda: matchcentre_lineup_card(_data, absentees),
+                builder=lambda: matchcentre_lineup_card(data, absentees),
                 label="lineup",
                 source="spurs",
                 give_up_after_s=10 * 60,
@@ -938,29 +918,21 @@ def _pulselive_settled(pl_result: dict | None, kickoff: datetime) -> bool:
     )
 
 
-def _fd_scorers(match_detail: dict) -> tuple[list[str], list[str]] | None:
-    goals = match_detail.get("goals") or []
-    if not goals:
-        return None
-    home_id = (match_detail.get("homeTeam") or {}).get("id")
-    home: list[str] = []
-    away: list[str] = []
-    for g in goals:
-        scorer = ko_player_name((g.get("scorer") or {}).get("name", "?"))
-        entry = f"{scorer} {g.get('minute', '?')}'"
-        if g.get("type") == "OWN":
-            entry += f" {_t_i18n('og_suffix')}"
-        (home if (g.get("team") or {}).get("id") == home_id else away).append(entry)
-    return home, away
+class _ResultMatch(NamedTuple):
+    kickoff: datetime
+    state_key: str
+    summary: str
+    spurs_events: list
+
+    def next_fixture(self) -> dict | None:
+        return find_next_event(self.spurs_events)
 
 
-async def _send_result(
-    state_key: str, msg, summary: str, via: str, kickoff: datetime | None = None
-) -> None:
-    if kickoff is not None and isinstance(msg, Card):
+async def _send_result(match: _ResultMatch, msg, via: str) -> None:
+    if isinstance(msg, Card):
         try:
             sections = format_match_stats_sections(
-                await asyncio.wait_for(fetch_espn_match_stats(kickoff), 8)
+                await asyncio.wait_for(fetch_espn_match_stats(match.kickoff), 8)
             )
             if sections:
                 nxt = heading(_t_i18n("next_fixture"))
@@ -973,12 +945,12 @@ async def _send_result(
     try:
         uids = get_subscribers_for_source("spurs")
     except Exception:
-        alert_window_release("result", state_key)
+        alert_window_release("result", match.state_key)
         raise
     result = await deliver_or_release(
         _ctx,
         category="result",
-        key=state_key,
+        key=match.state_key,
         uids=uids,
         builder=lambda: msg,
         label="result",
@@ -987,26 +959,16 @@ async def _send_result(
         give_up_after_s=10 * 60,
     )
     if result.status == "released":
-        alert_window_release("result", state_key)
+        alert_window_release("result", match.state_key)
         return
     if result.status == "gave_up":
-        logger.warning("result notification reached nobody after retries%s: %s", via, summary)
+        logger.warning("result notification reached nobody after retries%s: %s", via, match.summary)
         return
     failure_alert.record_success("Spurs result")
-    logger.info("result notification sent%s: %s", via, summary)
+    logger.info("result notification sent%s: %s", via, match.summary)
 
     fire_and_forget(refresh_fd_snapshot(), "fd_snapshot_after_result")
     await _ctx.update_presence()
-
-
-class _ResultMatch(NamedTuple):
-    kickoff: datetime
-    state_key: str
-    summary: str
-    spurs_events: list
-
-    def next_fixtures(self) -> list:
-        return find_next_n_events(self.spurs_events, 1)
 
 
 async def _send_settled_pulselive(match: _ResultMatch, pl_result: dict | None, via: str) -> bool:
@@ -1015,18 +977,15 @@ async def _send_settled_pulselive(match: _ResultMatch, pl_result: dict | None, v
     ):
         return False
     try:
-        msg = format_matchcentre_result_message(
-            pl_result, "", next(iter(match.next_fixtures()), None)
-        )
+        msg = format_matchcentre_result_message(pl_result, "", match.next_fixture())
     except Exception:
         alert_window_release("result", match.state_key)
         raise
-    await _send_result(match.state_key, msg, match.summary, via, match.kickoff)
+    await _send_result(match, msg, via)
     return True
 
 
 async def _matchcentre_result(kickoff: datetime, match_detail: dict) -> dict | None:
-    """Pulselive's finished result, with football-data filling in a missing score or scorers."""
     result = None
     try:
         result = await fetch_pulselive_result(kickoff)
@@ -1050,23 +1009,20 @@ async def _matchcentre_result(kickoff: datetime, match_detail: dict) -> dict | N
         detail = f"scorer rows {rows[0]}-{rows[1]} vs score {score[0]}-{score[1]}"
         logger.warning("result scorers mismatch: %s", detail)
         failure_alert.record_failure("Spurs result scorers", after_s=0, detail=detail)
-    fd_scorers = _fd_scorers(match_detail)
-    if fd_scorers:
-        result["home_scorers"], result["away_scorers"] = fd_scorers
+    scorers = fd_scorers(match_detail)
+    if scorers:
+        result["home_scorers"], result["away_scorers"] = scorers
     return result
 
 
 async def _build_fd_result(match: _ResultMatch, match_detail: dict, is_home: bool):
     standings = await fetch_standings_mini(match_detail, n=3, after_match=True)
-    table, spurs_pos = standings if standings else ([], None)
-    next_fixtures = match.next_fixtures()
+    next_fixture = match.next_fixture()
     mc_result = await _matchcentre_result(match.kickoff, match_detail)
     if not mc_result:
-        return format_result_message(match_detail, is_home, standings, next_fixtures)
+        return format_result_message(match_detail, is_home, standings, next_fixture)
     return format_matchcentre_result_message(
-        mc_result,
-        format_pl_full_standings(table, spurs_pos) if table else "",
-        next(iter(next_fixtures), None),
+        mc_result, format_pl_full_standings(*standings), next_fixture
     )
 
 
@@ -1081,7 +1037,7 @@ async def _check_fd_result(match: _ResultMatch, fd_match: dict) -> None:
                 building = True
                 msg = await _build_fd_result(match, match_detail, is_home)
                 building = False
-                await _send_result(match.state_key, msg, match.summary, "", match.kickoff)
+                await _send_result(match, msg, "")
         elif datetime.now(KST) >= match.kickoff + _RESULT_SETTLED_AFTER:
             # FD can stay non-FINISHED past the result window (2026-10-25 Chelsea v
             # Tottenham), so a settled Pulselive result is sent in its place.

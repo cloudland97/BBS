@@ -49,8 +49,14 @@ def _load_state() -> None:
     _loaded = True
     try:
         data = load_json(_STATE_PATH, {})
-        _streaks.update(data.get("streaks", {}))
         _alerted.update(data.get("alerted", []))
+        _streaks.update(
+            {
+                source: entry
+                for source, entry in (data.get("streaks") or {}).items()
+                if isinstance(entry, dict) and "count" in entry and "first_at" in entry
+            }
+        )
         _successes.update({s: t for s, t in data.get("successes", {}).items() if s in _alerted})
         _undelivered.update(s for s in data.get("undelivered", []) if s in _alerted)
     except Exception as e:

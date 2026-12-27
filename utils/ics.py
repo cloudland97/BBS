@@ -9,11 +9,7 @@ from icalendar import Calendar
 from config import ICS_CACHE_TTL, KOR_NT_ICS_URL, KST
 from utils import failure_alert, http_session
 from utils.cache import SingleFlight, TTLKeyCache
-from utils.cards import Card
-from utils.f1_format import _f1_match, f1_gp_name
-from utils.fotmob import ko_team_name
-from utils.i18n import t as _t
-from utils.i18n import weekday_ko
+from utils.names_ko import ko_team_name
 from utils.tasks import fire_and_forget
 
 logger = logging.getLogger(__name__)
@@ -23,12 +19,12 @@ _ics_flight = SingleFlight()
 _ics_last_good: dict[str, tuple[float, bytes]] = {}
 _ICS_LAST_GOOD_MAX_AGE = 24 * 3600
 CLICK_ICS_MAX_STALE_S = 6 * 3600
-# Must stay under the 20 s live tick, or a hanging host never reaches the last good copy.
+# Below the KOR live tick's 20 s wait_for, or a hanging host never reaches the last good copy.
 _ICS_TIMEOUT = aiohttp.ClientTimeout(total=10)
 _F1_ICS_TIMEOUT = aiohttp.ClientTimeout(total=40)
 # The margin must exceed the D-1 reminder's lead plus the TTL, or a moved session is alerted late.
-_F1_IDLE_MARGIN = timedelta(days=3)
-_F1_IDLE_TTL_S = 6 * 3600
+_IDLE_MARGIN = timedelta(days=3)
+_IDLE_TTL_S = 6 * 3600
 # Parsed-event memo keyed by payload hash. Bounded: a feed that stamps a generation
 # time on every export would otherwise add an entry per fetch, forever.
 _ICS_PARSED_MAX = 32
@@ -56,8 +52,8 @@ _TEAM_SHORT = {
 }
 
 
-async def fetch_ics_bytes(url: str, session: aiohttp.ClientSession | None = None) -> bytes:
-    s = session or http_session.get_session()
+async def fetch_ics_bytes(url: str) -> bytes:
+    s = http_session.get_session()
     timeout = _F1_ICS_TIMEOUT if "f1" in url.lower() else _ICS_TIMEOUT
     async with s.get(url, timeout=timeout) as r:
         r.raise_for_status()
@@ -86,8 +82,6 @@ async def _fetch_ics_uncached(url: str) -> bytes:
     try:
         data = await fetch_ics_bytes(url)
     except Exception as e:
-        # Two polls' span: these are polled often, so a single blip resets on the
-        # next success and only a real outage escalates.
         # Build detail from the exception type + HTTP status only, never str(e):
         # ClientResponseError stringifies the full request URL, and one of the
         # ICS URLs is a private subscription link.
@@ -99,7 +93,7 @@ async def _fetch_ics_uncached(url: str) -> bytes:
             logger.warning("%s fetch failed (%s), serving last good copy", label, detail)
             return last[1]
         raise
-    # Both feeds keep past events (measured 2026-11-02: Spurs back to July, F1 about
+    # These feeds keep past events (measured 2026-11-02: Spurs back to July, F1 about
     # five weeks), so a 200 with no timed VEVENT is a broken body, never a quiet day.
     try:
         timed = len(parse_events(data))
@@ -117,11 +111,8 @@ async def _fetch_ics_uncached(url: str) -> bytes:
             logger.warning("%s body unusable (%s), serving last good copy", label, detail)
             _ics_cache.set(url, last[1])
             return last[1]
-    if url == KOR_NT_ICS_URL and timed and not _has_event_within(data, _F1_IDLE_MARGIN):
-        _ics_cache.set(url, data, ttl=_F1_IDLE_TTL_S)
-        return data
-    idle_f1 = label.startswith("F1") and timed and not _has_event_within(data, _F1_IDLE_MARGIN)
-    _ics_cache.set(url, data, ttl=_F1_IDLE_TTL_S if idle_f1 else None)
+    idle = timed and not label.startswith("Spurs") and not _has_event_within(data, _IDLE_MARGIN)
+    _ics_cache.set(url, data, ttl=_IDLE_TTL_S if idle else None)
     return data
 
 
@@ -211,16 +202,18 @@ def find_live_match(events) -> dict | None:
 
 
 def _shorten_team(name: str) -> str:
+    if ko_team_name(name) != name:
+        return name
     return _TEAM_SHORT.get(name.lower(), name)
 
 
-def extract_opponent(summary: str, team_kw: tuple[str, ...] = ("tottenham", "spurs")) -> str:
+def extract_opponent(summary: str) -> str:
     clean = summary.strip().lstrip("⚽️🏆🎯🏴󠁧󠁢󠁥󠁮󠁧󠁿 ")
     for sep in [" vs ", " v ", " VS ", " V ", " - "]:
         if sep in clean:
             parts = clean.split(sep, 1)
             left, right = parts[0].strip(), parts[1].strip()
-            opp = right if any(k in left.lower() for k in team_kw) else left
+            opp = right if any(k in left.lower() for k in ("tottenham", "spurs")) else left
             return _shorten_team(opp)
     return _shorten_team(clean)
 
@@ -246,35 +239,3 @@ _LEAD_MARK = re.compile(r"^[^\w(]+")
 def plain_match_title(summary: str) -> str:
     title = ko_match_title(_LEAD_MARK.sub("", summary))
     return " - ".join(_LEAD_MARK.sub("", side) for side in _MATCH_SPLIT.split(title))
-
-
-def venue_line(match: str, location: str) -> str:
-    if not location:
-        return ""
-    parts = [p.strip() for p in location.split(",") if p.strip()]
-    venue = parts[0] if len(parts) == 1 else f"{parts[0]}, {parts[-1]}"
-    sides = _MATCH_SPLIT.split(match)
-    if len(sides) != 2:
-        return f"\U0001f3df {venue}"
-    home = re.sub(r"^\W+", "", sides[0]).strip()
-    return f"\U0001f3df {venue} · " + _t("venue_home").format(team=home)
-
-
-def notify_card(prefix: str, title: str, ev, sections: list[str], accent: int) -> Card:
-    start = ev["start_kst"]
-    when = start.strftime(f"%m/%d ({weekday_ko(start)}) %H:%M")
-    match = re.sub(r"^\W+", "", ev["summary"])
-    if title and _f1_match(match):
-        match = f1_gp_name(match).removeprefix("F1 ").strip()
-    elif not title:
-        match = plain_match_title(match)
-    head = f"**{title}**\n{match}" if title else f"**{match}**"
-    if not title and (venue := venue_line(match, ev.get("location", ""))):
-        head += f"\n{venue}"
-    return Card(
-        accent=accent,
-        title=prefix,
-        subtitle=f"{_t('kickoff')} {when} KST",
-        sections=[head, *sections],
-        summary=" · ".join([prefix, *([title] if title else []), match, when]),
-    )

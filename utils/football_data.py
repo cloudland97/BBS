@@ -14,7 +14,6 @@ from config import (
 )
 from utils.cache import _MISSING, SingleFlight, TTLCache, TTLKeyCache
 from utils.failure_alert import record_failure, record_success
-from utils.fotmob import licensed_book_name
 from utils.http_session import T_NORMAL, get_session
 from utils.rate_limit import WindowRateLimiter
 from utils.tasks import fire_and_forget
@@ -24,20 +23,11 @@ logger = logging.getLogger(__name__)
 # football-data free plan: 10 req/min.
 # Two limits: the semaphore bounds in-flight requests, the token bucket bounds
 # start rate per minute — the semaphore alone can still blow the 10/min budget.
-# Lazy-init: created inside the event loop on first use.
-_fd_semaphore: asyncio.Semaphore | None = None
-_FD_SEMAPHORE_LIMIT = 8
+_fd_semaphore = asyncio.Semaphore(8)
 # One under the 10/min cap so a window misaligned with the server's still fits.
 _FD_RATE_PER_MIN = 9
 _fd_rate_limiter = WindowRateLimiter(rate=_FD_RATE_PER_MIN, per=60.0)
-
-
-def _get_fd_semaphore() -> asyncio.Semaphore:
-    global _fd_semaphore
-    if _fd_semaphore is None:
-        _fd_semaphore = asyncio.Semaphore(_FD_SEMAPHORE_LIMIT)
-    return _fd_semaphore
-
+_FD_RETRIES = 2
 
 _fd_match_cache = TTLKeyCache(default_ttl=FD_MATCH_CACHE_TTL)
 _recent_matches_cache = TTLCache(ttl=600)
@@ -54,28 +44,19 @@ _assists_flight = SingleFlight()
 _scorers_flight = SingleFlight()
 
 
-async def fetch_football_data(
-    url: str, retries: int = 2, session: aiohttp.ClientSession | None = None
-) -> dict:
-    if session is not None:
-        return await _fetch_football_data_uncached(url, retries, session)
-    result = await _fd_flight.run(
-        (url, retries), lambda: _fetch_football_data_uncached(url, retries, None)
-    )
+async def fetch_football_data(url: str) -> dict:
+    result = await _fd_flight.run(url, lambda: _fetch_football_data_uncached(url))
     return copy.deepcopy(result)
 
 
-async def _fetch_football_data_uncached(
-    url: str, retries: int, session: aiohttp.ClientSession | None
-) -> dict:
+async def _fetch_football_data_uncached(url: str) -> dict:
     timeout = T_NORMAL
     headers = {"X-Auth-Token": FOOTBALL_DATA_TOKEN}
     last_error: Exception = RuntimeError("Request failed")
-    sem = _get_fd_semaphore()
 
-    s = session or get_session()
-    for attempt in range(retries + 1):
-        async with sem:
+    s = get_session()
+    for attempt in range(_FD_RETRIES + 1):
+        async with _fd_semaphore:
             await _fd_rate_limiter.acquire()
             try:
                 async with s.get(url, headers=headers, timeout=timeout) as r:
@@ -83,13 +64,13 @@ async def _fetch_football_data_uncached(
                         logger.warning(
                             "Rate limited (429) on attempt %d/%d (%s)",
                             attempt + 1,
-                            retries + 1,
+                            _FD_RETRIES + 1,
                             url,
                         )
                         last_error = aiohttp.ClientResponseError(
                             r.request_info, r.history, status=429
                         )
-                        if attempt < retries:
+                        if attempt < _FD_RETRIES:
                             await asyncio.sleep(60)
                         continue
                     r.raise_for_status()
@@ -103,12 +84,12 @@ async def _fetch_football_data_uncached(
                     if e.status == 401:
                         record_failure("football-data.org", after_s=0, detail="HTTP 401 (token)")
                     raise
-                if attempt < retries:
+                if attempt < _FD_RETRIES:
                     wait = 2**attempt
                     logger.warning(
                         "API retry %d/%d (%s): %s %d",
                         attempt + 1,
-                        retries,
+                        _FD_RETRIES,
                         url,
                         type(e).__name__,
                         e.status,
@@ -116,10 +97,10 @@ async def _fetch_football_data_uncached(
                     await asyncio.sleep(wait)
             except Exception as e:
                 last_error = e
-                if attempt < retries:
+                if attempt < _FD_RETRIES:
                     wait = 2**attempt
                     logger.warning(
-                        "API retry %d/%d (%s): %s", attempt + 1, retries, url, type(e).__name__
+                        "API retry %d/%d (%s): %s", attempt + 1, _FD_RETRIES, url, type(e).__name__
                     )
                     await asyncio.sleep(wait)
 
@@ -146,7 +127,7 @@ async def find_fd_match(kickoff_kst: datetime) -> dict | None:
             utc_date = match.get("utcDate", "")
             if not utc_date:
                 continue
-            match_dt = datetime.fromisoformat(utc_date.replace("Z", "+00:00"))
+            match_dt = datetime.fromisoformat(utc_date)
             diff = abs((match_dt - kickoff_utc).total_seconds())
             if diff < best_diff:
                 best_diff = diff
@@ -249,7 +230,7 @@ async def fetch_pl_full_standings() -> list:
     return await _fetch_competition_table("PL")
 
 
-async def fetch_pl_scorers(limit: int = 50, *, max_stale_s: float | None = None) -> list:
+async def fetch_pl_scorers(*, max_stale_s: float | None = None) -> list:
     cached = _scorers_cache.get()
     if cached is not None:
         return cached
@@ -257,18 +238,15 @@ async def fetch_pl_scorers(limit: int = 50, *, max_stale_s: float | None = None)
         stale = _scorers_cache.get_stale(max_age=max_stale_s)
         if stale is not None:
             fire_and_forget(
-                _scorers_flight.run("pl", lambda: _fetch_pl_scorers_uncached(limit)),
-                "pl_scorers_refresh",
+                _scorers_flight.run("pl", _fetch_pl_scorers_uncached), "pl_scorers_refresh"
             )
             return stale
-    return await _scorers_flight.run("pl", lambda: _fetch_pl_scorers_uncached(limit))
+    return await _scorers_flight.run("pl", _fetch_pl_scorers_uncached)
 
 
-async def _fetch_pl_scorers_uncached(limit: int) -> list:
+async def _fetch_pl_scorers_uncached() -> list:
     try:
-        data = await fetch_football_data(
-            f"{FOOTBALL_DATA_BASE}/competitions/PL/scorers?limit={limit}"
-        )
+        data = await fetch_football_data(f"{FOOTBALL_DATA_BASE}/competitions/PL/scorers?limit=50")
         scorers = data.get("scorers", [])
         _scorers_cache.set(scorers)
         return scorers
@@ -324,58 +302,6 @@ async def _fetch_pl_assists_uncached() -> list | None:
     return rows or None
 
 
-_ESPN_PL_URL = "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1"
-_espn_odds_cache = TTLKeyCache(default_ttl=1800)
-
-
-def _american_to_decimal(ml) -> float:
-    ml = float(ml)
-    return 1 + ml / 100 if ml > 0 else 1 + 100 / -ml
-
-
-async def fetch_espn_pickcenter(kickoff: datetime) -> dict | None:
-    day = kickoff.astimezone(timezone.utc).strftime("%Y%m%d")
-    cached = _espn_odds_cache.get(day)
-    if cached is not None:
-        return cached["v"]
-    result = None
-    try:
-        async with get_session().get(
-            f"{_ESPN_PL_URL}/scoreboard?dates={day}", timeout=T_NORMAL
-        ) as r:
-            r.raise_for_status()
-            board = await r.json(content_type=None)
-        for ev in board.get("events") or []:
-            comps = ev["competitions"][0]["competitors"]
-            sides = {c["homeAway"]: c["team"]["displayName"] for c in comps}
-            if not any("Tottenham" in n for n in sides.values()):
-                continue
-            async with get_session().get(
-                f"{_ESPN_PL_URL}/summary?event={ev['id']}", timeout=T_NORMAL
-            ) as r:
-                r.raise_for_status()
-                pick = ((await r.json(content_type=None)).get("pickcenter") or [None])[0]
-            if not pick:
-                break
-            odds = tuple(
-                _american_to_decimal(pick[k]["moneyLine"])
-                for k in ("homeTeamOdds", "drawOdds", "awayTeamOdds")
-            )
-            if min(odds) > 1 and 1.0 <= sum(1 / o for o in odds) <= 1.25:
-                result = {
-                    "provider": licensed_book_name(str(pick["provider"]["name"])),
-                    "odds": odds,
-                    "spurs_home": "Tottenham" in sides["home"],
-                    "opponent": next((n for n in sides.values() if "Tottenham" not in n), ""),
-                }
-            break
-    except Exception as e:
-        logger.warning("espn pickcenter failed: %s %s", type(e).__name__, e)
-        return None
-    _espn_odds_cache.set(day, {"v": result})
-    return result
-
-
 async def _count_finished_league_matches(competition_code: str) -> int | None:
     try:
         data = await fetch_football_data(
@@ -393,9 +319,6 @@ async def _count_finished_league_matches(competition_code: str) -> int | None:
 async def fetch_standings_mini(
     match: dict, n: int = 3, after_match: bool = False
 ) -> tuple[list, int | None]:
-    """Return standings rows ±n around Tottenham's position, plus Tottenham's rank. Cup competitions return ([], None).
-    after_match=True fetches fresh and returns ([], None) unless the table already counts the finished match.
-    """
     competition_code = match.get("competition", {}).get("code", "")
     if competition_code not in LEAGUE_COMPETITION_CODES:
         return [], None

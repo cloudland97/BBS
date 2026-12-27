@@ -4,7 +4,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from utils.fotmob import ko_player_name  # noqa: E402
+from utils.names_ko import ko_player_name  # noqa: E402
 
 BASE = "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1"
 

@@ -6,7 +6,6 @@ from functools import partial
 
 import discord
 
-from utils import http_session
 from utils.ark_fetch import fetch_ark_extended_trades, fetch_ark_ranking
 from utils.ark_format import ark_ranking_card, format_ark_extended_message
 from utils.cache import SingleFlight
@@ -74,7 +73,7 @@ async def _chart_history(symbol: str, range_str: str, interval: str) -> dict | N
 
 async def warm_click_stores() -> None:
     try:
-        await fetch_f1_standings(http_session.get_session())
+        await fetch_f1_standings()
     except Exception as e:
         logger.warning("f1 standings warm failed: %s %s", type(e).__name__, e)
     for asset in MARKET_CHART_ASSETS:

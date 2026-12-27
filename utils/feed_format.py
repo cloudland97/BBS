@@ -10,6 +10,7 @@ from utils.ark_format import _merged_day_trades
 from utils.ark_names import ark_name_ko
 from utils.cards import ACCENT_PANEL, Card, card_container, heading
 from utils.contracts import CoinQuote, ExrateData, MarketQuote, MorningAir, MorningWeather
+from utils.f1_format import f1_is_race
 from utils.formatters import abbrev_count, as_number
 from utils.i18n import t as _t
 from utils.ics import plain_match_title
@@ -238,25 +239,6 @@ def _fmt_exchange(data: ExrateData | None) -> str:
     return "\n".join(" · ".join(pairs[i : i + 2]) for i in range(0, len(pairs), 2))
 
 
-_F1_SESSION_NAMES = [
-    ("Sprint Qualifying", "Sprint Quali"),
-    ("Sprint Shootout", "Sprint Quali"),
-    ("Practice 1", "FP1"),
-    ("Practice 2", "FP2"),
-    ("Practice 3", "FP3"),
-    ("Qualifying", "Qualifying"),
-    ("Sprint", "Sprint"),
-    ("Race", "Race"),
-]
-
-
-def _f1_session_name(name: str) -> str:
-    for full, short in _F1_SESSION_NAMES:
-        if full.lower() in name.lower():
-            return short
-    return name
-
-
 def _when(start: datetime, now: datetime) -> str:
     if start.date() == now.date():
         return f"{_t('feed_today')} {start:%H:%M}"
@@ -295,7 +277,7 @@ def _fmt_schedule(data, now: datetime) -> str:
                 for s in sessions or []
                 if s.get("start_kst")
                 and s["start_kst"] > cutoff
-                and _f1_session_name(s.get("summary", "").rsplit(" - ", 1)[-1]) == "Race"
+                and f1_is_race(s.get("summary", "").rsplit(" - ", 1)[-1])
             ),
             None,
         )

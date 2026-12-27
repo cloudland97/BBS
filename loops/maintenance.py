@@ -67,7 +67,15 @@ def _log_loop_health() -> list[tuple[str, str]] | None:
         )
         key = f"loop_down:{today}:{issue['id']}"
         if issue["criticality"] == "high" and mark_notification_sent("ops", key):
-            paged.append((key, f"[{issue['id']}] {issue['issue']}"))
+            if "age_s" in issue:
+                line = _t("tg_loop_stale").format(
+                    id=issue["id"],
+                    minutes=-(-issue["age_s"] // 60),
+                    limit=issue["threshold_s"] // 60,
+                )
+            else:
+                line = _t("tg_loop_not_running").format(id=issue["id"])
+            paged.append((key, line))
     return paged
 
 

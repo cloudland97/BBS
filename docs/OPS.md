@@ -15,12 +15,13 @@
 - **`requirements.txt` 핀과 `run.bat` 임포트 프로브(`"%VENV_PY%" -c "import ..."` 줄)는 같이 고친다**: 프로브에 있는 패키지를 핀에서만 지우면 매 기동이 "venv broken" 판정 → venv 재생성 → 그 패키지 없음 → 또 재생성으로 돈다.
 - **에이전트 셸에서 봇을 직접 띄우지 말 것**: 자식 프로세스 트리라 세션이 끝날 때 같이 죽는다. 기동은 `Start-Process` detached 또는 운영자가 직접.
 - **재시작 폭주 알림**: 부팅 시 `utils/ops_health`가 최근 1시간 재시작 4회 이상이면 텔레그램(폭주가 이어지면 시간당 1회). 놓친 정시 알림 통지(`check_missed_windows`)도 같은 모듈(`notification_state` `ops` 카테고리로 dedupe).
-- **배포 재시작은 `logs/deploy.flag`를 먼저 터치**(`type nul > logs\deploy.flag`): 그 mtime 뒤 10분 안의 `bot start` 줄은 재시작 폭주 집계에서 빠진다. 텔레그램 `!re`는 스스로 터치한다 — 손으로 죽이고 띄울 때만 직접 한다.
+- **배포 재시작은 `logs/deploy.flag`를 먼저 터치**(`type nul > logs\deploy.flag`): 그 mtime 뒤 10분 안의 `bot start` 줄은 재시작 폭주 집계에서 빠진다. 텔레그램 `!re`는 스스로 터치한다 — 손으로 죽이고 띄울 때만 직접 한다. 토트넘·대표팀 경기 중에는 재시작하지 않는다 — 라이브 루프의 첫 틱이 무음 시드라 그 사이 골·카드가 빠진다.
 - **배포로 봇을 죽이기 전에 `logs/fanout_inflight/`에 `*.json`이 없을 때까지 기다린다**(최대 60초): 파일 하나가 진행 중인 DM 팬아웃 하나다. 남은 채로 죽으면 다음 부팅 때 "DM 발송이 중간에 끊김 … `<label> <done>/<total>`명까지 보냄" 텔레그램 1회(`utils/delivery.report_interrupted_fanouts`).
 - **BBS-SCV가 BBS 내부를 직접 읽는다 — 바꾸면 SCV가 조용히 틀린다**: ①`utils/loop_registry.py`를 AST로 읽어 `LoopDefinition(` 호출의 `id=`·`interval_sec=` **리터럴 키워드**만 본다(상수·위치 인자는 건너뛴다, SCV `tg_config._registry_intervals_sec`) ②로그 문구 `upstream '…' failing`/`still failing`, `logged in:`, `on_ready: reconnect detected`(SCV `cmd_digest.py`) ③`data/failure_alert_state.json`의 `alerted`와 `streaks.*.last_at` ④`logs/fanout_inflight/*.json`, `logs/deploy.flag` ⑤테이블 `loop_health`·`loop_health_daily`·`dm_failures`·구독자 테이블, 그리고 `delivery.is_quiet`·403 5회 차단 규칙의 복제본(SCV `discord_helpers.py`).
 
 ## Discord
 
+- **`bot.py`의 `intents.members`·`intents.message_content`는 개발자 포털의 Server Members Intent·Message Content Intent가 켜져 있어야 한다**: 꺼지면 게이트웨이 연결이 거부돼(`PrivilegedIntentsRequired`) 재시작 루프가 된다.
 - **슬래시 커맨드 설명 확인**: `GET /applications/{id}/commands`의 `description` 필드를 본다.
 - **기동 시 `tree.sync`는 유지**(가드 `tests/test_startup_and_sync.py`). 정상 운전에서 하루 0~2회라 429 없음.
 - **시황 카드(`/bbs` 시황 버튼) 표시를 바꿨으면 데스크톱과 모바일에서 한 번씩 연다**: 표시층은 테스트로 고정하지 않으므로 자산 목록과 `MSTR` 줄이 좁은 화면에서 접히는지는 사람이 본다.

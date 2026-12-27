@@ -553,6 +553,8 @@
   "tg_bridge_title": "⚠️ <b>텔레그램 브리지</b>\n",
   "tg_bridge_down": "⚠️ <b>텔레그램 브리지 멈춤</b>\nBBS-SCV 브리지가 꺼졌거나 {minutes}분 넘게 생존 신호가 없음.\n시각: {time}",
   "tg_loops_down": "🛑 <b>루프 멈춤</b>\n{lines}\n시각: {time}",
+  "tg_loop_not_running": "[{id}] 돌고 있지 않음",
+  "tg_loop_stale": "[{id}] 마지막 실행이 {minutes}분 전 (기준 {limit}분)",
   "tg_lockdown": "🔒 <b>잠금 모드 시작</b>\n사유: <code>{reason}</code>\n지속: {minutes}분 (자동 해제)\n화이트리스트 서버는 예외\n시각: {time}",
   "tg_temp_ban": "🚨 <b>임시 차단</b>\n사용자: <code>{uid}</code>\n사유: 호출 한도 초과 (48시간 내 {strike}번째)\n기간: {duration}\n시각: {time}",
   "tg_duration_hours": "{n}시간",

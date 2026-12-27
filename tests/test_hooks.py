@@ -128,6 +128,8 @@ class TestBlockKoreanComments:
             f'def f():\n    "{KO}"\n    return 1\n',
             f'logger.info("{KO}',
             f'x = "a\\"#"; logger.info("{KO}")\n    else:\n',
+            f'logger.log(level, "{KO}: %s", e)\n',
+            f'    logger.warn(\n        "{KO}",\n',
         ],
     )
     def test_multi_line_log_call_and_plain_docstring_are_blocked(self, fragment):

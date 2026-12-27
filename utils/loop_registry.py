@@ -255,6 +255,8 @@ def check_loop_health(
                     "id": defn.id,
                     "criticality": defn.criticality,
                     "issue": f"stale: last run {age}s ago (threshold {threshold}s)",
+                    "age_s": age,
+                    "threshold_s": threshold,
                 }
             )
     return issues

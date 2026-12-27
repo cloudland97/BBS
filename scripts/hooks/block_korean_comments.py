@@ -12,7 +12,7 @@ from _hook_util import HANGUL, run
 TRIPLE_QUOTED = re.compile(r'("""|\'\'\')(.*?)\1', re.S)
 QUOTED = re.compile(r"""("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')""")
 LOG_NAMES = ("logger", "logging", "log")
-LOG_METHODS = ("debug", "info", "warning", "error", "critical", "exception")
+LOG_METHODS = ("debug", "info", "warning", "warn", "error", "critical", "fatal", "exception", "log")
 LOG_CALL = re.compile(rf"\b(?:{'|'.join(LOG_NAMES)})\.(?:{'|'.join(LOG_METHODS)})\(")
 
 

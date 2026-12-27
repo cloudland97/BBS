@@ -194,27 +194,13 @@ def format_pubg_recent_summary(
     solo_section = _fmt_match_group(solo_matches, _t("pubg_mode_solo"), "\U0001f52b", so_kd, so_dmg)
     other_section = _fmt_match_group(other_matches, _t("pubg_mode_other"), "\U0001f52b", None, None)
 
-    has_any = (
-        squad_ranked_section
-        or duo_ranked_section
-        or squad_section
-        or duo_section
-        or solo_section
-        or other_section
+    sections = (
+        squad_section,
+        squad_ranked_section,
+        duo_section,
+        duo_ranked_section,
+        solo_section,
+        other_section,
     )
-    if squad_section:
-        parts.append(squad_section)
-    if squad_ranked_section:
-        parts.append(squad_ranked_section)
-    if duo_section:
-        parts.append(duo_section)
-    if duo_ranked_section:
-        parts.append(duo_ranked_section)
-    if solo_section:
-        parts.append(solo_section)
-    if other_section:
-        parts.append(other_section)
-    if not has_any:
-        parts.append(_t("feed_nodata"))
-
+    parts += [s for s in sections if s]
     return "\n".join(parts)

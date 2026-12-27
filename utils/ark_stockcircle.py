@@ -213,7 +213,6 @@ def _parse_cathiesark_trades(html: str) -> list[dict] | None:
                 "direction": r.get("direction"),
                 "shares": shares,
                 "etf_percent": r.get("weight"),
-                "company": r.get("company_name"),
             }
         )
     return rows or None

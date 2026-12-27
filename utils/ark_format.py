@@ -42,9 +42,8 @@ def _merged_day_trades(
                 continue
             key = (ticker, direction)
             if key not in merged:
-                merged[key] = {"shares": 0, "etf_pct": 0.0, "price": None}
+                merged[key] = {"shares": 0, "price": None}
             merged[key]["shares"] += t.get("shares", 0) or 0
-            merged[key]["etf_pct"] += t.get("etf_percent", 0.0) or 0.0
             if merged[key]["price"] is None:
                 merged[key]["price"] = trade_prices.get((ticker, date))
 
@@ -83,28 +82,18 @@ def _format_day_trades(
 
 
 def format_ark_extended_message(data: dict, page: int = 0) -> tuple[str, bool]:
-    _PAGE_SIZE = 1
-
-    dates = data.get("dates", [])
-    by_etf = data.get("by_etf", {})
-    trade_prices = data.get("trade_prices", {})
-
-    page_dates = dates[page * _PAGE_SIZE : (page + 1) * _PAGE_SIZE]
-    has_more = len(dates) > (page + 1) * _PAGE_SIZE
-
     if data.get("failed"):
         return _t("ark_source_down"), False
-    if not page_dates:
+    dates = data.get("dates", [])
+    if page >= len(dates):
         return _t("ark_no_older_trades"), False
 
-    parts = [f"**{_t('ark_trade_history')}** ({page_dates[-1]} ~ {page_dates[0]})", ""]
-
-    for date in page_dates:
-        block = _format_day_trades(date, by_etf, trade_prices)
-        if block:
-            parts.append(block)
-
-    return "\n".join(parts), has_more
+    date = dates[page]
+    parts = [f"**{_t('ark_trade_history')}** ({date})", ""]
+    block = _format_day_trades(date, data.get("by_etf", {}), data.get("trade_prices", {}))
+    if block:
+        parts.append(block)
+    return "\n".join(parts), len(dates) > page + 1
 
 
 def format_ark_ticker_message(
@@ -125,7 +114,7 @@ def format_ark_ticker_message(
     rows = [col_hdr]
     for t in page_trades:
         date = t.get("date", "?")[5:]
-        etf = t.get("fund") or t.get("_etf") or "?"
+        etf = t.get("fund") or "?"
         direction = t.get("direction")
         if direction not in ("BUY", "SELL"):
             continue
@@ -142,26 +131,21 @@ def format_ark_ticker_message(
 
 
 def _blank_ticker() -> dict:
-    return {"market_value": 0.0, "total_shares": 0, "trades": []}
+    return {"total_shares": 0, "trades": []}
 
 
-def _aggregate_tickers(holdings: dict, by_etf: dict, dates: list) -> dict[str, dict]:
+def _aggregate_tickers(holdings: dict, by_etf: dict, date: str) -> dict[str, dict]:
     ticker_info: dict[str, dict] = {}
     for etf_holdings in holdings.values():
         for ticker, h in etf_holdings.items():
             row = ticker_info.setdefault(ticker, _blank_ticker())
-            row["market_value"] += h.get("market_value", 0.0) or 0.0
             row["total_shares"] += h.get("shares", 0) or 0
 
-    for etf, dates_dict in by_etf.items():
-        for date in dates:
-            for t in dates_dict.get(date, []):
-                tkr = t.get("ticker")
-                if not tkr:
-                    continue
-                ticker_info.setdefault(tkr, _blank_ticker())["trades"].append(
-                    {**t, "_etf": etf, "_date": date}
-                )
+    for dates_dict in by_etf.values():
+        for t in dates_dict.get(date, []):
+            tkr = t.get("ticker")
+            if tkr:
+                ticker_info.setdefault(tkr, _blank_ticker())["trades"].append(t)
     return ticker_info
 
 
@@ -306,11 +290,11 @@ def _table(rows: list[tuple[str, ...]]) -> str:
 
 
 def _ranking_rows(data: dict) -> list[tuple[str, ...]]:
-    dates = data["dates"]
+    day = data["dates"][0]
     avg_costs = data.get("avg_costs", {})
     combined = data.get("combined_holdings", {})
     trade_prices = data.get("trade_prices", {})
-    ticker_info = _aggregate_tickers(data.get("holdings", {}), data.get("by_etf", {}), dates)
+    ticker_info = _aggregate_tickers(data.get("holdings", {}), data.get("by_etf", {}), day)
 
     def _row_cells(ticker: str) -> tuple[str, ...]:
         info = ticker_info.get(ticker, _blank_ticker())
@@ -320,13 +304,13 @@ def _ranking_rows(data: dict) -> list[tuple[str, ...]]:
         avg_str = _fmt_avg(avg)
         held_str = _fmt_k(held) if held else "?"
 
-        price = trade_prices.get((ticker, dates[0]))
+        price = trade_prices.get((ticker, day))
         gain_str = f"{price / avg - 1:+.0%}" if price and avg else "-"
         price_str = "-"
-        if info["trades"] and price:
-            recent = [t for t in info["trades"] if t.get("_date") == dates[0]]
-            buy_sh = sum(t.get("shares", 0) or 0 for t in recent if t.get("direction") == "BUY")
-            sell_sh = sum(t.get("shares", 0) or 0 for t in recent if t.get("direction") == "SELL")
+        trades = info["trades"]
+        if trades and price:
+            buy_sh = sum(t.get("shares", 0) or 0 for t in trades if t.get("direction") == "BUY")
+            sell_sh = sum(t.get("shares", 0) or 0 for t in trades if t.get("direction") == "SELL")
             price_str = f"{'🔴' if buy_sh >= sell_sh else '🔵'}{_fmt_px(price)}"
 
         return str(combined[ticker]["rank"]), ticker, avg_str, held_str, price_str, gain_str

@@ -16,20 +16,13 @@ from utils.i18n import t as _t
 from utils.ics import plain_match_title
 from utils.market_assets import EXRATE_ARROW, EXRATE_SPEC
 from utils.market_format import krw_per_don_from_usd_oz, mstr_avg_ok
-from utils.morning_format import _kma_icon, _wmo_icon
+from utils.morning_format import _half_up, _kma_icon, _wmo_icon
 from utils.util_views import _bbs_button
 
 logger = logging.getLogger(__name__)
 
 FEED_COLOR = ACCENT_PANEL
 
-_KNOWN_SECTIONS = (
-    "_fmt_morning",
-    "_fmt_market",
-    "_fmt_exchange",
-    "_fmt_schedule",
-    "_fmt_ark",
-)
 _SECTION_CACHE_MAX_AGE_SEC = 24 * 3600
 _last_good_section_text: dict[str, tuple[str, float]] = {}
 
@@ -64,7 +57,7 @@ def _aqi_word(raw) -> str:
 def _fmt_temp(t) -> str:
     if t is None:
         return "-"
-    return f"{round(float(t))}°"
+    return f"{_half_up(float(t))}°"
 
 
 def _fmt_daily_temps(wx: dict) -> str:
@@ -364,8 +357,7 @@ def _safe(fn, *args) -> str:
         return _last_good(name)
     failure_alert.record_success(f"Feed section {name}")
     if result:
-        if name in _KNOWN_SECTIONS:
-            _last_good_section_text[name] = (result, time.monotonic())
+        _last_good_section_text[name] = (result, time.monotonic())
         return result
     return _last_good(name) if args and args[0] is None else ""
 

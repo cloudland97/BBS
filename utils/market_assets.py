@@ -27,8 +27,6 @@ PERIOD_KEYS = {
     "1y": "mkt_period_1y",
 }
 
-# The four tracked currencies: fetch (exchange.py), card + DM (market_format.py)
-# and the feed line all read this. Order = smbs conId positions (USD 1, JPY 2, EUR 3, CNH 9).
 EXRATE_SPEC = (
     {
         "symbol": "USD",

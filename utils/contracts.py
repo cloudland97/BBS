@@ -34,4 +34,3 @@ class MorningAir(TypedDict, total=False):
     aqi: float | None
     pm25: float | None
     pm10: float | None
-    time: str

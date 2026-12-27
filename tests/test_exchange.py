@@ -2,6 +2,7 @@ import asyncio  # noqa: E402
 from datetime import datetime  # noqa: E402
 from unittest.mock import patch  # noqa: E402
 
+import utils.cache as cache  # noqa: E402
 import utils.exchange as ex  # noqa: E402
 from tests.fakes import TextSession  # noqa: E402
 
@@ -113,9 +114,8 @@ class TestFetchExratePartialDay:
             assert again["date"] == first["date"] == "2026-09-06"
             assert session.requested == ["2026-09-07", "2026-09-06"]
             session.by_date["2026-09-07"] = _GOOD_BODY
-            with patch.object(
-                ex.time, "monotonic", return_value=ex.time.monotonic() + ex._FALLBACK_TTL_SEC + 1
-            ):
+            expired_at = cache.time.monotonic() + ex._FALLBACK_TTL_SEC + 1
+            with patch.object(cache.time, "monotonic", return_value=expired_at):
                 later = self._fetch(session)
         assert later["date"] == "2026-09-07"
         assert set(later["rates"]) == {"USD", "JPY", "EUR", "CNH"}

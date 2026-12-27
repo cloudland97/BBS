@@ -105,19 +105,19 @@ def _arrow(pct: float) -> str:
     return "→"
 
 
-def _dot(pct: float | None, lo: float = 0.2) -> str:
+def _dot(pct: float | None) -> str:
     if pct is None:
         return "⚪"
-    if pct >= lo:
+    if pct >= 0.2:
         return "\U0001f534"
-    if pct <= -lo:
+    if pct <= -0.2:
         return "\U0001f535"
     return "⚪"
 
 
-def _pct_cell(pct: float | None, price_str: str) -> str:
+def _pct_cell(pct: float | None) -> str:
     if pct is None:
-        return "" if price_str == "N/A" else "N/A"
+        return "N/A"
     return f"{_arrow(pct)}{abs(pct):.2f}%"
 
 
@@ -126,13 +126,10 @@ def _is_pct(pct) -> bool:
 
 
 def _fmt_inv_value(v: int) -> str:
-    sign = "+" if v >= 0 else ""
-    return f"{sign}{v:,}"
+    return f"{v:+,}"
 
 
-def _inv_cells(investors: dict | None, show_investors: bool) -> list[str]:
-    if not show_investors:
-        return []
+def _inv_cells(investors: dict | None) -> list[str]:
     inv = investors or {}
     kospi_inv = inv.get("kospi")
     if not kospi_inv:
@@ -152,22 +149,10 @@ def _index_rows(yf: dict[str, MarketQuote | None]) -> list[tuple]:
         sym, name = asset["symbol"], asset["label"]
         d = yf.get(sym)
         if d is None:
-            rows.append(_market_row(sym, name, "N/A", None))
+            rows.append((sym, name, "N/A", None))
         else:
-            rows.append(
-                _market_row(sym, name, format(d["price"], asset["price_fmt"]), d["change_pct"])
-            )
+            rows.append((sym, name, format(d["price"], asset["price_fmt"]), d["change_pct"]))
     return rows
-
-
-def _market_row(
-    spark_key: str,
-    label: str,
-    price_str: str,
-    pct: float | None | str,
-    extra: str = "",
-) -> tuple[str, str, str, float | None | str, str]:
-    return (spark_key, label, price_str, pct, extra)
 
 
 _MSTR_AVG_MIN_USD = 10_000
@@ -232,23 +217,23 @@ def _commodity_rows(
     def yf_row(sym: str, name: str, fmt: str = ",.0f") -> tuple:
         d = yf.get(sym)
         if d is None:
-            return _market_row(sym, name, "N/A", None)
-        return _market_row(sym, name, "$" + format(d["price"], fmt), d["change_pct"])
+            return (sym, name, "N/A", None)
+        return (sym, name, "$" + format(d["price"], fmt), d["change_pct"])
 
     def krw_metal_row(usd_sym: str, name: str) -> tuple:
         d_metal = yf.get(usd_sym)
         usd_rate = smbs_usd
         if d_metal is None or not usd_rate:
-            return _market_row(usd_sym, name, "N/A", None)
+            return (usd_sym, name, "N/A", None)
         krw_per_don = krw_per_don_from_usd_oz(d_metal["price"], usd_rate)
         pct = d_metal["change_pct"]
-        return _market_row(usd_sym, name, "₩" + format(krw_per_don, ",.0f"), pct)
+        return (usd_sym, name, "₩" + format(krw_per_don, ",.0f"), pct)
 
     def _coin_row(sym: str, name: str) -> tuple:
         d = coin.get(sym)
         if d is None or d.get("price") is None:
-            return _market_row(sym, name, "N/A", None)
-        return _market_row(sym, name, "$" + format(d["price"], ",.0f"), d["change_pct"])
+            return (sym, name, "N/A", None)
+        return (sym, name, "$" + format(d["price"], ",.0f"), d["change_pct"])
 
     pairs = []
     for asset in MARKET_COMMODITY_ASSETS:
@@ -273,9 +258,7 @@ def _card_quote(label: str, price_str: str, pct, unit: str = "") -> str:
     pct = pct if _is_pct(pct) else None
     if price_str == "N/A":
         return f"{_dot(None)} {label} N/A"
-    line = f"{_dot(pct)} {label} **{price_str}**{unit}"
-    cell = _pct_cell(pct, price_str)
-    return f"{line} {cell}" if cell else line
+    return f"{_dot(pct)} {label} **{price_str}**{unit} {_pct_cell(pct)}"
 
 
 def _next_meeting(meetings, today) -> str:
@@ -291,14 +274,14 @@ def _card_rate_row(name: str, pair: tuple | None, next_tag: str = "") -> str:
     diff = pair[0] - pair[1]
     move = "─" if abs(diff) < 0.001 else ("▲" if diff > 0 else "▼") + f"{abs(diff):.2f}%p"
     line = f"{name} **{pair[0]:.2f}%** {move}"
-    if len(pair) > 2 and pair[2]:
+    if pair[2]:
         d = pair[2].split(".")
         line += " · " + (f"{d[1]}/{d[2]}" if len(d) == 3 else pair[2])
     return line + next_tag
 
 
 def _card_flow_line(investors: dict | None, now: datetime) -> str | None:
-    cells = _inv_cells(investors, True)
+    cells = _inv_cells(investors)
     if not cells:
         return None
     d = (((investors or {}).get("kospi") or {}).get("date") or "").split(".")
@@ -336,13 +319,7 @@ def _card_streak_line(investors: dict | None) -> str | None:
     return "-# " + _t("card_mkt_streak") + " " + " · ".join(cells)
 
 
-def build_market_card(
-    data: dict,
-    label: str,
-    show_exrate: bool = True,
-    show_rates: bool = True,
-    treasury: dict | None = None,
-) -> Card:
+def build_market_card(data: dict, label: str, treasury: dict | None = None) -> Card:
     now = datetime.now(KST)
     fetched_at = data.get("fetched_at")
     shown_at = datetime.fromtimestamp(fetched_at, KST) if fetched_at else now
@@ -354,37 +331,33 @@ def build_market_card(
     rates = data.get("rates", {})
 
     sections = []
-    if show_rates:
-        # Fed meeting dates are ET and the statement comes at 14:00 ET, so a meeting stays
-        # "next" until then.
-        fed_day = (now.astimezone(ET) + timedelta(hours=10)).date()
-        lines = [
-            "### " + _t("card_mkt_rates"),
-            _card_rate_row(
-                _t("card_rate_fed"), rates.get("fed"), _next_meeting(FED_MEETINGS, fed_day)
-            ),
-            _card_rate_row(
-                _t("card_rate_bok"), rates.get("bok"), _next_meeting(BOK_MEETINGS, now.date())
-            ),
-        ]
-        sections.append("\n".join(lines))
+    # Fed meeting dates are ET and the statement comes at 14:00 ET, so a meeting stays
+    # "next" until then.
+    fed_day = (now.astimezone(ET) + timedelta(hours=10)).date()
+    lines = [
+        "### " + _t("card_mkt_rates"),
+        _card_rate_row(_t("card_rate_fed"), rates.get("fed"), _next_meeting(FED_MEETINGS, fed_day)),
+        _card_rate_row(
+            _t("card_rate_bok"), rates.get("bok"), _next_meeting(BOK_MEETINGS, now.date())
+        ),
+    ]
+    sections.append("\n".join(lines))
 
-    if show_exrate:
-        lines = ["### " + _t("card_mkt_exrate") + _ex_date_tag(_exrate.get("date", ""))]
-        for sym, name, fmt in _EX_LABELS:
-            val = ex_rates.get(sym)
-            if val is None:
-                lines.append(f"⚪ {name} N/A")
-                continue
-            if sym not in ex_diffs:
-                lines.append(f"⚪ {name} **{format(val, fmt)}**")
-                continue
-            diff = abs(ex_diffs[sym])
-            up = ex_ups.get(sym, "3")
-            dot, arrow = EXRATE_DOT.get(up, "⚪"), EXRATE_ARROW.get(up, "─")
-            move = arrow + format(diff, _EX_BY_SYMBOL[sym]["diff_fmt"])
-            lines.append(f"{dot} {name} **{format(val, fmt)}** {move}")
-        sections.append("\n".join(lines))
+    lines = ["### " + _t("card_mkt_exrate") + _ex_date_tag(_exrate.get("date", ""))]
+    for sym, name, fmt in _EX_LABELS:
+        val = ex_rates.get(sym)
+        if val is None:
+            lines.append(f"⚪ {name} N/A")
+            continue
+        if sym not in ex_diffs:
+            lines.append(f"⚪ {name} **{format(val, fmt)}**")
+            continue
+        diff = abs(ex_diffs[sym])
+        up = ex_ups.get(sym, "3")
+        dot, arrow = EXRATE_DOT.get(up, "⚪"), EXRATE_ARROW.get(up, "─")
+        move = arrow + format(diff, _EX_BY_SYMBOL[sym]["diff_fmt"])
+        lines.append(f"{dot} {name} **{format(val, fmt)}** {move}")
+    sections.append("\n".join(lines))
 
     index_rows = _index_rows(yf)
 
@@ -415,8 +388,8 @@ def build_market_card(
     for r in sorted(index_rows, key=lambda r: r[0] != "^KS11"):
         if r[2] == "N/A":
             continue
-        cell = _pct_cell(r[3] if _is_pct(r[3]) else None, r[2])
-        summary_cells.append(f"{index_name(r)} {r[2]}" + (f" {cell}" if cell else ""))
+        cell = _pct_cell(r[3] if _is_pct(r[3]) else None)
+        summary_cells.append(f"{index_name(r)} {r[2]} {cell}")
     title = _t("card_mkt_title").format(m=now.month, d=now.day)
     return Card(
         accent=ACCENT_MARKET,

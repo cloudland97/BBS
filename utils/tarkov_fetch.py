@@ -1,13 +1,14 @@
 import html
 import logging
 import re
-from datetime import date, datetime, timezone
+from datetime import date
 
 import aiohttp
 
 from utils import failure_alert
 from utils.cache import TTLCache
 from utils.db_storage import make_subscriber_crud
+from utils.formatters import parse_iso_utc
 from utils.http_session import BROWSER_HEADERS as _HEADERS
 from utils.http_session import get_json_with_retry, get_session
 
@@ -42,17 +43,9 @@ def strip_markup(text: str, limit: int = 300) -> str:
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
-def _parse_iso(value: str) -> datetime | None:
-    try:
-        parsed = datetime.fromisoformat(value.strip())
-    except (ValueError, AttributeError):
-        return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
-
-
 def _site_item(raw: dict) -> dict | None:
     post_id, name = raw.get("id"), str(raw.get("name") or "")
-    ts = _parse_iso(str(raw.get("date") or ""))
+    ts = parse_iso_utc(raw.get("date"))
     if post_id is None or not name or ts is None:
         return None
     return {

@@ -63,19 +63,11 @@ ARK_ETFS = ["ARKK", "ARKW", "ARKG", "ARKQ", "ARKF", "ARKX"]
 ARK_TOP_ROWS = 40
 ARK_PANEL_ROWS = 25
 
-# BOK Monetary Policy Board rate decisions. 2026 verified 2026-09-07 against
-# https://www.bok.or.kr/eng/main/contents.do?menuNo=400020; 2027 from the BOK release of
-# 2026-10-29 as carried by the press (verified 2026-12-20; the English page still ended at 2026).
-# BOK publishes the next year in late October. rate_alert_loop alerts when no future date is left.
+# BOK Monetary Policy Board rate decisions: 2027 from the BOK release of 2026-10-29 as carried by
+# the press (verified 2026-12-20; https://www.bok.or.kr/eng/main/contents.do?menuNo=400020 still
+# ended at 2026). BOK publishes the next year in late October. rate_alert_loop alerts when no
+# future date is left.
 BOK_MEETINGS = [
-    date(2026, 1, 15),
-    date(2026, 2, 26),
-    date(2026, 4, 10),
-    date(2026, 5, 28),
-    date(2026, 7, 16),
-    date(2026, 8, 27),
-    date(2026, 10, 22),
-    date(2026, 11, 26),
     date(2027, 1, 14),
     date(2027, 2, 25),
     date(2027, 4, 9),
@@ -90,14 +82,6 @@ BOK_MEETINGS = [
 # https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm. The 2027-10-27 meeting is left
 # out: per .../newsevents/pressreleases/monetary20261112a.htm it announces no policy decision.
 FED_MEETINGS = [
-    date(2026, 1, 28),
-    date(2026, 3, 18),
-    date(2026, 4, 29),
-    date(2026, 6, 17),
-    date(2026, 7, 29),
-    date(2026, 9, 16),
-    date(2026, 10, 28),
-    date(2026, 12, 9),
     date(2027, 1, 27),
     date(2027, 3, 17),
     date(2027, 4, 28),
@@ -122,7 +106,7 @@ KRX_SESSION_END_HM = "15:30"
 KOSPI_CLOSE_HM = "15:35"
 KOSPI_CLOSE_CATCHUP_UNTIL_HM = "18:00"
 # College entrance exam days: KRX runs 10:00-16:30. Add the next date every year.
-KRX_CSAT_DAYS = {date(2026, 11, 19), date(2027, 11, 18)}
+KRX_CSAT_DAYS = {date(2027, 11, 18)}
 
 RATE_WINDOW = 30
 RATE_LIMIT = 8

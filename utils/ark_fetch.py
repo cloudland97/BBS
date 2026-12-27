@@ -522,42 +522,28 @@ async def _fetch_ark_raw(lookback_days: int, date_selector) -> dict:
 
 
 _PANEL_TTL_S = 86400
+_PANEL_DAYS = 30
 _panel_gen = 0
-_raw_cache = TTLKeyCache(_PANEL_TTL_S)
+_raw_cache = TTLCache(_PANEL_TTL_S)
 _raw_flight = SingleFlight()
 _extended_cache = TTLKeyCache(_PANEL_TTL_S)
 _extended_flight = SingleFlight()
 _extended_last: tuple[int, dict] | None = None
 
 
-async def _fetch_ark_raw_cached(lookback_days: int) -> dict:
-    key = str(lookback_days)
-    cached = _raw_cache.get(key)
+async def _fetch_ark_raw_cached() -> dict:
+    cached = _raw_cache.get()
     if cached is not None:
         return cached
     gen = _panel_gen
 
     async def _run() -> dict:
-        full = await _fetch_ark_raw(lookback_days, lambda dates: dates)
+        full = await _fetch_ark_raw(_PANEL_DAYS, lambda dates: dates)
         if gen == _panel_gen and not full.get("failed") and full.get("dates"):
-            _raw_cache.set(key, full)
+            _raw_cache.set(full)
         return full
 
-    return await _raw_flight.run((key, gen), _run)
-
-
-def _select_dates(full: dict, selector) -> dict:
-    dates = selector(list(full.get("dates", [])))
-    keep = set(dates)
-    by_etf = {
-        etf: {d: list(trades) for d, trades in dates_dict.items() if d in keep}
-        for etf, dates_dict in full.get("by_etf", {}).items()
-    }
-    by_etf = {etf: dd for etf, dd in by_etf.items() if dd}
-    view = {"dates": dates, "by_etf": by_etf, "holdings": full.get("holdings", {})}
-    if full.get("failed"):
-        view["failed"] = True
-    return view
+    return await _raw_flight.run(gen, _run)
 
 
 async def fetch_ark_extended_trades() -> dict:
@@ -568,8 +554,15 @@ async def fetch_ark_extended_trades() -> dict:
 
     async def _run() -> dict:
         global _extended_last
-        full = await _fetch_ark_raw_cached(30)
-        result = _select_dates(full, lambda dates: dates[1:])
+        full = await _fetch_ark_raw_cached()
+        dates = full.get("dates", [])[1:]
+        by_etf = {
+            etf: {d: trades for d, trades in dates_dict.items() if d in dates}
+            for etf, dates_dict in full.get("by_etf", {}).items()
+        }
+        result = {"dates": dates, "by_etf": by_etf}
+        if full.get("failed"):
+            result["failed"] = True
         result["trade_prices"], priced = await _fetch_closes(
             _trade_price_pairs(result["by_etf"], result["dates"])
         )
@@ -644,8 +637,6 @@ async def _latest_day() -> dict:
             fire_and_forget(_rebuild_day(cached), "ark_day_retry")
         return cached
 
-    # Bounded wait for the lock — protects ark_loop from hanging indefinitely if a
-    # prior scrape call stalls at the OS/network layer while holding the lock.
     try:
         await asyncio.wait_for(_ark_trades_lock.acquire(), timeout=120)
     except asyncio.TimeoutError:
@@ -723,28 +714,27 @@ async def fetch_ark_ranking() -> dict:
     return await _ranking_flight.run(id(data), _run)
 
 
-_recent_tickers_cache = TTLKeyCache(_PANEL_TTL_S)
+_recent_tickers_cache = TTLCache(_PANEL_TTL_S)
 _recent_tickers_flight = SingleFlight()
 
 
-async def fetch_ark_recent_tickers(lookback_days: int = 30) -> list[tuple[str, str]]:
-    key = str(lookback_days)
-    cached = _recent_tickers_cache.get(key)
+async def fetch_ark_recent_tickers() -> list[tuple[str, str]]:
+    cached = _recent_tickers_cache.get()
     if cached is not None:
         return cached
     gen = _panel_gen
 
     async def _run() -> list[tuple[str, str]]:
-        tickers = await _fetch_ark_recent_tickers_uncached(lookback_days)
+        tickers = await _fetch_ark_recent_tickers_uncached()
         if gen == _panel_gen and tickers:
-            _recent_tickers_cache.set(key, tickers)
+            _recent_tickers_cache.set(tickers)
         return tickers
 
-    return await _recent_tickers_flight.run((key, gen), _run)
+    return await _recent_tickers_flight.run(gen, _run)
 
 
-def stored_ark_recent_tickers(lookback_days: int = 30) -> list[tuple[str, str]] | None:
-    return _recent_tickers_cache.get(str(lookback_days))
+def stored_ark_recent_tickers() -> list[tuple[str, str]] | None:
+    return _recent_tickers_cache.get()
 
 
 async def warm_ark_panel_data() -> None:
@@ -759,10 +749,10 @@ async def warm_ark_panel_data() -> None:
             logger.warning("ark panel warm failed: %s %s", type(r).__name__, r)
 
 
-async def _fetch_ark_recent_tickers_uncached(lookback_days: int) -> list[tuple[str, str]]:
-    result = await _fetch_ark_raw_cached(lookback_days)
+async def _fetch_ark_recent_tickers_uncached() -> list[tuple[str, str]]:
+    result = await _fetch_ark_raw_cached()
     latest: dict[str, str] = {}
-    for etf, dates_dict in result.get("by_etf", {}).items():
+    for dates_dict in result.get("by_etf", {}).values():
         for date, trades in dates_dict.items():
             for t in trades:
                 tkr = (t.get("ticker") or "").upper()
@@ -774,17 +764,17 @@ async def _fetch_ark_recent_tickers_uncached(lookback_days: int) -> list[tuple[s
     return sorted_tickers[:25]
 
 
-async def fetch_ark_ticker_trades(ticker: str, lookback_days: int = 30) -> list[dict] | None:
+async def fetch_ark_ticker_trades(ticker: str) -> list[dict] | None:
     ticker = ticker.upper()
-    result = await _fetch_ark_raw_cached(lookback_days)
+    result = await _fetch_ark_raw_cached()
     if result.get("failed"):
         return None
     all_trades: list[dict] = []
-    for etf, dates_dict in result.get("by_etf", {}).items():
-        for date, trades in dates_dict.items():
+    for dates_dict in result.get("by_etf", {}).values():
+        for trades in dates_dict.values():
             for t in trades:
                 if (t.get("ticker") or "").upper() == ticker:
-                    all_trades.append({**t, "_etf": etf})
+                    all_trades.append({**t})
     all_trades.sort(key=lambda x: x.get("date", ""), reverse=True)
 
     prices, _complete = await _fetch_closes({(ticker, t["date"]) for t in all_trades})

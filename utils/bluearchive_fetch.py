@@ -18,10 +18,8 @@ _FORUM_API = (
 )
 _POST_URL = "https://forum.nexon.com/bluearchive/board_view?board=1039&thread={thread_id}"
 
-# The forum API returns HTTP 500 ({"errorCode":1,"error":"unknown error"}) unless the
-# request fully mimics the browser's same-origin XHR. The anti-bot gate checks the
-# Origin / Sec-Fetch-* headers (a minimal UA+Referer+XHR set is NOT reliably enough),
-# so send the complete browser XHR header set.
+# The forum API returns HTTP 500 unless the request fully mimics the browser's same-origin XHR:
+# the anti-bot gate checks Origin / Sec-Fetch-*, and UA+Referer+XHR alone is NOT reliably enough.
 _HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "

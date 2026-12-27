@@ -396,11 +396,6 @@ async def feed_loop():
                     set_guild_feed_message(int(guild_id_str), msg.id)
                     logger.info("feed_loop: sent new message %s in guild %s", msg.id, guild_id_str)
 
-            except discord.HTTPException as e:
-                failure_alert.record_failure(
-                    source, after_s=50 * 60, detail=f"{type(e).__name__}: {e}"
-                )
-                logger.warning("feed_loop guild %s error: %s %s", guild_id_str, type(e).__name__, e)
             except Exception as e:
                 failure_alert.record_failure(
                     source, after_s=50 * 60, detail=f"{type(e).__name__}: {e}"

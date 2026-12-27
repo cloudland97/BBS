@@ -13,6 +13,7 @@ from utils.pubg_fetch import (
     fetch_pubg_season_stats,
     fetch_pubg_unreported_matches,
     get_pubg_subscribers,
+    parse_created_at,
     pubg_wait_seconds,
     update_pubg_snapshot,
 )
@@ -23,15 +24,8 @@ logger = logging.getLogger(__name__)
 _ctx: "LoopContext | None" = None
 
 
-def _parse_created_at(created_at: str) -> "datetime | None":
-    try:
-        return datetime.fromisoformat(created_at.replace("Z", "+00:00")).astimezone(KST)
-    except Exception:
-        return None
-
-
 def _reported_cutoff(snapshot: dict, now: datetime) -> "datetime | None":
-    cutoff = _parse_created_at(snapshot.get("last_match_at") or "")
+    cutoff = parse_created_at(snapshot.get("last_match_at") or "")
     if cutoff is not None:
         return cutoff
     legacy = snapshot.get("last_match_date")
@@ -93,7 +87,7 @@ async def pubg_daily_loop():
                 account_id, PUBG_API_KEY, cutoff
             )
 
-            dated = [(_parse_created_at(m.get("createdAt", "")), m) for m in recent_matches]
+            dated = [(parse_created_at(m.get("createdAt", "")), m) for m in recent_matches]
             new_matches = [
                 (dt, m) for dt, m in dated if dt is not None and (cutoff is None or dt > cutoff)
             ]

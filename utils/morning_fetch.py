@@ -56,10 +56,9 @@ _JP = "\U0001f1ef\U0001f1f5"
 _CN = "\U0001f1e8\U0001f1f3"
 
 
-def _intl(key: str, name_en: str, name_ko: str, flag: str, lat: float, lon: float, tz: str, aq):
+def _intl(key: str, name_ko: str, flag: str, lat: float, lon: float, tz: str, aq):
     return {
         "key": key,
-        "label": f"{flag} {name_en}",
         "label_ko": f"{flag} {name_ko}",
         "aqicn": aq,
         "lat": lat,
@@ -71,16 +70,16 @@ def _intl(key: str, name_en: str, name_ko: str, flag: str, lat: float, lon: floa
 # AQICN has no live station for Yiwu (@4451 stopped 2026-07-30, nearest is Jinhua 45 km away; checked
 # 2026-12-24). Its Guangzhou city feed stopped 2025-03-04, so one station (Luhu, @780) stands in.
 INTL_CITIES: list[dict] = [
-    _intl("tokyo", "Tokyo", "도쿄", _JP, 35.6762, 139.6503, "Asia/Tokyo", "tokyo"),
-    _intl("osaka", "Osaka", "오사카", _JP, 34.6937, 135.5023, "Asia/Tokyo", "osaka"),
-    _intl("kyoto", "Kyoto", "교토", _JP, 35.0116, 135.7681, "Asia/Tokyo", "kyoto"),
-    _intl("fukuoka", "Fukuoka", "후쿠오카", _JP, 33.5904, 130.4017, "Asia/Tokyo", "fukuoka"),
-    _intl("beijing", "Beijing", "베이징", _CN, 39.9042, 116.4074, "Asia/Shanghai", "beijing"),
-    _intl("shanghai", "Shanghai", "상하이", _CN, 31.2304, 121.4737, "Asia/Shanghai", "shanghai"),
-    _intl("qingdao", "Qingdao", "칭다오", _CN, 36.0671, 120.3826, "Asia/Shanghai", "qingdao"),
-    _intl("yiwu", "Yiwu", "이우", _CN, 29.3068, 120.0750, "Asia/Shanghai", None),
-    _intl("shenzhen", "Shenzhen", "선전", _CN, 22.5431, 114.0579, "Asia/Shanghai", "shenzhen"),
-    _intl("guangzhou", "Guangzhou", "광저우", _CN, 23.1291, 113.2644, "Asia/Shanghai", "@780"),
+    _intl("tokyo", "도쿄", _JP, 35.6762, 139.6503, "Asia/Tokyo", "tokyo"),
+    _intl("osaka", "오사카", _JP, 34.6937, 135.5023, "Asia/Tokyo", "osaka"),
+    _intl("kyoto", "교토", _JP, 35.0116, 135.7681, "Asia/Tokyo", "kyoto"),
+    _intl("fukuoka", "후쿠오카", _JP, 33.5904, 130.4017, "Asia/Tokyo", "fukuoka"),
+    _intl("beijing", "베이징", _CN, 39.9042, 116.4074, "Asia/Shanghai", "beijing"),
+    _intl("shanghai", "상하이", _CN, 31.2304, 121.4737, "Asia/Shanghai", "shanghai"),
+    _intl("qingdao", "칭다오", _CN, 36.0671, 120.3826, "Asia/Shanghai", "qingdao"),
+    _intl("yiwu", "이우", _CN, 29.3068, 120.0750, "Asia/Shanghai", None),
+    _intl("shenzhen", "선전", _CN, 22.5431, 114.0579, "Asia/Shanghai", "shenzhen"),
+    _intl("guangzhou", "광저우", _CN, 23.1291, 113.2644, "Asia/Shanghai", "@780"),
 ]
 
 _intl_wx_cache = TTLKeyCache(3600)
@@ -192,17 +191,15 @@ def get_foreign_holidays_today(date_str: str) -> list:
 _AIR_MAX_AGE_H = 3
 
 
-def _air_fresh(ts: datetime | None) -> bool:
-    return ts is not None and datetime.now(KST) - ts <= timedelta(hours=_AIR_MAX_AGE_H)
-
-
 def _aqicn_fresh(t) -> bool:
     # data.time.s is station-local "YYYY-MM-DD HH:MM:SS"; data.time.tz is its UTC offset.
     try:
         ts = datetime.fromisoformat(f"{t['s']}{t.get('tz') or ''}")
     except (TypeError, KeyError, ValueError, AttributeError):
         return False
-    return _air_fresh(ts if ts.tzinfo else None)
+    if not ts.tzinfo:
+        return False
+    return datetime.now(KST) - ts <= timedelta(hours=_AIR_MAX_AGE_H)
 
 
 def _aqi_to_conc(aqi: float | None, breakpoints: tuple) -> float | None:
@@ -228,7 +225,7 @@ async def fetch_kr_air(station_name: str, session: aiohttp.ClientSession) -> Mor
         pm10 = _aqi_to_conc(aq.get("pm10"), _PM10_BP)
         if pm25 is None and pm10 is None:
             return None
-        result: MorningAir = {"pm25": pm25, "pm10": pm10, "time": aq.get("time", "")}
+        result: MorningAir = {"pm25": pm25, "pm10": pm10}
         _kr_air_cache.set(station_name, result)
         _kr_last_good_put(("air", station_name), result)
         return result
@@ -290,7 +287,6 @@ async def _fetch_aqicn_one(
                 "aqi": _numeric_or_none(d.get("aqi")),
                 "pm25": _numeric_or_none(iaqi.get("pm25", {}).get("v")),
                 "pm10": _numeric_or_none(iaqi.get("pm10", {}).get("v")),
-                "time": (d.get("time") or {}).get("s", "")[:16],
             }
     except Exception as e:
         logger.warning("fetch_aqicn failed (%s): %s %s", city_slug, type(e).__name__, e)
@@ -663,7 +659,6 @@ async def fetch_morning_briefing(
         new_aq, new_wx = await asyncio.gather(aq_coro, wx_coro, return_exceptions=True)
         if isinstance(new_aq, dict):
             aq = new_aq
-            _intl_aq_cache.set(key, aq)
         if isinstance(new_wx, dict):
             wx = new_wx
             if str(wx.get("date", local_day)) == local_day:
@@ -699,15 +694,10 @@ async def fetch_morning_briefing(
     ]
     kr_tasks = [_fetch_kr(name) for name in [*user_cities, *major_names]]
 
-    async def _special() -> str | None:
-        if budget is not None:
-            return await _within(fetch_special_date(now), budget)
-        return await fetch_special_date(now)
-
     all_results = await asyncio.gather(
         asyncio.gather(*intl_tasks),
         asyncio.gather(*kr_tasks),
-        _special(),
+        _within(fetch_special_date(now), budget),
         _within(fetch_nager_holidays(now.year, "JP"), budget),
         _within(fetch_nager_holidays(now.year, "US"), budget),
         return_exceptions=True,

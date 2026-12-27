@@ -12,6 +12,7 @@ from config import (
     ET,
     FED_MEETINGS,
     KOSPI_CLOSE_CATCHUP_UNTIL_HM,
+    KRX_CSAT_DAYS,
     KST,
 )
 from loops.context import (
@@ -196,23 +197,17 @@ async def market_loop():
     holidays_pending = await _refresh_holidays(now)
     alert_times = _alert_times(now, now_et)
 
-    us_holiday_name = None
     # The DM goes out at 09:00 KST about tonight's session, whose ET date is today's KST
     # date; now_et at 09:00 KST is still the previous ET evening.
     tonight_et = datetime.combine(now.date(), _time(12), tzinfo=ET)
-    if tonight_et.weekday() < 5 and not is_nasdaq_trading_day(tonight_et):
-        us_holiday_name = get_us_holiday_name(tonight_et)
-
-    if not alert_times and not us_holiday_name:
-        return
-
-    today_key = now.strftime("%Y-%m-%d")
-
-    if us_holiday_name and now.weekday() < 5:
+    us_holiday_name = get_us_holiday_name(tonight_et)
+    if us_holiday_name:
         await _send_us_holiday_notice(now, us_holiday_name)
 
     if not alert_times:
         return
+
+    today_key = now.strftime("%Y-%m-%d")
 
     def _in_catchup(hm: str, label: str) -> bool:
         # A late close can wait one more tick to learn whether today was a holiday.
@@ -267,13 +262,7 @@ async def market_loop():
                 category="market",
                 key=state_key,
                 uids=uids,
-                builder=lambda: build_market_card(
-                    data,
-                    _t(label_key),
-                    show_exrate=True,
-                    show_rates=True,
-                    treasury=treasury,
-                ),
+                builder=lambda: build_market_card(data, _t(label_key), treasury=treasury),
                 label="market_scheduled",
                 source=f"market_{time_type}",
                 claim=False,
@@ -408,18 +397,18 @@ async def _deliver_ark_day(data: dict, trade_date: str) -> bool:
     return True
 
 
-async def _ark_fetch_phase() -> "tuple[bool | None, list[tuple[dict, str]], bool]":
+async def _ark_fetch_phase() -> tuple[list[tuple[dict, str]], bool]:
     _ark_trades_cache.clear()
 
     if not await check_arkfunds_health(force=True):
         logger.info("ark_loop: arkfunds.io is down")
-        return False, [], False
+        return [], False
 
     data = await fetch_ark_trades(wait_averages=False)
     dates = data.get("dates", [])
     if not dates:
         logger.warning("ark_loop: ARK fetch returned no trade dates")
-        return False, [], False
+        return [], False
 
     latest_trade_date = dates[0]
     today = datetime.now(KST).date()
@@ -427,10 +416,10 @@ async def _ark_fetch_phase() -> "tuple[bool | None, list[tuple[dict, str]], bool
         latest = _date.fromisoformat(latest_trade_date)
     except ValueError:
         logger.warning("ark_loop: unparseable trade date %s, skip DM", latest_trade_date)
-        return False, [], False  # never DM a garbage key
+        return [], False  # never DM a garbage key
     if (today - latest).days > _ARK_MAX_AGE_DAYS:
         logger.info("ark_loop: stale trade date %s, skip DM", latest_trade_date)
-        return True, [], True
+        return [], True
 
     if datetime.now(KST) - _ark_slot() > timedelta(minutes=5):
         # Only a run that is already late (a catch-up after a restart) may wait for averages.
@@ -457,7 +446,7 @@ async def _ark_fetch_phase() -> "tuple[bool | None, list[tuple[dict, str]], bool
             sends.append((day, trade_date))
 
     sends.append((data, latest_trade_date))
-    return None, sends, ok
+    return sends, ok
 
 
 async def _ark_weekly_fetch(monday: str, friday: str) -> "tuple[dict, dict] | None":
@@ -532,9 +521,9 @@ async def _ark_loop_body(slot: _date) -> bool:
     if weekly:
         sends, ok = [], True
     else:
-        final, sends, ok = await asyncio.wait_for(_ark_fetch_phase(), timeout=_ARK_LOOP_TIMEOUT_SEC)
-        if final is not None:
-            return final
+        sends, ok = await asyncio.wait_for(_ark_fetch_phase(), timeout=_ARK_LOOP_TIMEOUT_SEC)
+        if not sends:
+            return ok
 
     # A watchdog, not a timeout: cancelling a send would leave its claimed dedupe key behind.
     watchdog = asyncio.get_running_loop().call_later(
@@ -561,6 +550,13 @@ _next_rate_poll: dict[str, float] = {}
 
 def _in_meeting_window(meetings, today) -> bool:
     return any(0 <= (today - m).days <= 1 for m in meetings)
+
+
+def _check_date_list(source: str, dates, today: _date, detail_key: str) -> None:
+    if max(dates) < today:
+        failure_alert.record_failure(source, after_s=0, detail=_t(detail_key))
+    else:
+        failure_alert.record_success(source)
 
 
 # A rate change is breaking news only while it is actually new. Both sources
@@ -602,9 +598,9 @@ def _rate_card(date_str: str, subtitle: str, line: str) -> Card:
     )
 
 
-def _previous_rate(key: str, cur: float, prev: float | None, date_str: str) -> float | None:
+def _previous_rate(key: str, cur: float, prev: float, date_str: str) -> float | None:
     """None means there is no change to alert on."""
-    if prev is not None and abs(cur - prev) >= 0.001:
+    if abs(cur - prev) >= 0.001:
         return prev
     # ECOS-only fallback reports cur as both sides of the pair, so a genuine
     # cut looks like "no change" here; compare against the last recorded value instead.
@@ -685,13 +681,11 @@ async def rate_alert_loop():
             continue
         # A list with no future date has no meeting window left: decision-day polling stays
         # slow and the market card loses its "next meeting" tag.
-        list_source = f"{key.upper()} meeting list"
-        if max(meetings) < today:
-            failure_alert.record_failure(
-                list_source, after_s=0, detail=_t("tg_detail_meeting_list_empty")
-            )
-        else:
-            failure_alert.record_success(list_source)
+        _check_date_list(
+            f"{key.upper()} meeting list", meetings, today, "tg_detail_meeting_list_empty"
+        )
+        if key == "bok":
+            _check_date_list("KRX CSAT day list", KRX_CSAT_DAYS, today, "tg_detail_csat_list_empty")
         fast = _in_meeting_window(meetings, today)
         _next_rate_poll[key] = mono + (_RATE_POLL_FAST_SEC if fast else _RATE_POLL_SLOW_SEC)
         if fast:
@@ -700,10 +694,7 @@ async def rate_alert_loop():
         pair = await fetcher()
         if pair is None:
             continue
-        cur, prev = pair[0], pair[1]
-        if cur is None:
-            continue
-        date_str = pair[2] if len(pair) > 2 and pair[2] else ""
+        cur, prev, date_str = pair
 
         prev = _previous_rate(key, cur, prev, date_str)
         if prev is None:

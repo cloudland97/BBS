@@ -69,7 +69,6 @@ class TestCathiesarkTradesParser:
                 "direction": "Sell",
                 "shares": 11638,
                 "etf_percent": 0.03,
-                "company": "Nvidia",
             }
         ]
 

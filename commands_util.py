@@ -13,8 +13,8 @@ from utils.f1_presenters import fetch_bbf1_content
 from utils.i18n import t as _t
 from utils.market_presenters import (
     fetch_bbark_content,
-    fetch_bbbit_content,
     fetch_bbmk_content,
+    fetch_bbmstr_content,
 )
 from utils.market_views import ark_more_row, market_chart_rows, treasury_more_row
 from utils.pubg_fetch import get_pubg_subscription
@@ -97,7 +97,7 @@ async def _cmd_bbmk(interaction: discord.Interaction) -> None:
 
 
 async def _cmd_bbmstr(interaction: discord.Interaction) -> None:
-    card, has_filings = await fetch_bbbit_content()
+    card, has_filings = await fetch_bbmstr_content()
     rows = [treasury_more_row(interaction.user.id)] if has_filings else None
     await send_card(interaction.followup, card, rows=rows)
 

@@ -72,14 +72,9 @@ def _known_quakes(seen: dict, events: list[dict], now: datetime) -> list[dict]:
         return q
 
     for marker in seen:
-        if marker.startswith("eq2:"):
-            _, ts, lat, lon, mag, level, key = marker.split(":", 6)
-        elif marker.startswith("eq:"):
-            # Written before 2026-12-24 without source or strength: covers any quake near it.
-            _, ts, lat, lon = marker.split(":")
-            mag, level, key = "", "", marker
-        else:
+        if not marker.startswith("eq2:"):
             continue
+        _, ts, lat, lon, mag, level, key = marker.split(":", 6)
         when = datetime.fromtimestamp(int(ts), timezone.utc)
         if now - when > _EQ_MEMORY:
             continue

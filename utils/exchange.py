@@ -1,24 +1,21 @@
 import asyncio
 import logging
-import time
 from datetime import date, datetime, timedelta
 
 import aiohttp
 
 from config import KST, YF_HEADERS
 from utils import failure_alert
-from utils.cache import SingleFlight
+from utils.cache import SingleFlight, TTLKeyCache
 from utils.contracts import ExrateData
 from utils.http_session import T_FAST, get_session
 from utils.market_assets import EXRATE_SPEC
 
 # Keyed by KST calendar date, not elapsed TTL: a rate cached at 23:00 must not
 # still be served to the next morning's briefing.
-_exrate_cache: dict[str, tuple[dict, float | None]] = {}
+_exrate_cache = TTLKeyCache(86400)
 
-# How long a fallback (older day's rates, or a partial page) is served. smbs
-# publishes each currency separately in the small hours, so a whole-day cache
-# would freeze a partial view.
+# How long a fallback (older day's rates, or a partial page) is served.
 _FALLBACK_TTL_SEC = 1800.0
 # Short, so the 09:00 card picks up today's rates soon after an outage ends.
 _OUTAGE_TTL_SEC = 120.0
@@ -28,23 +25,6 @@ _EXRATE_WAIT_S = 3.0
 _exrate_flight = SingleFlight()
 
 logger = logging.getLogger(__name__)
-
-
-def _cache_get(date_key: str) -> dict | None:
-    entry = _exrate_cache.get(date_key)
-    if entry is None:
-        return None
-    value, expires = entry
-    if expires is not None and time.monotonic() >= expires:
-        _exrate_cache.pop(date_key, None)
-        return None
-    return value
-
-
-def _cache_set(date_key: str, value: dict, ttl: float | None = None) -> None:
-    _exrate_cache.clear()
-    expires = None if ttl is None else time.monotonic() + ttl
-    _exrate_cache[date_key] = (value, expires)
 
 
 def _is_complete(data: dict) -> bool:
@@ -113,7 +93,7 @@ def _empty() -> dict:
 async def fetch_exrate() -> ExrateData:
     today = datetime.now(KST)
     date_key = today.strftime("%Y-%m-%d")
-    cached = _cache_get(date_key)
+    cached = _exrate_cache.get(date_key)
     if cached is not None:
         return cached
     try:
@@ -158,7 +138,7 @@ async def _refresh_exrate(today: datetime) -> dict:
         # Today's complete row is final for the day; an older day is only a
         # stand-in until today's row fills up, so ask again after a while.
         stand_in_ttl = _OUTAGE_TTL_SEC if error else _FALLBACK_TTL_SEC
-        _cache_set(date_key, result, ttl=None if delta == 0 else stand_in_ttl)
+        _exrate_cache.set(date_key, result, ttl=None if delta == 0 else stand_in_ttl)
         _last_good = result
         failure_alert.record_success("smbs.biz exchange rates")
         failure_alert.record_success(_PARTIAL_LABEL)
@@ -166,7 +146,7 @@ async def _refresh_exrate(today: datetime) -> dict:
 
     if error is not None:
         fallback = _recent_last_good(today.date()) or partial or _empty()
-        _cache_set(date_key, fallback, ttl=_OUTAGE_TTL_SEC)
+        _exrate_cache.set(date_key, fallback, ttl=_OUTAGE_TTL_SEC)
         failure_alert.record_failure("smbs.biz exchange rates", after_s=20 * 60, detail=error)
         return fallback
 
@@ -175,7 +155,7 @@ async def _refresh_exrate(today: datetime) -> dict:
             "smbs exchange rate: no complete day in the last 7 days, serving partial %s",
             partial["date"],
         )
-        _cache_set(date_key, partial, ttl=_FALLBACK_TTL_SEC)
+        _exrate_cache.set(date_key, partial, ttl=_FALLBACK_TTL_SEC)
         missing = {symbol for symbol, _, _ in _META} - set(partial["rates"])
         failure_alert.record_failure(
             _PARTIAL_LABEL, after_s=60 * 60, detail=f"missing {sorted(missing)}"

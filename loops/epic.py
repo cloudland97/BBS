@@ -40,8 +40,6 @@ def _game_key(game: dict) -> str:
 
 
 async def _remind_ending(games: list[dict]) -> bool:
-    if _ctx is None:
-        return False
     now = datetime.now(timezone.utc)
     due = [
         g

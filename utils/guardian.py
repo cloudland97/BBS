@@ -11,7 +11,7 @@ from utils.tg_notify import notify_lockdown
 logger = logging.getLogger(__name__)
 
 
-# Set at import, logged by bot.setup_logging: no log handler exists yet when this module loads.
+# Set at import, logged by a bot.py startup step: no log handler exists yet when this module loads.
 ENV_PROBLEM: str | None = None
 
 

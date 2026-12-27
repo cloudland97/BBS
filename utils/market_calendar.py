@@ -70,18 +70,19 @@ def _easter(y: int) -> date:
 
 
 @lru_cache(maxsize=4)
-def _us_market_holidays(year: int) -> frozenset:
-
-    holidays = {_observed(date(year, mo, day)) for mo, day in [(1, 1), (6, 19), (7, 4), (12, 25)]}
-    holidays |= {
-        _nth_weekday(year, 1, 0, 3),
-        _nth_weekday(year, 2, 0, 3),
-        _nth_weekday(year, 5, 0, -1),
-        _nth_weekday(year, 9, 0, 1),
-        _nth_weekday(year, 11, 3, 4),
-        _easter(year) - timedelta(days=2),
+def _us_market_holidays(year: int) -> dict[date, str]:
+    return {
+        _observed(date(year, 1, 1)): "New Year's Day",
+        _nth_weekday(year, 1, 0, 3): "Martin Luther King Jr. Day",
+        _nth_weekday(year, 2, 0, 3): "Presidents' Day",
+        _easter(year) - timedelta(days=2): "Good Friday",
+        _nth_weekday(year, 5, 0, -1): "Memorial Day",
+        _observed(date(year, 6, 19)): "Juneteenth",
+        _observed(date(year, 7, 4)): "Independence Day",
+        _nth_weekday(year, 9, 0, 1): "Labor Day",
+        _nth_weekday(year, 11, 3, 4): "Thanksgiving Day",
+        _observed(date(year, 12, 25)): "Christmas Day",
     }
-    return frozenset(holidays)
 
 
 @lru_cache(maxsize=4)
@@ -120,26 +121,7 @@ def is_nasdaq_trading_day(dt_et: datetime) -> bool:
 
 
 def get_us_holiday_name(dt_et: datetime) -> str | None:
-    if dt_et.weekday() >= 5:
-        return None
-    holidays = _us_market_holidays(dt_et.year)
-    d = dt_et.date()
-    if d not in holidays:
-        return None
-    year = dt_et.year
-    names: dict[date, str] = {
-        _observed(date(year, 1, 1)): "New Year's Day",
-        _nth_weekday(year, 1, 0, 3): "Martin Luther King Jr. Day",
-        _nth_weekday(year, 2, 0, 3): "Presidents' Day",
-        _easter(year) - timedelta(days=2): "Good Friday",
-        _nth_weekday(year, 5, 0, -1): "Memorial Day",
-        _observed(date(year, 6, 19)): "Juneteenth",
-        _observed(date(year, 7, 4)): "Independence Day",
-        _nth_weekday(year, 9, 0, 1): "Labor Day",
-        _nth_weekday(year, 11, 3, 4): "Thanksgiving Day",
-        _observed(date(year, 12, 25)): "Christmas Day",
-    }
-    return names.get(d, "US Holiday")
+    return _us_market_holidays(dt_et.year).get(dt_et.date())
 
 
 # KRX holidays include lunar dates (Seollal, Chuseok), so they come from Nager.Date per year.

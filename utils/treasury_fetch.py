@@ -11,9 +11,7 @@ logger = logging.getLogger(__name__)
 
 _BTC_URL = "https://api.coingecko.com/api/v3/companies/public_treasury/bitcoin"
 
-TREASURY_COMPANIES: list[tuple[str, str, str, str, str]] = [
-    ("strategy", "Strategy", "MSTR", "🇺🇸", "MSTR.US"),
-]
+_GECKO_SYMBOL = "MSTR.US"
 
 _treasury_cache = TTLCache(ttl=3600)
 _treasury_flight = SingleFlight()
@@ -42,9 +40,7 @@ def _find_company(companies: list[dict], symbol: str) -> dict | None:
 
 
 async def fetch_treasury_data() -> dict:
-    """BTC treasury holdings by name_match: {display_name, symbol, flag, btc (dict|None), eth (None)}.
-    A failed fetch is never cached, so a single blip cannot freeze btc=None for the full cache TTL.
-    """
+    """A failed fetch is never cached, so a single blip cannot freeze btc=None for the full cache TTL."""
     cached = _treasury_cache.get()
     if cached is not None:
         return cached
@@ -55,15 +51,8 @@ async def _fetch_treasury_uncached() -> dict:
     session = _get_session()
     btc_list = await _fetch_companies(session, _BTC_URL)
 
-    output: dict = {}
-    for key, display_name, symbol, flag, gecko_symbol in TREASURY_COMPANIES:
-        output[key] = {
-            "display_name": display_name,
-            "symbol": symbol,
-            "flag": flag,
-            "btc": _find_company(btc_list or [], gecko_symbol),
-            "eth": None,
-        }
+    btc = _find_company(btc_list or [], _GECKO_SYMBOL)
+    output = {"strategy": {"btc": btc}}
 
     if btc_list is None:
         failure_alert.record_failure(
@@ -72,14 +61,13 @@ async def _fetch_treasury_uncached() -> dict:
         stale = _treasury_cache.get_stale(max_age=24 * 3600)
         return stale if stale is not None else output
 
-    missing = [v["display_name"] for v in output.values() if v["btc"] is None]
     if not btc_list:
         failure_alert.record_failure(
             "CoinGecko treasury", after_s=60 * 60, detail="response missing 'companies' list"
         )
-    elif missing:
+    elif btc is None:
         failure_alert.record_failure(
-            "CoinGecko treasury", after_s=60 * 60, detail=f"not in list: {', '.join(missing)}"
+            "CoinGecko treasury", after_s=60 * 60, detail="not in list: Strategy"
         )
     else:
         failure_alert.record_success("CoinGecko treasury")

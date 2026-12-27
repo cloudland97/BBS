@@ -72,8 +72,6 @@ is_us_brief_on, set_us_brief, get_us_brief_uids = make_extra_crud(
 )
 
 
-_COINGECKO_IDS = COINGECKO_IDS
-
 _coin_cache = TTLCache(ttl=60)
 _COIN_STALE_MAX_AGE = 3600
 
@@ -83,7 +81,7 @@ async def fetch_coin_data() -> dict[str, CoinQuote]:
     if cached is not None:
         return cached
 
-    ids = ",".join(_COINGECKO_IDS.values())
+    ids = ",".join(COINGECKO_IDS.values())
     url = f"https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids={ids}"
 
     try:
@@ -91,7 +89,7 @@ async def fetch_coin_data() -> dict[str, CoinQuote]:
         async with session.get(url, timeout=T_FAST) as r:
             r.raise_for_status()
             data = await r.json(content_type=None)
-            id_to_sym = {v: k for k, v in _COINGECKO_IDS.items()}
+            id_to_sym = {v: k for k, v in COINGECKO_IDS.items()}
             result = {
                 id_to_sym[item["id"]]: {
                     "price": item.get("current_price"),
@@ -115,9 +113,6 @@ async def fetch_coin_data() -> dict[str, CoinQuote]:
             "CoinGecko (market)", after_s=20 * 60, detail=f"{type(e).__name__}: {e}"[:120]
         )
         return _coin_cache.get_stale(max_age=_COIN_STALE_MAX_AGE) or {}
-
-
-_YF_SYMBOLS = MARKET_YF_SYMBOLS
 
 
 def _yf_previous_close(chart_result: dict) -> float | None:
@@ -267,7 +262,7 @@ async def fetch_yf_history(
 
 async def _fetch_yf_all() -> list:
     session = get_session()
-    results = await asyncio.gather(*[_fetch_yf(session, sym) for sym in _YF_SYMBOLS])
+    results = await asyncio.gather(*[_fetch_yf(session, sym) for sym in MARKET_YF_SYMBOLS])
 
     if results and all(r is None for r in results):
         failure_alert.record_failure(
@@ -277,7 +272,7 @@ async def _fetch_yf_all() -> list:
         )
     else:
         failure_alert.record_success("Yahoo Finance")
-        for sym, quote in zip(_YF_SYMBOLS, results):
+        for sym, quote in zip(MARKET_YF_SYMBOLS, results):
             if quote is None:
                 failure_alert.record_failure(f"YF {sym}", after_s=6 * 3600, detail="no quote")
             else:
@@ -285,10 +280,8 @@ async def _fetch_yf_all() -> list:
     return results
 
 
-# Yahoo is 15-minute delayed, so at the KR/US open it can still show the
-# previous session's close while KIS is already live; a normal gap-open alone
-# can clear a couple percent, so the band must be wide enough to absorb that
-# while still catching a genuinely broken/stale feed.
+# Yahoo is 15 minutes delayed, so at the open it can still show the previous close while KIS is
+# live; the band must absorb a normal gap-open of a couple percent.
 _INDEX_DIVERGENCE_BAND = 0.05
 
 
@@ -422,7 +415,7 @@ async def _fetch_market_data_uncached() -> dict:
     if not isinstance(investors, dict):
         investors = {}
 
-    yf_dict: dict[str, MarketQuote | None] = dict(zip(_YF_SYMBOLS, yf_results))
+    yf_dict: dict[str, MarketQuote | None] = dict(zip(MARKET_YF_SYMBOLS, yf_results))
     if isinstance(kis_indices, dict):
         compared = 0
         mismatched: list[str] = []

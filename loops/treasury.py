@@ -90,7 +90,6 @@ async def _send_purchases(purchases: list[dict]) -> bool:
 
     retry = False
     for purchase in purchases:
-        _p = purchase
         dedup_key, alerted_key = purchase["_claim_keys"]
         # The fetch layer leaves both keys unmarked. Both are set before the send (a crash
         # mid-send then neither duplicates nor breaks the 8-K/A restatement check) and both
@@ -101,7 +100,7 @@ async def _send_purchases(purchases: list[dict]) -> bool:
             category="treasury",
             key=dedup_key,
             uids=uids,
-            builder=lambda p=_p: purchase_card(p),
+            builder=lambda p=purchase: purchase_card(p),
             label="treasury",
             source="treasury",
             give_up_after_s=60 * 60,

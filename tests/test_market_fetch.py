@@ -116,7 +116,7 @@ class TestFetchCoinData:
         mf._coin_cache.clear()
 
     def _payload(self, pct):
-        first_id = next(iter(mf._COINGECKO_IDS.values()))
+        first_id = next(iter(mf.COINGECKO_IDS.values()))
         return [
             {
                 "id": first_id,
@@ -128,7 +128,7 @@ class TestFetchCoinData:
         ]
 
     def _first_symbol(self):
-        return next(iter(mf._COINGECKO_IDS.keys()))
+        return next(iter(mf.COINGECKO_IDS.keys()))
 
     def test_missing_24h_change_stays_none(self):
         async def _run():
@@ -319,7 +319,7 @@ class TestEcosFallbackWindow:
 
 
 def _run_market_data(kis_indices, yf_price=2505.0, yf_change=1.05):
-    yf_syms = mf._YF_SYMBOLS
+    yf_syms = mf.MARKET_YF_SYMBOLS
     quotes = {yf_syms[0]: {"price": yf_price, "change_pct": yf_change}}
 
     async def _yf_all():

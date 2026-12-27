@@ -31,7 +31,7 @@ from utils.i18n import weekday_ko
 from utils.ics import fetch_ics_bytes_cached, find_next_event, parse_events, plain_match_title
 from utils.market_fetch import fetch_market_data
 from utils.market_format import build_market_card
-from utils.market_presenters import fetch_bbark_content, fetch_bbbit_content
+from utils.market_presenters import fetch_bbark_content, fetch_bbmstr_content
 from utils.market_views import treasury_more_view
 from utils.morning_subscribers import get_morning_cities
 from utils.pubg_fetch import get_pubg_subscriptions
@@ -118,7 +118,7 @@ async def _welcome_f1(user: Any) -> None:
 
 
 async def _welcome_treasury(user: Any) -> None:
-    card, has_filings = await fetch_bbbit_content()
+    card, has_filings = await fetch_bbmstr_content()
     parts = card_embed(card)
     for idx, (content, embed) in enumerate(parts):
         if has_filings and idx == len(parts) - 1:

@@ -41,7 +41,7 @@ def as_number(value) -> float | None:
 
 def parse_iso_utc(value) -> datetime | None:
     try:
-        dt = datetime.fromisoformat(str(value))
+        dt = datetime.fromisoformat(str(value).strip())
     except (TypeError, ValueError):
         return None
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
@@ -245,6 +245,9 @@ def fd_scorers(match_detail: dict) -> tuple[list[str], list[str]] | None:
     if not goals:
         return None
     home_id = (match_detail.get("homeTeam") or {}).get("id")
+    # Without both ids a goal cannot be placed; no scorer line beats one under the wrong team.
+    if home_id is None or any((g.get("team") or {}).get("id") is None for g in goals):
+        return None
     home: list[str] = []
     away: list[str] = []
     for g in goals:

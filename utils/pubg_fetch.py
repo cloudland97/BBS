@@ -423,6 +423,13 @@ async def fetch_pubg_match_participant(match_id: str, account_id: str, api_key: 
     return None
 
 
+def parse_created_at(created_at: str) -> "datetime | None":
+    try:
+        return datetime.fromisoformat(created_at.replace("Z", "+00:00")).astimezone(KST)
+    except Exception:
+        return None
+
+
 async def fetch_pubg_unreported_matches(
     account_id: str, api_key: str, cutoff: "datetime | None"
 ) -> tuple[list, str | None]:
@@ -444,13 +451,6 @@ async def fetch_pubg_unreported_matches(
         )
         return dict(zip(ids, found, strict=True))
 
-    def _parse_kst(created_at: str):
-        try:
-            dt = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
-            return dt.astimezone(KST)
-        except Exception:
-            return None
-
     def _is_new(kst_dt: datetime, last_day: date) -> bool:
         return kst_dt > cutoff if cutoff else kst_dt.date() >= last_day - _td(days=1)
 
@@ -461,7 +461,7 @@ async def fetch_pubg_unreported_matches(
         results = await _participants(match_ids[i : i + 10])
         # The caller moves its cutoff past the newest match, so a failed one would never come back.
         results |= await _participants([mid for mid, r in results.items() if r is None])
-        dated = [(_parse_kst(m.get("createdAt", "")), m) for m in results.values() if m]
+        dated = [(parse_created_at(m.get("createdAt", "")), m) for m in results.values() if m]
         valid += [(kst_dt, m) for kst_dt, m in dated if kst_dt is not None]
         if valid:
             last_day = max(kst_dt for kst_dt, _ in valid).date()

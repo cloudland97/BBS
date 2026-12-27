@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 import aiohttp
 
 from utils import failure_alert
+from utils.formatters import as_number
 from utils.http_session import BROWSER_HEADERS as _HEADERS
 from utils.http_session import get_json_with_retry
 
@@ -47,13 +48,6 @@ def _event(**kw) -> dict:
     }
     base.update(kw)
     return base
-
-
-def _float(value: object) -> float | None:
-    try:
-        return float(value)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        return None
 
 
 def same_quake(
@@ -118,7 +112,6 @@ def judge_quake(ev: dict, near: list[dict]) -> str:
 
 
 def level_rank(ev: dict) -> int:
-    # An unknown level (markers written before 2026-12-24) outranks all: nothing shows ev stronger.
     return _LEVEL_RANK.get(ev["level"], 9)
 
 
@@ -195,10 +188,10 @@ def _gdacs_event(feature: dict) -> dict | None:
         level=level,
         ts=_gdacs_time(p["fromdate"] if hazard in ("EQ", "VO") else p["datemodified"]),
         place=str(p.get("name") or p.get("country") or ""),
-        mag=_float(sev.get("severity")) if sev.get("severityunit") == "M" else None,
-        wind=_float(sev.get("severity")) if sev.get("severityunit") == "km/h" else None,
-        lat=_float(coords[1]) if hazard == "EQ" and len(coords) >= 2 else None,
-        lon=_float(coords[0]) if hazard == "EQ" and len(coords) >= 2 else None,
+        mag=as_number(sev.get("severity")) if sev.get("severityunit") == "M" else None,
+        wind=as_number(sev.get("severity")) if sev.get("severityunit") == "km/h" else None,
+        lat=as_number(coords[1]) if hazard == "EQ" and len(coords) >= 2 else None,
+        lon=as_number(coords[0]) if hazard == "EQ" and len(coords) >= 2 else None,
         url=str(p["url"]["report"]),
     )
 
@@ -227,7 +220,7 @@ def _usgs_event(feature: dict) -> dict | None:
         level=level,
         ts=datetime.fromtimestamp(p["time"] / 1000, timezone.utc),
         place=place,
-        mag=_float(p.get("mag")),
+        mag=as_number(p.get("mag")),
         lat=float(lat),
         lon=float(lon),
         url=str(p["url"]),
@@ -244,7 +237,7 @@ def _jma_row(row: dict, **kw) -> dict:
         "ctt": str(row.get("ctt") or ""),
         "ts": datetime.fromisoformat(_last("at")).astimezone(timezone.utc),
         "place": _last("en_anm") or _last("anm"),
-        "mag": _float(_last("mag")),
+        "mag": as_number(_last("mag")),
         **kw,
     }
 

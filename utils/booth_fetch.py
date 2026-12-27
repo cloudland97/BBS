@@ -30,11 +30,9 @@ _events_cache = TTLCache(ttl=300)
 _MAX_RETRIES = 3
 _RETRY_BACKOFF = 2.0
 
-# A healthy feed answers 200 with an empty list whenever nothing is free right
-# now, so a dead upstream collector is invisible to the fetch-failure alert.
-# Past this many hours without a single event the silence stops being a quiet
-# day: the server's own active window is 36h, and the 22 days before
-# 2026-09-16 had no zero-event day at all.
+# A healthy feed also answers 200 with an empty list, so a dead upstream collector is invisible to
+# the fetch-failure alert. The feed's own window is 36h, and the 22 days before 2026-09-16 had no
+# zero-event day.
 _STALL_ALERT_HOURS = 48
 _STALL_SOURCE = "Booth signal feed (no events)"
 

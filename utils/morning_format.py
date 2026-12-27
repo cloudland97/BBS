@@ -154,7 +154,7 @@ def format_morning_message(
     if intl_results:
         lines = [heading(_t("morning_intl"))]
         for entry in intl_results:
-            label = entry.get("label_ko") or entry.get("label") or "?"
+            label = entry.get("label_ko") or "?"
             aq: MorningAir = entry.get("aq") or {}
             wx = entry.get("wx") or {}
 

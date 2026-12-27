@@ -59,13 +59,12 @@ async def bluearchive_loop():
 
     for thread in threads:
         thread_id = thread["threadId"]
-        _t = thread
         result = await deliver_or_release(
             _ctx,
             category="bluearchive",
             key=str(thread_id),
             uids=uids,
-            builder=lambda th=_t: format_bluearchive_alert(th),
+            builder=lambda th=thread: format_bluearchive_alert(th),
             label=f"bluearchive thread={thread_id}",
             source="bluearchive",
             give_up_after_s=60 * 60,

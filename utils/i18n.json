@@ -550,6 +550,7 @@
   "tg_ark_name_missing": "ARK 종목 한글 이름 없음 — utils/ark_names_ko.json에 추가 필요",
   "tg_bridge_killed": "브리지가 멈춰 있어 프로세스를 종료했습니다. 감시 배치가 다시 띄웁니다.",
   "tg_detail_meeting_list_empty": "config.py 회의 일정에 남은 날짜가 없음. 다음 해 일정을 넣어야 함",
+  "tg_detail_csat_list_empty": "config.py KRX_CSAT_DAYS에 남은 수능일이 없음. 다음 수능일을 넣어야 함",
   "tg_upstream_recovered": "✅ <b>외부 데이터 복구</b>\n소스: <code>{source}</code>\n시각: {time}",
   "tg_outbox_header": "📴 <b>바로 보내지 못해 밀린 알림 {n}건</b>",
   "tg_outbox_dropped": "너무 많아 {n}건은 버렸습니다. 로그에는 남아 있습니다.",

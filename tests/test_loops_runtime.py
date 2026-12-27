@@ -349,19 +349,19 @@ class TestKospiCloseCatchup:
 
     def test_kospi_alerts_follow_the_late_sessions(self):
         sent_at = []
-        for day in ((2026, 11, 19), (2027, 1, 4), (2027, 1, 5)):
+        for day in ((2027, 1, 4), (2027, 1, 5), (2027, 11, 18)):
             for hm in ((9, 0), (10, 0), (15, 35), (16, 35)):
                 before = len(self.ctx.sent)
                 self._tick_moment(datetime(*day, *hm, tzinfo=KST))
                 if len(self.ctx.sent) > before:
                     sent_at.append((day[1:], hm))
         assert sent_at == [
-            ((11, 19), (10, 0)),
-            ((11, 19), (16, 35)),
             ((1, 4), (10, 0)),
             ((1, 4), (15, 35)),
             ((1, 5), (9, 0)),
             ((1, 5), (15, 35)),
+            ((11, 18), (10, 0)),
+            ((11, 18), (16, 35)),
         ]
 
 

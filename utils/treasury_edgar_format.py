@@ -49,27 +49,21 @@ def purchase_card(
     date_str = purchase.get("date", "")
     parsed = purchase.get("parsed") or {}
 
-    acquired = parsed.get("acquired")
+    acquired = parsed["acquired"]
     new_avg = parsed.get("avg_price")
     total_held = parsed.get("total_held")
     total_avg = parsed.get("total_avg_price")
 
-    has_new = bool(acquired)
-    is_sale = has_new and acquired < 0
-    if has_new:
-        event_key = "tsy_card_event_sell" if is_sale else "tsy_card_event_buy"
-        event_line = _t(event_key).format(coin=coin, date=date_str)
-    else:
-        event_line = _t("tsy_card_holdings_only").format(date=date_str)
+    is_sale = acquired < 0
+    event_key = "tsy_card_event_sell" if is_sale else "tsy_card_event_buy"
+    event_line = _t(event_key).format(coin=coin, date=date_str)
 
-    rows: list[str] = []
     new_label = _t("tsy_card_sell" if is_sale else "tsy_card_new")
     hold_label = _t("tsy_card_hold")
     supply_label = _t("tsy_card_supply")
 
-    if has_new:
-        new_price = f"${new_avg:,.0f}" if new_avg else ""
-        rows.append(_ledger_row(new_label, f"{int(acquired):+,} {coin}", new_price))
+    new_price = f"${new_avg:,.0f}" if new_avg else ""
+    rows = [_ledger_row(new_label, f"{int(acquired):+,} {coin}", new_price)]
     notes: list[tuple[str, str]] = []
     if total_held:
         hold_price = f"${total_avg:,.0f}" if total_avg else ""
@@ -80,19 +74,15 @@ def purchase_card(
         notes.append((supply_label, _t("tsy_card_live")))
 
     title = _card_title(name, date_str)
-    lines = [heading(event_line)]
-    if not rows:
-        lines.append(_t("tsy_filing_detected"))
-    else:
-        lines += rows
-        provenance = _provenance_line(notes) if len(notes) > 1 else ""
-        if provenance:
-            lines.append(f"-# {provenance}")
-        sec_url = _sec_filing_url(purchase)
-        if sec_url:
-            lines.append(f"🔗 [SEC 8-K]({sec_url})")
+    lines = [heading(event_line), *rows]
+    provenance = _provenance_line(notes) if len(notes) > 1 else ""
+    if provenance:
+        lines.append(f"-# {provenance}")
+    sec_url = _sec_filing_url(purchase)
+    if sec_url:
+        lines.append(f"🔗 [SEC 8-K]({sec_url})")
 
-    preview = rows[0].replace("**", "") if rows else event_line
+    preview = rows[0].replace("**", "")
     return Card(
         ACCENT_MSTR,
         title,

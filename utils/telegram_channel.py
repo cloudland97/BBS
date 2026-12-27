@@ -1,11 +1,11 @@
 import html
 import logging
 import re
-from datetime import datetime, timezone
 
 import aiohttp
 
 from utils import failure_alert
+from utils.formatters import parse_iso_utc
 from utils.http_session import BROWSER_HEADERS as _HEADERS
 from utils.http_session import get_session
 
@@ -14,20 +14,12 @@ logger = logging.getLogger(__name__)
 _TIMEOUT = aiohttp.ClientTimeout(total=15, connect=10)
 
 
-def _parse_time(value: str) -> datetime | None:
-    try:
-        parsed = datetime.fromisoformat(value.strip())
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
-
-
 def parse_telegram_posts(page: str) -> list[dict]:
     posts = []
     for block in page.split("tgme_widget_message_wrap")[1:]:
         post_id = re.search(r'data-post="([^"/]+/\d+)"', block)
         when = re.search(r'<time datetime="([^"]+)" class="time"', block)
-        ts = _parse_time(when.group(1)) if when else None
+        ts = parse_iso_utc(when.group(1)) if when else None
         if post_id is None or ts is None:
             continue
         body = re.search(

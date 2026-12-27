@@ -51,12 +51,8 @@ def _mark_news(items: list[dict]) -> None:
         mark_notification_sent(_CATEGORY, item["key"])
 
 
-@tasks.loop(seconds=1800)
-@loop_error_handler("tarkov_news_loop")
-async def tarkov_news_loop():
-    if _ctx is None:
-        return
-    await _check_site_news()
+def _code_key(entry: dict) -> str:
+    return f"code:{entry['code'].upper()}"
 
 
 @tasks.loop(seconds=300)
@@ -64,14 +60,7 @@ async def tarkov_news_loop():
 async def tarkov_promo_loop():
     if _ctx is None:
         return
-    await _check_promo_codes()
 
-
-def _code_key(entry: dict) -> str:
-    return f"code:{entry['code'].upper()}"
-
-
-async def _check_promo_codes() -> None:
     entries = await fetch_tarkov_codes()
     if not entries:
         return
@@ -121,7 +110,12 @@ async def _check_promo_codes() -> None:
             logger.info("tarkov %s sent -> %d users", key, result.delivered)
 
 
-async def _check_site_news() -> None:
+@tasks.loop(seconds=1800)
+@loop_error_handler("tarkov_news_loop")
+async def tarkov_news_loop():
+    if _ctx is None:
+        return
+
     items = await fetch_tarkov_news()
     if not items:
         return

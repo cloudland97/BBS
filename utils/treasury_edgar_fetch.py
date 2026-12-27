@@ -35,8 +35,6 @@ _UA = (
 )
 
 
-# SEC asks automated clients to stay at or under 10 requests/second; half of
-# that is plenty for a 30-minute poll.
 _SEC_LIMIT = AsyncRateLimiter(rate=5, per=1.0)
 
 _DOC_TIMEOUT = aiohttp.ClientTimeout(total=20)

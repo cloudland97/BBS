@@ -31,7 +31,6 @@ logger = logging.getLogger(__name__)
 
 _BURST_MAX = 10
 _DUE_SLACK_S = 30
-_monotonic = time.monotonic
 _next_due: dict[str, float] = {}
 
 
@@ -49,7 +48,7 @@ class _Channel:
     interval_s: int
     category: str = "telegram"
     key_prefix: str | None = None
-    post_filter: Callable[[dict], bool] | None = None
+    skip_reason: Callable[[dict], str | None] = lambda _post: None
     dedupe_text: bool = True
 
     def key(self, post: dict) -> str:
@@ -110,7 +109,7 @@ _CHANNELS = (
         interval_s=300,
         category="tarkov",
         key_prefix="tg",
-        post_filter=lambda post: telegram_skip_reason(post) is None,
+        skip_reason=telegram_skip_reason,
         dedupe_text=False,
     ),
 )
@@ -132,7 +131,7 @@ async def telegram_channel_loop():
         return
     error: Exception | None = None
     # Read once per tick: a slow first channel must not push the second one's deadline back.
-    now = _monotonic()
+    now = time.monotonic()
     for channel in _CHANNELS:
         if now < _next_due.get(channel.slug, now) - _DUE_SLACK_S:
             continue
@@ -155,15 +154,16 @@ async def _check_channel(channel: _Channel) -> bool:
         (channel.key(post), text, post)
         for post in sorted(posts, key=lambda p: p["ts"])
         if channel.is_relevant(text := channel.clean(post["text"]))
-        and (channel.post_filter is None or channel.post_filter(post))
+        and channel.skip_reason(post) is None
     ]
 
     seen = _load_category(channel.category)
-    if channel.post_filter is not None:
-        # A rejected post stays rejected: a later edit must not carry it past the filter.
-        for post in posts:
-            if channel.key(post) not in seen and not channel.post_filter(post):
-                mark_notification_sent(channel.category, channel.key(post))
+    # A rejected post stays rejected: a later edit must not carry it past the filter.
+    for post in posts:
+        key = channel.key(post)
+        if key not in seen and (reason := channel.skip_reason(post)) is not None:
+            mark_notification_sent(channel.category, key)
+            logger.info("%s telegram %s skipped: %s", channel.slug, key, reason)
     if channel.seed_key not in seen:
         for key, _text, _post in relevant:
             mark_notification_sent(channel.category, key)

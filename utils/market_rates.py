@@ -24,9 +24,6 @@ _FED_BASE = "https://www.federalreserve.gov"
 
 _rate_cache = TTLKeyCache(default_ttl=3600)
 
-# Sanity bounds shared by the Fed/BOK rate parsers below: a scraped rate outside
-# this range, or jumping more than this much from the cached prior rate, is a
-# parse error, not a real policy move.
 _RATE_SANITY_MIN = 0.0
 _RATE_SANITY_MAX = 15.0
 _RATE_JUMP_MAX = 1.0
@@ -91,7 +88,6 @@ async def _fetch_fed_rate_from_fomc() -> tuple[float, float, str] | None:
 
     calendar_url = f"{_FED_BASE}/monetarypolicy/fomccalendars.htm"
 
-    # Fetch errors are aggregated into one "Fed rate" failure per pass (see finally).
     fetch_errors: list[str] = []
 
     async def _fetch_text(session: aiohttp.ClientSession, url: str) -> str | None:

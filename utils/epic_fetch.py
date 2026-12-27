@@ -6,6 +6,7 @@ import aiohttp
 from utils import failure_alert
 from utils.cache import TTLCache
 from utils.db_storage import make_subscriber_crud
+from utils.formatters import parse_iso_utc
 from utils.http_session import BROWSER_HEADERS as _HEADERS
 from utils.http_session import get_json_with_retry
 
@@ -27,14 +28,6 @@ _cache = TTLCache(ttl=300)
 ) = make_subscriber_crud("epic_subscribers")
 
 
-def _parse_iso(value: object) -> datetime | None:
-    try:
-        parsed = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
-
-
 def _slug(el: dict) -> str | None:
     for mappings in (
         el.get("offerMappings"),
@@ -54,7 +47,8 @@ def _free_windows(groups: object) -> list[tuple[datetime, datetime]]:
         for offer in (group or {}).get("promotionalOffers") or []:
             if (offer.get("discountSetting") or {}).get("discountPercentage") != 0:
                 continue
-            start, end = _parse_iso(offer.get("startDate")), _parse_iso(offer.get("endDate"))
+            start = parse_iso_utc(offer.get("startDate"))
+            end = parse_iso_utc(offer.get("endDate"))
             if start and end:
                 out.append((start, end))
     return out

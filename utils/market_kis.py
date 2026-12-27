@@ -168,64 +168,49 @@ async def fetch_investor_trends() -> dict:
         except ValueError:
             return None
 
-    result: dict = {}
+    url = "https://m.stock.naver.com/api/index/KOSPI/trend"
     try:
         session = get_session()
-        for market_key, naver_code in [("kospi", "KOSPI")]:
-            base_url = f"https://m.stock.naver.com/api/index/{naver_code}/trend"
-            try:
-                async with session.get(base_url, headers=_NAVER_TREND_HEADERS, timeout=T_FAST) as r:
-                    r.raise_for_status()
-                    j = await r.json(content_type=None)
-                # A renamed key would otherwise parse as 0 and render as a real flat day.
-                values = {
-                    k: _parse(j.get(k))
-                    for k in ("personalValue", "foreignValue", "institutionalValue")
-                }
-                missing = [k for k, v in values.items() if v is None]
-                if j.get("bizdate") in (None, ""):
-                    missing.append("bizdate")
-                if missing:
-                    failure_alert.record_failure(
-                        "NAVER investor flows",
-                        after_s=20 * 60,
-                        detail=f"missing {','.join(missing)}",
-                    )
-                    continue
-                failure_alert.record_success("NAVER investor flows")
-                bizdate = j.get("bizdate", "")
-                date_fmt = (
-                    f"{bizdate[2:4]}.{bizdate[4:6]}.{bizdate[6:8]}" if len(bizdate) == 8 else ""
-                )
-                retail = values["personalValue"]
-                foreign_inv = values["foreignValue"]
-                institutional = values["institutionalValue"]
-                if bizdate:
-                    _save_investor_daily(market_key, bizdate, retail, foreign_inv, institutional)
-                now_kst = datetime.now(KST)
-                result[market_key] = {
-                    "retail": retail,
-                    "foreign": foreign_inv,
-                    "inst": institutional,
-                    "date": date_fmt,
-                    "streak": _get_flow_streaks(market_key, now_kst.date(), now_kst.hour >= 18),
-                }
-            except Exception as e:
-                logger.warning(
-                    "NAVER %s investor fetch failed: %s %s",
-                    naver_code,
-                    type(e).__name__,
-                    e,
-                )
-                failure_alert.record_failure(
-                    "NAVER investor flows", after_s=20 * 60, detail=type(e).__name__
-                )
+        async with session.get(url, headers=_NAVER_TREND_HEADERS, timeout=T_FAST) as r:
+            r.raise_for_status()
+            j = await r.json(content_type=None)
+        # A renamed key would otherwise parse as 0 and render as a real flat day.
+        values = {
+            k: _parse(j.get(k)) for k in ("personalValue", "foreignValue", "institutionalValue")
+        }
+        missing = [k for k, v in values.items() if v is None]
+        bizdate = j.get("bizdate")
+        if bizdate in (None, ""):
+            missing.append("bizdate")
+        if missing:
+            failure_alert.record_failure(
+                "NAVER investor flows",
+                after_s=20 * 60,
+                detail=f"missing {','.join(missing)}",
+            )
+            return {}
+        failure_alert.record_success("NAVER investor flows")
+        date_fmt = f"{bizdate[2:4]}.{bizdate[4:6]}.{bizdate[6:8]}" if len(bizdate) == 8 else ""
+        retail = values["personalValue"]
+        foreign_inv = values["foreignValue"]
+        institutional = values["institutionalValue"]
+        _save_investor_daily("kospi", bizdate, retail, foreign_inv, institutional)
+        now_kst = datetime.now(KST)
+        return {
+            "kospi": {
+                "retail": retail,
+                "foreign": foreign_inv,
+                "inst": institutional,
+                "date": date_fmt,
+                "streak": _get_flow_streaks("kospi", now_kst.date(), now_kst.hour >= 18),
+            }
+        }
     except Exception as e:
-        logger.warning("Investor trend fetch failed: %s %s", type(e).__name__, e)
+        logger.warning("NAVER KOSPI investor fetch failed: %s %s", type(e).__name__, e)
         failure_alert.record_failure(
             "NAVER investor flows", after_s=20 * 60, detail=type(e).__name__
         )
-    return result
+        return {}
 
 
 # Polled only from just before the 09:00 open to 17:00: the close is 15:30, or 16:30 on the

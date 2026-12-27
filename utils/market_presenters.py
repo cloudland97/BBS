@@ -88,7 +88,7 @@ async def fetch_market_extras(budget: float | None = None) -> dict:
     return {**treasury, "mstr_filing": filing} if filing else treasury
 
 
-async def fetch_bbbit_content() -> tuple[Card, bool]:
+async def fetch_bbmstr_content() -> tuple[Card, bool]:
     tsy_res, recent_res = await asyncio.gather(
         fetch_treasury_data(),
         fetch_recent_filings(n=4),

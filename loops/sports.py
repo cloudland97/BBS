@@ -928,19 +928,23 @@ class _ResultMatch(NamedTuple):
         return find_next_event(self.spurs_events)
 
 
+async def _add_match_stats(kickoff: datetime, msg: Card) -> None:
+    try:
+        sections = format_match_stats_sections(
+            await asyncio.wait_for(fetch_espn_match_stats(kickoff), 8)
+        )
+        if sections:
+            nxt = heading(_t_i18n("next_fixture"))
+            last_is_next = msg.sections and msg.sections[-1].startswith(nxt)
+            at = len(msg.sections) - bool(last_is_next)
+            msg.sections[at:at] = sections
+    except Exception as e:
+        logger.warning("result stats skipped: %s", type(e).__name__)
+
+
 async def _send_result(match: _ResultMatch, msg, via: str) -> None:
     if isinstance(msg, Card):
-        try:
-            sections = format_match_stats_sections(
-                await asyncio.wait_for(fetch_espn_match_stats(match.kickoff), 8)
-            )
-            if sections:
-                nxt = heading(_t_i18n("next_fixture"))
-                last_is_next = msg.sections and msg.sections[-1].startswith(nxt)
-                at = len(msg.sections) - bool(last_is_next)
-                msg.sections[at:at] = sections
-        except Exception as e:
-            logger.warning("result stats skipped: %s", type(e).__name__)
+        await _add_match_stats(match.kickoff, msg)
 
     try:
         uids = get_subscribers_for_source("spurs")

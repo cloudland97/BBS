@@ -449,9 +449,11 @@ async def _ark_fetch_phase() -> tuple[list[tuple[dict, str]], bool]:
     return sends, ok
 
 
-async def _ark_weekly_fetch(monday: str, friday: str) -> "tuple[dict, dict] | None":
+async def _ark_weekly_fetch(
+    monday: str, friday: str, lookback_days: int = 8
+) -> "tuple[dict, dict] | None":
     raw = await ark_fetch._fetch_ark_raw(
-        lookback_days=8,
+        lookback_days=lookback_days,
         date_selector=lambda ds: sorted(d for d in ds if monday <= d <= friday),
     )
     if raw.get("failed"):

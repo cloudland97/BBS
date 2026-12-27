@@ -12,7 +12,7 @@ from pathlib import Path
 from config import KST
 from utils import http_session
 from utils.i18n import t as _t
-from utils.log_redact import redact
+from utils.log_redact import redact, register_secret
 from utils.storage import load_json, save_json
 from utils.tasks import fire_and_forget
 
@@ -23,26 +23,31 @@ _TG_ENV = Path(
 )
 _TG_TOKEN: str | None = None
 _TG_CHAT_ID: int | None = None
+# Set at import, logged by bot.setup_logging: no log handler exists yet when this module loads.
+ENV_PROBLEM: str | None = None
 
 
+# Must not raise: every loop module imports this one, so an exception here is a restart loop.
 def _load_tg_env() -> None:
-    global _TG_TOKEN, _TG_CHAT_ID
+    global _TG_TOKEN, _TG_CHAT_ID, ENV_PROBLEM
     if not _TG_ENV.exists():
-        level = logging.WARNING if os.getenv("TG_ENV_PATH") else logging.DEBUG
-        logger.log(level, "tg_notify: tg.env not found at %s (telegram alerts off)", _TG_ENV)
+        if os.getenv("TG_ENV_PATH"):
+            ENV_PROBLEM = f"tg.env not found at {_TG_ENV}"
         return
-    for line in _TG_ENV.read_text(encoding="utf-8").splitlines():
-        if line.startswith("BOT_TOKEN="):
-            _TG_TOKEN = line.split("=", 1)[1].strip()
-        elif line.startswith("CHAT_ID="):
-            _TG_CHAT_ID = int(line.split("=", 1)[1].strip())
+    try:
+        for line in _TG_ENV.read_text(encoding="utf-8").splitlines():
+            if line.startswith("BOT_TOKEN="):
+                _TG_TOKEN = line.split("=", 1)[1].strip()
+            elif line.startswith("CHAT_ID="):
+                _TG_CHAT_ID = int(line.split("=", 1)[1].strip())
+    except (OSError, ValueError) as e:
+        _TG_TOKEN = _TG_CHAT_ID = None
+        ENV_PROBLEM = f"tg.env unreadable ({type(e).__name__})"
 
 
 _load_tg_env()
 
 if _TG_TOKEN:
-    from utils.log_redact import register_secret
-
     register_secret(_TG_TOKEN)
 
 

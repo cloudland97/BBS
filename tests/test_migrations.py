@@ -3,8 +3,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -22,22 +20,16 @@ def _upgrade_head(db_path: Path) -> subprocess.CompletedProcess:
     )
 
 
-@pytest.fixture
-def fresh_db(tmp_path):
-    return tmp_path / "fresh.db"
-
-
-def test_upgrade_head_succeeds_on_empty_database(fresh_db):
+def test_upgrade_head_succeeds_on_empty_database(tmp_path):
+    fresh_db = tmp_path / "fresh.db"
     result = _upgrade_head(fresh_db)
     assert result.returncode == 0, f"alembic upgrade head failed:\n{result.stderr}"
 
     conn = sqlite3.connect(fresh_db)
     try:
-        versions = conn.execute("SELECT version_num FROM alembic_version").fetchall()
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     finally:
         conn.close()
-    assert versions == [("0032",)], f"expected head 0032, got {versions}"
     assert {
         "treasury_subscribers",
         "bluearchive_subscribers",

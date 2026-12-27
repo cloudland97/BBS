@@ -1,14 +1,10 @@
 import asyncio
-import os
-import sys
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-
 from config import KST
-from tests.fakes import LoopCtx
+from tests.fakes import LoopCtx, frozen_datetime
 
 
 def _fails_once(value):
@@ -21,15 +17,6 @@ def _fails_once(value):
         return value
 
     return _lookup
-
-
-def _frozen(moment):
-    class _Frozen(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return moment.astimezone(tz) if tz else moment
-
-    return _Frozen
 
 
 async def _none(*_a, **_kw):
@@ -77,7 +64,7 @@ def _us_holiday(monkeypatch):
     import loops.market as market
 
     moment = datetime(2026, 11, 26, 9, 0, 10, tzinfo=KST)
-    monkeypatch.setattr(market, "datetime", _frozen(moment))
+    monkeypatch.setattr(market, "datetime", frozen_datetime(moment))
     monkeypatch.setattr(market, "refresh_krx_holidays", _none)
     monkeypatch.setattr(market, "is_krx_trading_day", lambda _d: False)
     monkeypatch.setattr(market, "is_nasdaq_trading_day", lambda _d: False)
@@ -125,7 +112,7 @@ def _morning(monkeypatch, hour, armed):
     import loops.content as content
 
     moment = datetime(2026, 9, 10, hour, 30, 10, tzinfo=KST)
-    monkeypatch.setattr(content, "datetime", _frozen(moment))
+    monkeypatch.setattr(content, "datetime", frozen_datetime(moment))
     monkeypatch.setattr(content, "_morning_catchup_armed", armed)
     monkeypatch.setattr(
         content,
@@ -152,7 +139,7 @@ def _pubg(monkeypatch):
     moment = datetime(2026, 9, 10, pubg.PUBG_ALERT_HOUR, pubg.PUBG_ALERT_MINUTE, 10, tzinfo=KST)
     played = {"createdAt": (moment - timedelta(hours=12)).astimezone(timezone.utc).isoformat()}
     sub = {"user_id": "1", "account_id": "a", "nickname": "n"}
-    monkeypatch.setattr(pubg, "datetime", _frozen(moment))
+    monkeypatch.setattr(pubg, "datetime", frozen_datetime(moment))
     monkeypatch.setattr(pubg, "PUBG_API_KEY", "k")
     monkeypatch.setattr(pubg, "get_pubg_subscribers", _fails_once([sub]))
     monkeypatch.setattr(pubg, "pubg_wait_seconds", lambda _n: 0)
@@ -195,7 +182,7 @@ def _f1_standings(monkeypatch):
 )
 def test_an_error_before_the_send_does_not_lose_the_alert(arrange, monkeypatch):
     module, loop = arrange(monkeypatch)
-    ctx = LoopCtx(with_presence=True)
+    ctx = LoopCtx()
     monkeypatch.setattr(module, "_ctx", ctx)
 
     async def _tick():

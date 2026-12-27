@@ -1,11 +1,7 @@
 import asyncio
-import os
-import sys
 from datetime import date, datetime, timedelta
 
 import pytest
-
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from config import ARK_ETFS, KST
 from tests.fakes import LoopCtx
@@ -142,75 +138,47 @@ def test_unsent_outage_day_is_sent_before_the_latest_day(ark_loop_env):
     assert has_notification_key("ark", "2026-11-10")
 
 
-def test_table_average_that_disagrees_with_aggregate_is_rejected():
-    from utils.treasury_edgar_fetch import _parse_strategy_btc
+def test_weekly_sends_once_and_failed_fetch_retries(ark_loop_env):
+    import utils.ark_fetch as af
 
-    text = (
-        "BTC Update On May 11, 2026, Strategy announced updates with respect to its "
-        "bitcoin holdings: During Period May 4, 2026 to May 10, 2026 As of May 10, 2026 "
-        "BTC Acquired (1) Aggregate Purchase Price (in millions) (2) Average Purchase Price (2) "
-        "Aggregate BTC Holdings Aggregate Purchase Price (in billions) (2) Average Purchase Price (2) "
-        "535 $ 43.0 $ 8,034 818,869 $ 61.86 $ 75,540 Item 7.01 Regulation FD Disclosure."
-    )
-    assert _parse_strategy_btc(text) is None
+    week = ["2026-11-09", "2026-11-13"]
+    sunday = date(2026, 11, 15)
+    market = ark_loop_env["market"]
+    mp = ark_loop_env["monkeypatch"]
+    ark_loop_env["use_clock"](datetime(2026, 11, 15, 20, 0, tzinfo=KST))
+    calls: list = []
+    raw = {"result": {"dates": [], "by_etf": {}, "holdings": {}, "failed": True}}
 
+    def _trade(direction, shares):
+        return [{"ticker": "TSLA", "direction": direction, "shares": shares}]
 
-def _filing(acc, days_ago, form="8-K"):
-    return {
-        "form": form,
-        "acc": acc,
-        "date": (date.today() - timedelta(days=days_ago)).isoformat(),
-        "items": "8.01",
+    async def _raw(lookback_days, date_selector):
+        calls.append(date_selector(["2026-11-06", *week, "2026-11-16"]))
+        return raw["result"]
+
+    async def _prices(by_etf, dates):
+        return {("TSLA", "2026-11-09"): 100.0}
+
+    async def _closes(tickers):
+        return {}
+
+    mp.setattr(af, "_fetch_ark_raw", _raw)
+    mp.setattr(af, "_fetch_trade_prices", _prices)
+    mp.setattr(af, "fetch_latest_closes", _closes)
+    mp.setattr(market, "get_ark_subscribers", lambda: [1])
+
+    assert asyncio.run(market._ark_weekly(sunday)) is False
+    assert market._ctx.sent == []
+
+    raw["result"] = {
+        "dates": week,
+        "by_etf": {"ARKK": {week[0]: _trade("BUY", 300), week[1]: _trade("SELL", 100)}},
+        "holdings": {},
     }
+    assert asyncio.run(market._ark_weekly(sunday)) is True
+    assert len(market._ctx.sent) == 1
+    assert calls[-1] == week
 
-
-def test_chain_mismatch_is_not_sent_and_amendment_restating_an_alert_is_skipped(monkeypatch):
-    import utils.failure_alert as fa
-    import utils.treasury_edgar_fetch as tef
-    from utils.db_storage import has_notification_key, mark_notification_sent
-
-    entries = [_filing("0001-26-000003", 1), _filing("0001-26-000002", 8)]
-    parsed = {
-        "000126000002": {"acquired": 100, "avg_price": 80_000.0, "total_held": 848_617},
-        "000126000003": {"acquired": 50, "avg_price": 80_000.0, "total_held": 999_999},
-        "000126000004": {"acquired": 100, "avg_price": 80_000.0, "total_held": 848_617},
-    }
-    failures = []
-
-    async def _subs(session, cik, cache):
-        recent = {
-            "form": [e["form"] for e in entries],
-            "accessionNumber": [e["acc"] for e in entries],
-            "filingDate": [e["date"] for e in entries],
-            "items": [e["items"] for e in entries],
-            "primaryDocument": ["d.htm" for _ in entries],
-        }
-        return {"filings": {"recent": recent}}
-
-    async def _text(session, cik_num, acc_nodash, filename):
-        return f"BTC Update {acc_nodash}"
-
-    async def _index(session, cik_num, acc_nodash):
-        return []
-
-    monkeypatch.setattr(tef, "_get_session", lambda: None)
-    monkeypatch.setattr(tef, "_fetch_submissions", _subs)
-    monkeypatch.setattr(tef, "_fetch_text", _text)
-    monkeypatch.setattr(tef, "_fetch_filing_index", _index)
-    monkeypatch.setattr(tef, "_parse_strategy_btc", lambda t: parsed[t.split()[-1]])
-    monkeypatch.setattr(fa, "record_failure", lambda src, **kw: failures.append(src))
-    monkeypatch.setattr(fa, "record_success", lambda src, **_: None)
-
-    mark_notification_sent("treasury", "strategy_total_000126000001_848517")
-    sent = asyncio.run(tef.check_new_purchases())
-    assert [p["accession"] for p in sent] == ["0001-26-000002"]
-    assert failures == ["Strategy 8-K chain"]
-    assert not has_notification_key("treasury", "strategy_000126000003")
-    for p in sent:
-        for key in p["_claim_keys"]:
-            mark_notification_sent("treasury", key)
-
-    entries.insert(0, _filing("0001-26-000004", 0, form="8-K/A"))
-    sent = asyncio.run(tef.check_new_purchases())
-    assert sent == []
-    assert has_notification_key("treasury", "strategy_000126000004")
+    assert asyncio.run(market._ark_weekly(sunday)) is True
+    assert len(market._ctx.sent) == 1
+    assert len(calls) == 2

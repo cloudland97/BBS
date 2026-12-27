@@ -1,33 +1,13 @@
 import asyncio
-import os
-import sys
-
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import pytest
 
 import utils.tg_notify as tg
+from tests.fakes import HttpResponse, HttpSession
 
 
-class _Resp:
-    def __init__(self, status):
-        self.status = status
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *a):
-        return False
-
-
-class _Session:
-    def __init__(self, statuses):
-        self._statuses = list(statuses)
-        self.posts = []
-
-    def post(self, url, json=None, **_kw):
-        self.posts.append(json)
-        return _Resp(self._statuses.pop(0) if self._statuses else 200)
+def _posts(session):
+    return [kwargs["json"] for _url, kwargs in session.calls]
 
 
 @pytest.fixture
@@ -36,7 +16,9 @@ def wired(monkeypatch):
     monkeypatch.setattr(tg, "_TG_CHAT_ID", 1)
 
     def _install(statuses):
-        session = _Session(statuses)
+        session = HttpSession(
+            lambda _url, **_kw: HttpResponse(status=statuses.pop(0) if statuses else 200)
+        )
         import utils.http_session as hs
 
         monkeypatch.setattr(hs, "get_session", lambda: session)
@@ -49,10 +31,10 @@ class TestSendMarkupFallback:
     def test_a_rejected_markup_is_resent_as_plain_text(self, wired):
         session = wired([400, 200])
         asyncio.run(tg._send("<b>ERROR</b>\n<pre>boom</pre>"))
-        assert len(session.posts) == 2
-        assert session.posts[0]["parse_mode"] == "HTML"
-        assert "parse_mode" not in session.posts[1]
-        assert session.posts[1]["text"] == "ERROR\nboom"
+        marked_up, plain = _posts(session)
+        assert marked_up["parse_mode"] == "HTML"
+        assert "parse_mode" not in plain
+        assert plain["text"] == "ERROR\nboom"
 
 
 def test_alerts_raised_offline_survive_a_restart_and_arrive_in_order(wired, monkeypatch):
@@ -69,7 +51,7 @@ def test_alerts_raised_offline_survive_a_restart_and_arrive_in_order(wired, monk
     monkeypatch.setattr(tg, "_outbox_loaded", False)
     session = wired([200])
     assert asyncio.run(tg._send("second")) is True
-    assert len(session.posts) == 1
-    text = session.posts[0]["text"]
+    [post] = _posts(session)
+    text = post["text"]
     assert 0 < text.index("first") < text.index("second")
     assert tg._outbox == []

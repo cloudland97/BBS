@@ -1,11 +1,7 @@
 import asyncio
-import os
-import sys
 from datetime import datetime, timedelta
 
 import pytest
-
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from config import KST
 from utils import ops_health
@@ -51,7 +47,11 @@ class TestCheckMissedWindows:
         async def _fake_notify(text):
             self.sent.append(text)
 
+        async def _no_refresh(_year):
+            return None
+
         monkeypatch.setattr(ops_health, "_notify", _fake_notify)
+        monkeypatch.setattr(ops_health, "refresh_krx_holidays", _no_refresh)
         monkeypatch.setattr(ops_health, "scheduled_windows", self._windows)
         yield
 

@@ -1,11 +1,7 @@
 import asyncio
-import os
-import sys
 from datetime import datetime, timedelta
 
 import pytest
-
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from config import KST
 from tests.fakes import LoopCtx
@@ -42,6 +38,11 @@ class TestResultFallback:
         async def _no_standings(*_a, **_kw):
             return [], None
 
+        async def _none():
+            return None
+
+        monkeypatch.setattr(sports, "_kor_result_check", _none)
+        monkeypatch.setattr(sports, "refresh_fd_snapshot", _none)
         monkeypatch.setattr(sports, "fetch_ics_bytes_cached", _ics)
         monkeypatch.setattr(sports, "parse_events", lambda _b: [])
         monkeypatch.setattr(sports, "find_recent_spurs_match", lambda _e, hours: match)
@@ -55,7 +56,7 @@ class TestResultFallback:
             sports, "format_matchcentre_result_message", lambda *_a, **_kw: "pulselive"
         )
         monkeypatch.setattr(sports, "format_result_message", lambda *_a, **_kw: "football-data")
-        self.ctx = LoopCtx(with_presence=True)
+        self.ctx = LoopCtx()
         monkeypatch.setattr(sports, "_ctx", self.ctx)
         yield
 

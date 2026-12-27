@@ -1,16 +1,7 @@
 import importlib
-import os
 import pathlib
-import sys
-
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-
-os.environ.setdefault("DISCORD_TOKEN", "test")
-os.environ.setdefault("SPURS_ICS_URL", "http://test")
-os.environ.setdefault("F1_ICS_URL", "http://test")
-os.environ.setdefault("FOOTBALL_DATA_TOKEN", "test")
 
 
 def _module_names():
@@ -30,6 +21,6 @@ def test_every_module_imports():
     for name in _module_names():
         try:
             importlib.import_module(name)
-        except Exception as e:  # noqa: BLE001 - report every failure kind
+        except Exception as e:
             failures.append(f"{name}: {type(e).__name__}: {e}")
     assert not failures, "modules failed to import:\n" + "\n".join(failures)

@@ -1,11 +1,7 @@
 import asyncio
-import os
-import sys
 from datetime import datetime
 
 import pytest
-
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from config import KST
 from tests.fakes import LoopCtx
@@ -40,6 +36,9 @@ class TestLiveDedupe:
         async def _ics(_url):
             return b""
 
+        async def _no_kor():
+            return []
+
         async def _events(_kickoff):
             return list(self.feed)
 
@@ -51,6 +50,7 @@ class TestLiveDedupe:
             "start_kst": datetime(2026, 11, 7, 22, 0, tzinfo=KST),
             "summary": "Leeds v Spurs",
         }
+        monkeypatch.setattr(sports, "_kor_live_tick", _no_kor)
         monkeypatch.setattr(sports, "fetch_ics_bytes_cached", _ics)
         monkeypatch.setattr(sports, "parse_events", lambda _b: [])
         monkeypatch.setattr(sports, "find_live_match", lambda _e: live)
@@ -63,7 +63,6 @@ class TestLiveDedupe:
         )
         monkeypatch.setattr(failure_alert, "record_success", lambda _s: None)
         monkeypatch.setattr(sports, "_live", sports._LiveState())
-        sports._live.held_ticks = {}
         self.ctx = LoopCtx()
         monkeypatch.setattr(sports, "_ctx", self.ctx)
         self._score(0, 0)
@@ -197,6 +196,32 @@ class TestLiveDedupe:
             self._tick([])
         self._tick([_ev("goal", "100", "p7", "Noah Okafor", "t1", period="ExtraFirstHalf")])
         assert self._labels() == ["live"]
+
+    def test_key_level_skips_cards_and_subs_but_gets_goals(self, monkeypatch):
+        from utils.db_storage import (
+            add_subscriber,
+            get_subscribers_for_source,
+            set_spurs_live_level,
+        )
+
+        add_subscriber(1, "all")
+        add_subscriber(2, "spurs")
+        set_spurs_live_level(2, "key")
+        labels = {"goal": "goal_alert", "card": "yellow_card"}
+        monkeypatch.setattr(self.sports, "get_subscribers_for_source", get_subscribers_for_source)
+        monkeypatch.setattr(
+            self.sports, "_format_live_event", lambda e, _s: (e["key"], labels[e["kind"]])
+        )
+        monkeypatch.setattr(self.sports, "_format_sub_group", lambda g: (g[0]["key"], "sub_alert"))
+        feed = []
+        for kind, minute, pid in (("card", "51", "p9"), ("sub", "60", "p3"), ("goal", "79", "p7")):
+            feed.append(_ev(kind, minute, pid, "Name " + pid, "t" + pid))
+            self._tick(feed)
+        assert [(sorted(u), label) for u, _m, label in self.ctx.sent] == [
+            ([1], "yellow_card"),
+            ([1], "sub_alert"),
+            ([1, 2], "goal_alert"),
+        ]
 
     def test_a_new_goal_listed_before_the_sent_one_still_alerts(self):
         self._tick([_ev("goal", "79", "p7", "Noah Okafor", "t1")])

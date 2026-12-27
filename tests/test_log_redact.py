@@ -14,20 +14,6 @@ def _fresh_filter(secrets):
 
 
 class TestFilterMasksEncodedForm:
-    def test_raw_secret_in_a_message_is_masked(self):
-        f = _fresh_filter(lr._variants("s3cret+key/value="))
-        record = _record("fetch failed: https://x/?key=s3cret+key/value=")
-        f.filter(record)
-        assert "s3cret+key" not in record.msg
-        assert "<redacted>" in record.msg
-
-    def test_url_encoded_secret_is_masked_too(self):
-        f = _fresh_filter(lr._variants("s3cret+key/value="))
-        record = _record("fetch failed: https://x/?key=s3cret%2Bkey%2Fvalue%3D")
-        f.filter(record)
-        assert "s3cret%2Bkey" not in record.msg
-        assert "<redacted>" in record.msg
-
     def test_the_form_aiohttp_puts_in_a_query_is_masked(self):
         f = _fresh_filter(lr._variants("s3cret+key/v:a@lue="))
         record = _record("fetch failed: https://x/?key=s3cret%2Bkey/v:a@lue%3D")

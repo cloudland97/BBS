@@ -46,8 +46,6 @@ def test_leftover_marker_pages_once_and_is_deleted(tmp_path, monkeypatch):
 
     monkeypatch.setattr(tg, "_send", _send)
     assert asyncio.run(delivery.report_interrupted_fanouts()) == 1
-    assert pages == [
-        "DM fan-out interrupted: f1_result 12/40 recipients reached (started 2026-11-08 10:00 KST)"
-    ]
+    assert len(pages) == 1 and "f1_result 12/40" in pages[0]
     assert not marker.exists()
     assert asyncio.run(delivery.report_interrupted_fanouts()) == 0

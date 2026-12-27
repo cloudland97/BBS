@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 import loops.disaster as disaster
-from tests.fakes import LoopCtx
+from tests.fakes import LoopCtx, frozen_datetime
 from utils.disaster_fetch import _parse_jma_quake, _parse_jma_tsunami, same_quake
 
 _T0 = datetime(2026, 11, 8, 1, 4, tzinfo=timezone.utc)
@@ -59,12 +59,8 @@ def poll(monkeypatch):
     monkeypatch.setattr(disaster, "_ctx", ctx)
     monkeypatch.setattr(disaster, "get_bongnews_subscribers", lambda: [1])
 
-    class _Frozen(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return datetime(2024, 1, 1, 7, 30, tzinfo=timezone.utc)
-
-    monkeypatch.setattr(disaster, "datetime", _Frozen)
+    now = datetime(2024, 1, 1, 7, 30, tzinfo=timezone.utc)
+    monkeypatch.setattr(disaster, "datetime", frozen_datetime(now))
     for source in ("jma", "jmatsu"):
         disaster.mark_notification_sent("disaster", f"seeded:{source}")
 

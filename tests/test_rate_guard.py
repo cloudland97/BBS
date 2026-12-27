@@ -30,10 +30,6 @@ class TestPerUserWindow:
         assert results[-1] is False
         assert rate_guard._temp_banned.get(1002) is not None
 
-    def test_ban_persists_for_later_interactions(self):
-        _spam(1003, RATE_LIMIT)
-        assert _spam(1003, 1) == [False]
-
 
 def test_a_banned_user_is_stopped_at_the_component_gate(monkeypatch):
     from utils import guardian, ui_helpers

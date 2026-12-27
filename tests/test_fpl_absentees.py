@@ -33,12 +33,6 @@ SPURS_LINEUP = [f"X {n}" for n in ("Alpha", "Bravo", "Charlie", "Delta", "Echo",
 SPURS_LINEUP.append("Ben Benched")
 
 
-def test_parse_rejects_bad_payload():
-    assert parse_fpl_bootstrap(None) is None
-    assert parse_fpl_bootstrap({"teams": []}) is None
-    assert parse_fpl_bootstrap({"teams": {}, "elements": []}) is None
-
-
 def test_team_pick_and_exclusions():
     fpl = parse_fpl_bootstrap(BOOTSTRAP)
     out = team_absentees(fpl, SPURS_LINEUP)

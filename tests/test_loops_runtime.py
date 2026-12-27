@@ -1,29 +1,10 @@
 import asyncio
-import os
-import sys
-from datetime import datetime, timedelta
+from datetime import datetime
 
 import pytest
 
-
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-
 from config import KST
-from tests.fakes import LoopCtx
-
-
-def _Ctx():
-    return LoopCtx(with_presence=True)
-
-
-def _frozen_datetime(moment):
-
-    class _Frozen(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return moment
-
-    return _Frozen
+from tests.fakes import LoopCtx, frozen_datetime
 
 
 class TestMorningLoopCatchup:
@@ -40,13 +21,13 @@ class TestMorningLoopCatchup:
         monkeypatch.setattr(content, "get_all_morning_subscribers", lambda: dict(self.subs))
         monkeypatch.setattr(content, "fetch_morning_briefing", _briefing)
         monkeypatch.setattr(content, "format_morning_message", lambda *a, **kw: "briefing")
-        self.ctx = _Ctx()
+        self.ctx = LoopCtx()
         monkeypatch.setattr(content, "_ctx", self.ctx)
         self.monkeypatch = monkeypatch
         yield
 
     def _set_now(self, moment):
-        self.monkeypatch.setattr(self.content, "datetime", _frozen_datetime(moment))
+        self.monkeypatch.setattr(self.content, "datetime", frozen_datetime(moment))
 
     def _arm(self, armed):
         self.monkeypatch.setattr(self.content, "_morning_catchup_armed", armed)
@@ -86,9 +67,9 @@ class TestMorningLoopNoData:
         monkeypatch.setattr(content, "format_morning_message", lambda *a, **kw: "briefing")
         monkeypatch.setattr(content, "_morning_catchup_armed", False)
         monkeypatch.setattr(
-            content, "datetime", _frozen_datetime(datetime(2026, 11, 8, 8, 30, 10, tzinfo=KST))
+            content, "datetime", frozen_datetime(datetime(2026, 11, 8, 8, 30, 10, tzinfo=KST))
         )
-        self.ctx = _Ctx()
+        self.ctx = LoopCtx()
         monkeypatch.setattr(content, "_ctx", self.ctx)
         yield
 
@@ -125,17 +106,17 @@ class TestMorningLoopGroupRetry:
         monkeypatch.setattr(content, "fetch_morning_briefing", _briefing)
         monkeypatch.setattr(content, "format_morning_message", lambda *a, **kw: "briefing")
         monkeypatch.setattr(content, "_morning_catchup_armed", False)
-        ctx = _Ctx()
+        ctx = LoopCtx()
         monkeypatch.setattr(content, "_ctx", ctx)
 
         monkeypatch.setattr(
-            content, "datetime", _frozen_datetime(datetime(2026, 12, 17, 8, 30, 10, tzinfo=KST))
+            content, "datetime", frozen_datetime(datetime(2026, 12, 17, 8, 30, 10, tzinfo=KST))
         )
         asyncio.run(content.morning_loop())
         assert [uids for uids, _m, _l in ctx.sent] == [[1]]
 
         monkeypatch.setattr(
-            content, "datetime", _frozen_datetime(datetime(2026, 12, 17, 8, 45, 0, tzinfo=KST))
+            content, "datetime", frozen_datetime(datetime(2026, 12, 17, 8, 45, 0, tzinfo=KST))
         )
         asyncio.run(content.morning_loop())
         assert [uids for uids, _m, _l in ctx.sent] == [[1]]
@@ -147,49 +128,28 @@ class TestMorningLoopGroupRetry:
         assert content._morning_retry == {}
 
 
-class _RateAlertFixture:
-    @pytest.fixture(autouse=True)
-    def _stub(self, monkeypatch):
-        import loops.market as market
-        import utils.market_rates as market_rates
+def test_a_legacy_only_database_seeds_instead_of_sending(monkeypatch):
+    import loops.market as market
+    import utils.market_rates as market_rates
+    from utils.db_storage import mark_notification_sent
 
-        self.market = market
-        self.bok = None
+    for state_key in ("rate_bok_2.75", "rate_bok_3.0"):
+        mark_notification_sent("market", state_key)
 
-        async def _bok():
-            return self.bok
+    async def _bok():
+        return (3.00, 2.75, datetime.now(KST).strftime("%y.%m.%d"))
 
-        async def _fed():
-            return None
+    async def _fed():
+        return None
 
-        monkeypatch.setattr(market_rates, "_fetch_bok_rate_from_web", _bok)
-        monkeypatch.setattr(market_rates, "_fetch_fed_rate_from_fomc", _fed)
-        monkeypatch.setattr(market, "get_market_subscribers_for_time", lambda _slot: [1])
-        monkeypatch.setattr(market, "_next_rate_poll", {})
-        self.ctx = _Ctx()
-        monkeypatch.setattr(market, "_ctx", self.ctx)
-        yield
-
-    def _today(self, days_ago: int = 0) -> str:
-        return (datetime.now(KST) - timedelta(days=days_ago)).strftime("%y.%m.%d")
-
-    def _run(self):
-        self.market._next_rate_poll.clear()
-        asyncio.run(self.market.rate_alert_loop())
-
-
-class TestRateAlertLegacyOnlyDatabase(_RateAlertFixture):
-    def _legacy_keys(self):
-        from utils.db_storage import mark_notification_sent
-
-        for state_key in ("rate_bok_2.5", "rate_bok_2.75", "rate_bok_3.0", "rate_fed_3.75"):
-            mark_notification_sent("market", state_key)
-
-    def test_a_legacy_only_database_seeds_instead_of_sending(self):
-        self._legacy_keys()
-        self.bok = (3.00, 2.75, self._today())
-        self._run()
-        assert self.ctx.sent == []
+    monkeypatch.setattr(market_rates, "_fetch_bok_rate_from_web", _bok)
+    monkeypatch.setattr(market_rates, "_fetch_fed_rate_from_fomc", _fed)
+    monkeypatch.setattr(market, "get_market_subscribers_for_time", lambda _slot: [1])
+    monkeypatch.setattr(market, "_next_rate_poll", {})
+    ctx = LoopCtx()
+    monkeypatch.setattr(market, "_ctx", ctx)
+    asyncio.run(market.rate_alert_loop())
+    assert ctx.sent == []
 
 
 class TestBoothBurst:
@@ -210,7 +170,7 @@ class TestBoothBurst:
         monkeypatch.setattr(booth, "get_booth_subscribers", lambda: [1])
         monkeypatch.setattr(booth, "format_booth_alert", lambda g: f"{len(g)} items")
         monkeypatch.setattr(booth, "notify_reseed", lambda src, _d: self.failures.append(src))
-        self.ctx = _Ctx()
+        self.ctx = LoopCtx()
         monkeypatch.setattr(booth, "_ctx", self.ctx)
         yield
 
@@ -248,7 +208,7 @@ class TestKospiCloseCatchup:
             open = True
 
         self.ws = _Ws()
-        self.ctx = _Ctx()
+        self.ctx = LoopCtx()
         self.ctx.bot = type("_Bot", (), {})()
         self.ctx.bot.ws = self.ws
         monkeypatch.setattr(market, "_ctx", self.ctx)
@@ -266,7 +226,7 @@ class TestKospiCloseCatchup:
     def _tick(self, hour, minute):
         moment = datetime(2026, 11, 24, hour, minute, 0, tzinfo=KST)
         self.now = moment.timestamp()
-        self.monkeypatch.setattr(self.market, "datetime", _frozen_datetime(moment))
+        self.monkeypatch.setattr(self.market, "datetime", frozen_datetime(moment))
         asyncio.run(self.market.market_loop())
 
     def test_an_outage_at_the_close_is_served_once_discord_is_back(self):
@@ -344,7 +304,7 @@ class TestKospiCloseCatchup:
 
     def _tick_moment(self, moment):
         self.now = moment.timestamp()
-        self.monkeypatch.setattr(self.market, "datetime", _frozen_datetime(moment))
+        self.monkeypatch.setattr(self.market, "datetime", frozen_datetime(moment))
         asyncio.run(self.market.market_loop())
 
     def test_kospi_alerts_follow_the_late_sessions(self):

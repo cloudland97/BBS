@@ -1,36 +1,20 @@
 import asyncio
-import os
-import sys
 from datetime import datetime, timedelta, timezone
 
 import pytest
-
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from utils import failure_alert as fa
 
 
 @pytest.fixture(autouse=True)
-def _isolate_state(tmp_path, monkeypatch):
-    monkeypatch.setattr(fa, "_STATE_PATH", str(tmp_path / "failure_alert_state.json"))
-    monkeypatch.setattr(fa, "_loaded", False)
+def _step_clocks(monkeypatch):
     ticks = iter(range(0, 10**6, 10))
     monkeypatch.setattr(fa, "_monotonic", lambda: float(next(ticks)))
     wall = iter(range(0, 10**6, 10))
     monkeypatch.setattr(fa, "_now", lambda: float(next(wall)))
-    fa._last_failure_at.clear()
-    fa._streaks.clear()
-    fa._alerted.clear()
-    yield
-    fa._streaks.clear()
-    fa._alerted.clear()
 
 
 class TestFailureAlert:
-    def setup_method(self):
-        fa._streaks.clear()
-        fa._alerted.clear()
-
     def _capture(self, monkeypatch):
         sent = []
 
@@ -64,7 +48,6 @@ class TestFailureAlert:
     def test_reminds_once_a_day_while_still_failing(self, monkeypatch):
         clock = {"t": 0.0}
         monkeypatch.setattr(fa, "_now", lambda: clock["t"])
-        fa._undelivered.discard("src")
 
         async def _run():
             sent = self._capture(monkeypatch)
@@ -85,7 +68,6 @@ class TestFailureAlert:
     def test_daily_source_still_gets_reminded(self, monkeypatch):
         clock = {"t": 0.0}
         monkeypatch.setattr(fa, "_now", lambda: clock["t"])
-        fa._undelivered.discard("daily")
 
         async def _run():
             sent = self._capture(monkeypatch)

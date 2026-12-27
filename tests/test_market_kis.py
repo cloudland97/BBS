@@ -5,11 +5,7 @@ from unittest.mock import patch
 
 import utils.market_kis as mk
 from config import KST
-from tests.fakes import JsonSession
-
-
-def _Session(payload=None, raise_exc=None):
-    return JsonSession(payload, raise_exc=raise_exc, method="post")
+from tests.fakes import HttpSession
 
 
 def _reset():
@@ -38,7 +34,7 @@ class TestTokenRedaction:
                 patch.object(mk, "KIS_APP_KEY", "k"),
                 patch.object(mk, "KIS_APP_SECRET", "s"),
                 patch.object(mk, "_KIS_TOKEN_PATH", path),
-                patch.object(mk, "get_session", lambda: _Session(payload)),
+                patch.object(mk, "get_session", lambda: HttpSession(payload)),
                 patch.object(mk, "register_secret", lambda v: registered.append(v)),
             ):
                 return await mk._fetch_kis_token()
@@ -74,7 +70,7 @@ class TestIndexChangePctParsing:
         async def _token():
             return "tok"
 
-        session = JsonSession({"output": output})
+        session = HttpSession({"output": output})
         with (
             patch.object(mk, "_fetch_kis_token", _token),
             patch.object(mk, "get_session", lambda: session),

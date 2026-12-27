@@ -1,38 +1,13 @@
 import asyncio
 
-from tests.fakes import LoopCtx
-
-
-class _Resp:
-    def __init__(self, data):
-        self._data = data
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *_a):
-        return False
-
-    def raise_for_status(self):
-        pass
-
-    async def json(self, content_type=None):
-        return self._data
-
-
-class _Session:
-    def __init__(self, data):
-        self._data = data
-
-    def get(self, *_a, **_kw):
-        return _Resp(self._data)
+from tests.fakes import HttpSession, LoopCtx
 
 
 def _kind_for(monkeypatch, data, item="9408592"):
     from utils import booth_fetch
 
     booth_fetch._kind_cache.clear()
-    monkeypatch.setattr(booth_fetch, "get_session", lambda: _Session(data))
+    monkeypatch.setattr(booth_fetch, "get_session", lambda: HttpSession(data))
     return asyncio.run(booth_fetch.fetch_item_kind(f"https://booth.pm/ko/items/{item}"))
 
 
@@ -75,7 +50,7 @@ def test_released_audience_retry_never_resends_the_other(monkeypatch):
     async def _classify(evs):
         return {"e1": "char", "e2": "world"}
 
-    ctx = LoopCtx(with_presence=True)
+    ctx = LoopCtx()
     fail_world = {"on": True}
     real_send = ctx.send_dms
 
@@ -112,7 +87,7 @@ def test_item_in_a_second_post_is_not_sent_again(monkeypatch):
     async def _events():
         return list(events)
 
-    ctx = LoopCtx(with_presence=True)
+    ctx = LoopCtx()
     monkeypatch.setattr(booth, "fetch_booth_events", _events)
     monkeypatch.setattr(booth, "format_booth_alert", lambda evs: [e["eventId"] for e in evs])
     monkeypatch.setattr(booth, "_ctx", ctx)

@@ -1,8 +1,11 @@
-import sys
-import os
+import asyncio
+from contextlib import contextmanager
+from datetime import date, timedelta
+from unittest.mock import patch
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-
+import utils.treasury_edgar_fetch as tef
+from tests.fakes import LoopCtx
+from utils.db_storage import has_notification_key, mark_notification_sent
 from utils.treasury_edgar_fetch import _parse_strategy_btc
 
 
@@ -27,6 +30,8 @@ class TestParseStrategyBtc:
             "total_held": 818869,
             "total_avg_price": 75540.0,
         }
+        average_off_the_aggregate = text.replace("$ 80,340", "$ 8,034")
+        assert _parse_strategy_btc(average_off_the_aggregate) is None
 
     def test_parses_multi_block_btc_updates_and_selects_latest_non_empty_block(self):
         text = (
@@ -154,14 +159,6 @@ class TestParseStrategyBtc:
             assert (idle["acquired"], idle["total_held"]) == (300, 855300)
 
 
-import asyncio  # noqa: E402
-from datetime import date, timedelta  # noqa: E402
-from unittest.mock import patch  # noqa: E402
-
-import utils.treasury_edgar_fetch as tef  # noqa: E402
-from utils.db_storage import mark_notification_sent  # noqa: E402
-
-
 def _submissions(entries):
     return {
         "filings": {
@@ -169,157 +166,127 @@ def _submissions(entries):
                 "form": [e["form"] for e in entries],
                 "accessionNumber": [e["acc"] for e in entries],
                 "filingDate": [e["date"] for e in entries],
-                "items": [e["items"] for e in entries],
-                "primaryDocument": [e.get("doc", "d.htm") for e in entries],
+                "items": ["8.01" for _ in entries],
+                "primaryDocument": ["d.htm" for _ in entries],
             }
         }
     }
 
 
-def _entry(acc, days_ago, items="8.01"):
+def _entry(acc, days_ago, form="8-K"):
     return {
-        "form": "8-K",
+        "form": form,
         "acc": acc,
         "date": (date.today() - timedelta(days=days_ago)).isoformat(),
-        "items": items,
     }
 
 
-_PARSED = {"acquired": 100, "avg_price": 1.0, "total_held": 2, "total_avg_price": 3.0}
+def _buy(acquired, total_held):
+    return {"acquired": acquired, "avg_price": 1.0, "total_held": total_held}
 
 
-class _EdgarHarness:
-    def __init__(self, entries, text="BTC Update body", parsed=_PARSED):
-        self.entries = entries
-        self.text = text
-        self.parsed = parsed
-        self.fetched_docs = []
+@contextmanager
+def _edgar(entries, parsed):
+    async def _subs(session, cik, cache):
+        return _submissions(entries)
 
-    async def _subs(self, session, cik, cache):
-        return _submissions(self.entries)
+    async def _text(session, cik_num, acc_nodash, filename):
+        return "BTC Update " + acc_nodash[-2:]
 
-    async def _text(self, session, cik_num, acc_nodash, filename):
-        self.fetched_docs.append(acc_nodash)
-        return self.text
-
-    async def _index(self, session, cik_num, acc_nodash):
-        return []
-
-    def run(self):
-        with (
-            patch.object(tef, "_get_session", lambda: None),
-            patch.object(tef, "_fetch_submissions", self._subs),
-            patch.object(tef, "_fetch_text", self._text),
-            patch.object(tef, "_fetch_filing_index", self._index),
-            patch.object(tef, "_parse_strategy_btc", lambda t: self.parsed if t else None),
-        ):
-            return asyncio.run(tef.check_new_purchases())
+    with (
+        patch.object(tef, "_get_session", lambda: None),
+        patch.object(tef, "_fetch_submissions", _subs),
+        patch.object(tef, "_fetch_text", _text),
+        patch.object(tef, "_parse_strategy_btc", lambda t: parsed[t.split()[-1]]),
+    ):
+        yield
 
 
-class TestFilingDateCutoff:
-    def test_old_filings_are_skipped_when_a_cutoff_is_set(self):
-        harness = _EdgarHarness([_entry("0001-25-000001", days_ago=400)])
-        assert harness.run() == []
-        assert harness.fetched_docs == []
-
-
-class TestIndexFetchFailureRetries:
-    def test_failed_index_leaves_filing_unmarked_and_next_poll_alerts_once(self):
-        entries = [_entry("0001-25-000002", days_ago=1)]
-        index_ok = iter([False, True])
-
-        async def _subs(session, cik, cache):
-            return _submissions(entries)
-
-        async def _sec_get(session, url, *, timeout, what, text=False, schema_ok=None):
-            if what == "index":
-                return {"directory": {"item": [{"name": "ex99-1.htm"}]}} if next(index_ok) else None
-            return "BTC Update body" if url.endswith("ex99-1.htm") else "Item 8.01 Other Events"
-
-        with (
-            patch.object(tef, "_get_session", lambda: None),
-            patch.object(tef, "_fetch_submissions", _subs),
-            patch.object(tef, "_sec_get", _sec_get),
-            patch.object(tef, "_parse_strategy_btc", lambda t: _PARSED if "BTC" in t else None),
-        ):
-            assert asyncio.run(tef.check_new_purchases()) == []
-            first = asyncio.run(tef.check_new_purchases())
-            assert [p["accession"] for p in first] == ["0001-25-000002"]
-            for key in first[0]["_claim_keys"]:
-                mark_notification_sent("treasury", key)
-            assert asyncio.run(tef.check_new_purchases()) == []
-
-
-class TestTreasuryClaimKeys:
-    _PARSED = {
-        "10": {"acquired": 10, "avg_price": 1.0, "total_held": 200_000},
-        "11": {"acquired": 100, "avg_price": 1.0, "total_held": 200_100},
-        "12": {"acquired": 10, "avg_price": 1.0, "total_held": 200_000},
-    }
-
-    def _patches(self, entries):
-        async def _subs(session, cik, cache):
-            return _submissions(entries)
-
-        async def _text(session, cik_num, acc_nodash, filename):
-            return "BTC Update " + acc_nodash[-2:]
-
-        async def _index(session, cik_num, acc_nodash):
-            return []
-
-        return (
-            patch.object(tef, "_get_session", lambda: None),
-            patch.object(tef, "_fetch_submissions", _subs),
-            patch.object(tef, "_fetch_text", _text),
-            patch.object(tef, "_fetch_filing_index", _index),
-            patch.object(tef, "_parse_strategy_btc", lambda t: self._PARSED[t.split()[-1]]),
-        )
-
-    def test_failed_send_is_retried_and_sent_exactly_once(self, monkeypatch):
-        import loops.treasury as treasury_loop
-        from tests.fakes import LoopCtx
-
-        class _FlakyCtx(LoopCtx):
-            fail = True
-
-            async def send_dms(self, uids, msg, label, source=None):
-                if self.fail:
-                    raise RuntimeError("discord down")
-                return await super().send_dms(uids, msg, label, source)
-
-        ctx = _FlakyCtx()
-        monkeypatch.setattr(treasury_loop, "_ctx", ctx)
-        monkeypatch.setattr(treasury_loop, "get_treasury_subscribers", lambda: [1])
-        monkeypatch.setattr(treasury_loop, "purchase_card", lambda p: p["accession"])
-        entries = [_entry("0001-25-000011", days_ago=1), _entry("0001-25-000010", days_ago=2)]
-        run = treasury_loop.treasury_loop.coro
-        p = self._patches(entries)
-        with p[0], p[1], p[2], p[3], p[4]:
-            asyncio.run(run())
-            assert ctx.sent == []
-            ctx.fail = False
-            asyncio.run(run())
-            asyncio.run(run())
-        assert [m for _u, m, _l in ctx.sent] == ["0001-25-000010", "0001-25-000011"]
-
-    def test_crash_after_claim_keeps_chain_and_restatement_check_intact(self):
-        def _poll(entries):
-            p = self._patches(entries)
-            with p[0], p[1], p[2], p[3], p[4]:
-                return asyncio.run(tef.check_new_purchases())
-
-        a = _entry("0001-25-000010", days_ago=3)
-        b = _entry("0001-25-000011", days_ago=2)
-        amend = {**_entry("0001-25-000012", days_ago=1), "form": "8-K/A"}
-
-        first = _poll([a])
-        assert [x["accession"] for x in first] == ["0001-25-000010"]
-        for key in first[0]["_claim_keys"]:
+def _poll_and_claim():
+    found = asyncio.run(tef.check_new_purchases())
+    for purchase in found:
+        for key in purchase["_claim_keys"]:
             mark_notification_sent("treasury", key)
+    return [p["accession"] for p in found]
 
-        second = _poll([b, a])
-        assert [x["accession"] for x in second] == ["0001-25-000011"]
-        for key in second[0]["_claim_keys"]:
-            mark_notification_sent("treasury", key)
 
-        assert _poll([amend, b, a]) == []
+def test_old_filings_are_skipped_when_a_cutoff_is_set():
+    with _edgar([_entry("0001-25-000001", 400)], {"01": _buy(100, 2)}):
+        assert _poll_and_claim() == []
+
+
+def test_failed_index_leaves_filing_unmarked_and_next_poll_alerts_once():
+    index_ok = iter([False, True])
+
+    async def _subs(session, cik, cache):
+        return _submissions([_entry("0001-25-000002", 1)])
+
+    async def _sec_get(session, url, *, timeout, what, text=False, schema_ok=None):
+        if what == "index":
+            return {"directory": {"item": [{"name": "ex99-1.htm"}]}} if next(index_ok) else None
+        return "BTC Update body" if url.endswith("ex99-1.htm") else "Item 8.01 Other Events"
+
+    with (
+        patch.object(tef, "_get_session", lambda: None),
+        patch.object(tef, "_fetch_submissions", _subs),
+        patch.object(tef, "_sec_get", _sec_get),
+        patch.object(tef, "_parse_strategy_btc", lambda t: _buy(100, 2) if "BTC" in t else None),
+    ):
+        assert _poll_and_claim() == []
+        assert _poll_and_claim() == ["0001-25-000002"]
+        assert _poll_and_claim() == []
+
+
+def test_failed_send_is_retried_and_sent_exactly_once(monkeypatch):
+    import loops.treasury as treasury_loop
+
+    class _FlakyCtx(LoopCtx):
+        fail = True
+
+        async def send_dms(self, uids, msg, label, source=None):
+            if self.fail:
+                raise RuntimeError("discord down")
+            return await super().send_dms(uids, msg, label, source)
+
+    ctx = _FlakyCtx()
+    monkeypatch.setattr(treasury_loop, "_ctx", ctx)
+    monkeypatch.setattr(treasury_loop, "get_treasury_subscribers", lambda: [1])
+    monkeypatch.setattr(treasury_loop, "purchase_card", lambda p: p["accession"])
+    entries = [_entry("0001-25-000011", 1), _entry("0001-25-000010", 2)]
+    run = treasury_loop.treasury_loop.coro
+    with _edgar(entries, {"10": _buy(10, 200_000), "11": _buy(100, 200_100)}):
+        asyncio.run(run())
+        assert ctx.sent == []
+        ctx.fail = False
+        asyncio.run(run())
+        asyncio.run(run())
+    assert [m for _u, m, _l in ctx.sent] == ["0001-25-000010", "0001-25-000011"]
+
+
+def test_crash_after_claim_keeps_chain_and_restatement_check_intact():
+    entries = [_entry("0001-25-000010", 3)]
+    parsed = {"10": _buy(10, 200_000), "11": _buy(100, 200_100), "12": _buy(10, 200_000)}
+    with _edgar(entries, parsed):
+        assert _poll_and_claim() == ["0001-25-000010"]
+        entries.insert(0, _entry("0001-25-000011", 2))
+        assert _poll_and_claim() == ["0001-25-000011"]
+        entries.insert(0, _entry("0001-25-000012", 1, form="8-K/A"))
+        assert _poll_and_claim() == []
+
+
+def test_chain_mismatch_is_not_sent_and_amendment_restating_an_alert_is_skipped(monkeypatch):
+    import utils.failure_alert as fa
+
+    failures = []
+    monkeypatch.setattr(fa, "record_failure", lambda src, **kw: failures.append(src))
+    mark_notification_sent("treasury", "strategy_total_000126000001_848517")
+    entries = [_entry("0001-26-000003", 1), _entry("0001-26-000002", 8)]
+    parsed = {"02": _buy(100, 848_617), "03": _buy(50, 999_999), "04": _buy(100, 848_617)}
+    with _edgar(entries, parsed):
+        assert _poll_and_claim() == ["0001-26-000002"]
+        assert failures == ["Strategy 8-K chain"]
+        assert not has_notification_key("treasury", "strategy_000126000003")
+
+        entries.insert(0, _entry("0001-26-000004", 0, form="8-K/A"))
+        assert _poll_and_claim() == []
+        assert has_notification_key("treasury", "strategy_000126000004")

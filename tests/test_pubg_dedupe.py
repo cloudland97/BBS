@@ -1,24 +1,10 @@
 import asyncio
-import os
-import sys
 from datetime import datetime
 
 import pytest
 
-
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-
 from config import KST
-from tests.fakes import LoopCtx
-
-
-def _frozen_datetime(moment):
-    class _Frozen(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return moment
-
-    return _Frozen
+from tests.fakes import LoopCtx, frozen_datetime
 
 
 def _match(created_at):
@@ -61,7 +47,7 @@ class TestPubgDailyDedupe:
             pubg, "update_pubg_snapshot", lambda uid, acc, snap: self.saved.append(snap)
         )
         monkeypatch.setattr(
-            pubg, "datetime", _frozen_datetime(datetime(2026, 11, 9, 10, 0, tzinfo=KST))
+            pubg, "datetime", frozen_datetime(datetime(2026, 11, 9, 10, 0, tzinfo=KST))
         )
         self.ctx = LoopCtx()
         monkeypatch.setattr(pubg, "_ctx", self.ctx)

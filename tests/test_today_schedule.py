@@ -1,22 +1,9 @@
 import asyncio
-import os
-import sys
 from datetime import datetime
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-
 from config import KST
-from tests.fakes import LoopCtx
+from tests.fakes import LoopCtx, frozen_datetime
 from utils.cards import Card
-
-
-def _frozen_datetime(moment):
-    class _Frozen(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return moment
-
-    return _Frozen
 
 
 def test_each_user_gets_one_dm_and_the_schedule_at_most_once(monkeypatch):
@@ -48,7 +35,7 @@ def test_each_user_gets_one_dm_and_the_schedule_at_most_once(monkeypatch):
     monkeypatch.setattr(content, "_ctx", ctx)
 
     def _tick(moment, armed=False):
-        monkeypatch.setattr(content, "datetime", _frozen_datetime(moment))
+        monkeypatch.setattr(content, "datetime", frozen_datetime(moment))
         monkeypatch.setattr(content, "_morning_catchup_armed", armed)
         asyncio.run(content.morning_loop())
 

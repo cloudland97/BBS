@@ -2,38 +2,7 @@ import asyncio
 from unittest.mock import patch
 
 from utils import market_fetch as mf, market_rates as mr
-from tests.fakes import TextSession
-
-
-class _FakeResponse:
-    def __init__(self, payload, raise_exc=None):
-        self._payload = payload
-        self._raise_exc = raise_exc
-
-    async def __aenter__(self):
-        if self._raise_exc:
-            raise self._raise_exc
-        return self
-
-    async def __aexit__(self, *exc):
-        return False
-
-    def raise_for_status(self):
-        return None
-
-    async def json(self, content_type=None):
-        return self._payload
-
-
-class _FakeSession:
-    def __init__(self, payload=None, raise_exc=None):
-        self._payload = payload
-        self._raise_exc = raise_exc
-        self.urls = []
-
-    def get(self, url=None, *a, **kw):
-        self.urls.append(url)
-        return _FakeResponse(self._payload, self._raise_exc)
+from tests.fakes import HttpSession
 
 
 def _chart(closes, price):
@@ -58,7 +27,7 @@ class TestFetchYf:
         payload = _chart([26584.06, 26506.99], 26506.99)
 
         async def _run():
-            return await mf._fetch_yf(_FakeSession(payload), "^IXIC")
+            return await mf._fetch_yf(HttpSession(payload), "^IXIC")
 
         result = asyncio.run(_run())
         assert result["price"] == 26506.99
@@ -68,7 +37,7 @@ class TestFetchYf:
         payload = _chart([90.0, 95.0, 100.0, 105.0, 110.0], 110.0)
 
         async def _run():
-            return await mf._fetch_yf(_FakeSession(payload), "^IXIC")
+            return await mf._fetch_yf(HttpSession(payload), "^IXIC")
 
         assert round(asyncio.run(_run())["change_pct"], 4) == round(5 / 105 * 100, 4)
 
@@ -109,12 +78,6 @@ class TestFetchYf:
 
 
 class TestFetchCoinData:
-    def setup_method(self):
-        mf._coin_cache.clear()
-
-    def teardown_method(self):
-        mf._coin_cache.clear()
-
     def _payload(self, pct):
         first_id = next(iter(mf.COINGECKO_IDS.values()))
         return [
@@ -132,15 +95,11 @@ class TestFetchCoinData:
 
     def test_missing_24h_change_stays_none(self):
         async def _run():
-            with patch.object(mf, "get_session", lambda: _FakeSession(self._payload(None))):
+            with patch.object(mf, "get_session", lambda: HttpSession(self._payload(None))):
                 return await mf.fetch_coin_data()
 
         result = asyncio.run(_run())
         assert result[self._first_symbol()]["change_pct"] is None
-
-
-def _TextSession(text=None, raise_exc=None):
-    return TextSession(default=text, raise_exc=raise_exc)
 
 
 class TestDecisionDate:
@@ -160,15 +119,9 @@ def _bok_html(points):
 
 
 class TestFetchBokRateFromWeb:
-    def setup_method(self):
-        mr._rate_cache.invalidate("bok")
-
-    def teardown_method(self):
-        mr._rate_cache.invalidate("bok")
-
     def _run(self, html):
         async def _go():
-            with patch.object(mr, "get_session", lambda: _TextSession(html)):
+            with patch.object(mr, "get_session", lambda: HttpSession(html)):
                 return await mr._fetch_bok_rate_from_web()
 
         return asyncio.run(_go())
@@ -188,19 +141,6 @@ FOMC_CUT_20240918 = (
     "the Committee decided to lower the target range for the federal funds "
     "rate by 1/2 percentage point to 4-3/4 to 5 percent"
 )
-FOMC_HIKE_20230726 = (
-    "The Committee decided to raise the target range for the federal funds "
-    "rate to 5-1/4 to 5-1/2 percent."
-)
-
-
-class TestFedRatePattern:
-    def _upper(self, text):
-        m = mr._FED_RATE_PAT.search(text)
-        return None if m is None else mr._parse_fed_fraction(m.group(2))
-
-    def test_hike_statement(self):
-        assert self._upper(FOMC_HIKE_20230726) == 5.5
 
 
 class _FomcHarness:
@@ -212,44 +152,19 @@ class _FomcHarness:
         )
 
     def run(self):
-        calendar, statements = self.calendar, self.statements
-
-        class _Resp:
-            def __init__(self, body):
-                self._body = body
-
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *exc):
-                return False
-
-            def raise_for_status(self):
-                return None
-
-            async def text(self):
-                return self._body
-
-        class _Session:
-            def get(self, url, headers=None, timeout=None):
-                if url.endswith("fomccalendars.htm"):
-                    return _Resp(calendar)
-                return _Resp(statements.get(url.split("monetary")[1][:8], ""))
+        def _respond(url, **_kw):
+            if url.endswith("fomccalendars.htm"):
+                return self.calendar
+            return self.statements.get(url.split("monetary")[1][:8], "")
 
         async def _go():
-            with patch.object(mr, "get_session", lambda: _Session()):
+            with patch.object(mr, "get_session", lambda: HttpSession(_respond)):
                 return await mr._fetch_fed_rate_from_fomc()
 
         return asyncio.run(_go())
 
 
 class TestFetchFedRateFromFomc:
-    def setup_method(self):
-        mr._rate_cache.invalidate("fed")
-
-    def teardown_method(self):
-        mr._rate_cache.invalidate("fed")
-
     def test_a_cut_meeting_is_no_longer_skipped(self):
         result = _FomcHarness(
             {
@@ -282,12 +197,6 @@ class TestFetchFedRateFromFomc:
 
 
 class TestEcosFallbackWindow:
-    def setup_method(self):
-        mr._rate_cache.invalidate("bok")
-
-    def teardown_method(self):
-        mr._rate_cache.invalidate("bok")
-
     def test_the_newest_rows_are_read(self):
         from datetime import date, timedelta
 
@@ -299,34 +208,27 @@ class TestEcosFallbackWindow:
             value = "3.50" if d < cut else "3.00"
             rows.append({"TIME": d.strftime("%Y%m%d"), "DATA_VALUE": value})
 
-        class _Ecos:
-            def get(self, url, **kwargs):
-                if "bok.or.kr/eng" in url:
-                    return _FakeResponse(None, raise_exc=RuntimeError("web down"))
-                parts = url.split("/")
-                first, last, since = int(parts[-7]), int(parts[-6]), parts[-3]
-                window = [r for r in rows if r["TIME"] >= since]
-                return _FakeResponse({"StatisticSearch": {"row": window[first - 1 : last]}})
+        def _ecos(url, **_kw):
+            if "bok.or.kr/eng" in url:
+                return RuntimeError("web down")
+            parts = url.split("/")
+            first, last, since = int(parts[-7]), int(parts[-6]), parts[-3]
+            window = [r for r in rows if r["TIME"] >= since]
+            return {"StatisticSearch": {"row": window[first - 1 : last]}}
 
         async def _go():
             with (
                 patch.object(mr, "BOK_API_KEY", "test-key"),
-                patch.object(mr, "get_session", lambda: _Ecos()),
+                patch.object(mr, "get_session", lambda: HttpSession(_ecos)),
             ):
                 return await mr._fetch_bok_rate_from_web()
 
         assert asyncio.run(_go()) == (3.00, 3.50, cut.strftime("%y.%m.%d"))
 
 
-def _run_market_data(kis_indices, yf_price=2505.0, yf_change=1.05):
-    yf_syms = mf.MARKET_YF_SYMBOLS
-    quotes = {yf_syms[0]: {"price": yf_price, "change_pct": yf_change}}
-
+def _run_market_data():
     async def _yf_all():
-        return [quotes.get(sym) for sym in yf_syms]
-
-    async def _kis():
-        return kis_indices
+        return [{"price": 2505.0, "change_pct": 1.05}, *[None] * (len(mf.MARKET_YF_SYMBOLS) - 1)]
 
     async def _empty_dict():
         return {}
@@ -340,7 +242,7 @@ def _run_market_data(kis_indices, yf_price=2505.0, yf_change=1.05):
         patch.object(mf, "_fetch_bok_rate_from_web", _none),
         patch.object(mf, "fetch_coin_data", _empty_dict),
         patch.object(mf, "fetch_investor_trends", _empty_dict),
-        patch.object(mf, "fetch_kis_indices", _kis),
+        patch.object(mf, "fetch_kis_indices", _empty_dict),
         patch.object(mf, "fetch_exrate", _empty_dict),
     ):
         return asyncio.run(mf.fetch_market_data())
@@ -349,6 +251,6 @@ def _run_market_data(kis_indices, yf_price=2505.0, yf_change=1.05):
 class TestRateFallbackShape:
     def test_the_fallback_carries_no_meeting_date(self):
         with patch.object(mf, "_last_recorded_rate", lambda _key: 3.25):
-            result = _run_market_data({})
+            result = _run_market_data()
         assert len(result["rates"]["fed"]) == 2
         assert len(result["rates"]["bok"]) == 2

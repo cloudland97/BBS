@@ -16,7 +16,5 @@ def test_fetch_kr_air_converts_aqicn(monkeypatch):
         return {"aqi": 63, "pm25": 63, "pm10": 30}
 
     monkeypatch.setattr(mf, "fetch_aqicn", _aqicn)
-    mf._kr_air_cache.invalidate("종로구")
     got = asyncio.run(mf.fetch_kr_air("종로구", None))
     assert got == {"pm25": 17.8, "pm10": 32.4}
-    mf._kr_air_cache.invalidate("종로구")

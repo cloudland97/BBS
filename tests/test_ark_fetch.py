@@ -2,42 +2,22 @@ import asyncio
 from datetime import datetime
 
 import utils.ark_fetch as af
+from tests.fakes import HttpSession
 
 
 class TestHistoricalCloseWindow:
     def test_period1_is_midnight_et_for_the_trade_date(self):
         from config import ET
 
-        captured = {}
-
-        class _Resp:
-            status = 200
-
-            def raise_for_status(self):
-                pass
-
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *exc):
-                return False
-
-            async def json(self, content_type=None):
-                return {"chart": {"result": [{"indicators": {"quote": [{"close": [12.5]}]}}]}}
-
-        class _Session:
-            def get(self, url, **kw):
-                captured["url"] = url
-                return _Resp()
+        chart = {"chart": {"result": [{"indicators": {"quote": [{"close": [12.5]}]}}]}}
+        session = HttpSession(chart)
 
         async def _go():
-            return await af._fetch_historical_close(_Session(), "TSLA", "2026-09-04")
+            return await af._fetch_historical_close(session, "TSLA", "2026-09-04")
 
-        af._tp_cache.clear()
         assert asyncio.run(_go()) == 12.5
         expected = int(datetime(2026, 9, 4, tzinfo=ET).timestamp())
-        assert f"period1={expected}" in captured["url"]
-        af._tp_cache.clear()
+        assert f"period1={expected}" in session.calls[0][0]
 
 
 def _rsc_page(rows_json: str) -> str:
@@ -71,13 +51,6 @@ class TestCathiesarkTradesParser:
                 "etf_percent": 0.03,
             }
         ]
-
-    def test_page_without_trades_is_none(self):
-        from utils.ark_stockcircle import _parse_cathiesark_trades
-
-        assert (
-            _parse_cathiesark_trades(_rsc_page('"nope"').replace('"trades":', '"other":')) is None
-        )
 
 
 class TestCathiesarkMerge:

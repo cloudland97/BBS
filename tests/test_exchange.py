@@ -1,10 +1,10 @@
-import asyncio  # noqa: E402
-from datetime import datetime  # noqa: E402
-from unittest.mock import patch  # noqa: E402
+import asyncio
+from datetime import datetime
+from unittest.mock import patch
 
-import utils.cache as cache  # noqa: E402
-import utils.exchange as ex  # noqa: E402
-from tests.fakes import TextSession  # noqa: E402
+import utils.cache as cache
+import utils.exchange as ex
+from tests.fakes import HttpSession
 
 _GOOD_BODY = (
     "?USD=1340.50&updown1=0&diff1=3.0&JPY=871.20&updown2=1&diff2=-9.9"
@@ -12,110 +12,55 @@ _GOOD_BODY = (
     "&padding=" + "x" * 100
 )
 _STUB_BODY = "?test0=test&updown=0&loading=ok&"
-
-
-def _Session(by_date=None, default=_STUB_BODY, raise_exc=None):
-    return TextSession(by_date, default=default, raise_exc=raise_exc)
-
-
-def _clear_cache():
-    ex._exrate_cache.clear()
-    ex._last_good = None
-
-
-class TestSmbsValueMapping:
-    def setup_method(self):
-        _clear_cache()
-
-    def teardown_method(self):
-        _clear_cache()
-
-    def _fetch(self, session):
-        async def _run():
-            with patch.object(ex, "get_session", lambda: session):
-                return await ex.fetch_exrate()
-
-        with patch.object(ex, "datetime") as mock_dt:
-            mock_dt.now.return_value = datetime(2026, 9, 7, 9, 0)
-            return asyncio.run(_run())
-
-    def test_each_currency_keeps_its_own_rate_diff_and_updown(self):
-        result = self._fetch(_Session({"2026-09-07": _GOOD_BODY}))
-        assert result["rates"] == {"USD": 1340.50, "JPY": 871.20, "EUR": 1452.00, "CNH": 184.70}
-        assert result["diffs"] == {"USD": 3.0, "JPY": -9.9, "EUR": -2.1, "CNH": 0.3}
-        assert result["updowns"] == {"USD": "0", "JPY": "1", "EUR": "1", "CNH": "0"}
-
-
-class TestFetchExrateCacheKey:
-    def setup_method(self):
-        _clear_cache()
-
-    def teardown_method(self):
-        _clear_cache()
-
-    def test_cache_from_yesterday_is_not_served_today(self):
-        session = _Session({"2026-09-06": _GOOD_BODY, "2026-09-07": _GOOD_BODY})
-
-        async def _fetch():
-            with patch.object(ex, "get_session", lambda: session):
-                return await ex.fetch_exrate()
-
-        with patch.object(ex, "datetime") as mock_dt:
-            mock_dt.now.return_value = datetime(2026, 9, 6, 23, 0)
-            yesterday = asyncio.run(_fetch())
-            mock_dt.now.return_value = datetime(2026, 9, 7, 9, 0)
-            today = asyncio.run(_fetch())
-
-        assert yesterday["date"] == "2026-09-06"
-        assert today["date"] == "2026-09-07"
-        assert session.requested == ["2026-09-06", "2026-09-07"]
-
-
 _PARTIAL_BODY = (
     "?USD=1355.20&updown1=1&diff1=-4.3&CNH=201.90&updown9=1&diff9=-0.3&padding=" + "x" * 100
 )
 
 
-class TestFetchExratePartialDay:
-    def setup_method(self):
-        _clear_cache()
+def _Session(by_date):
+    return HttpSession(lambda _url, params, **_kw: by_date.get(params["tr_date"], _STUB_BODY))
 
-    def teardown_method(self):
-        _clear_cache()
 
-    def _fetch(self, session):
-        async def _go():
-            with patch.object(ex, "get_session", lambda: session):
-                return await ex.fetch_exrate()
+def _requested(session):
+    return [kwargs["params"]["tr_date"] for _url, kwargs in session.calls]
 
-        return asyncio.run(_go())
 
-    def test_a_partial_today_falls_back_to_the_last_complete_day(self):
-        session = _Session(
-            {
-                "2026-09-07": _PARTIAL_BODY,
-                "2026-09-06": _STUB_BODY,
-                "2026-09-05": _STUB_BODY,
-                "2026-09-04": _GOOD_BODY,
-            }
-        )
-        with patch.object(ex, "datetime") as mock_dt:
-            mock_dt.now.return_value = datetime(2026, 9, 7, 0, 10)
-            result = self._fetch(session)
-        assert result["date"] == "2026-09-04"
-        assert set(result["rates"]) == {"USD", "JPY", "EUR", "CNH"}
+def _fetch(session, now):
+    with patch.object(ex, "datetime") as mock_dt, patch.object(ex, "get_session", lambda: session):
+        mock_dt.now.return_value = now
+        return asyncio.run(ex.fetch_exrate())
 
-    def test_a_fallback_day_is_re_fetched_once_today_fills_in(self):
-        session = _Session({"2026-09-07": _PARTIAL_BODY, "2026-09-06": _GOOD_BODY})
-        with patch.object(ex, "datetime") as mock_dt:
-            mock_dt.now.return_value = datetime(2026, 9, 7, 0, 10)
-            first = self._fetch(session)
-            again = self._fetch(session)
-            assert again["date"] == first["date"] == "2026-09-06"
-            assert session.requested == ["2026-09-07", "2026-09-06"]
-            session.by_date["2026-09-07"] = _GOOD_BODY
-            expired_at = cache.time.monotonic() + ex._FALLBACK_TTL_SEC + 1
-            with patch.object(cache.time, "monotonic", return_value=expired_at):
-                later = self._fetch(session)
-        assert later["date"] == "2026-09-07"
-        assert set(later["rates"]) == {"USD", "JPY", "EUR", "CNH"}
+
+def test_each_currency_keeps_its_own_rate_diff_and_updown():
+    result = _fetch(_Session({"2026-09-07": _GOOD_BODY}), datetime(2026, 9, 7, 9, 0))
+    assert result["rates"] == {"USD": 1340.50, "JPY": 871.20, "EUR": 1452.00, "CNH": 184.70}
+    assert result["diffs"] == {"USD": 3.0, "JPY": -9.9, "EUR": -2.1, "CNH": 0.3}
+    assert result["updowns"] == {"USD": "0", "JPY": "1", "EUR": "1", "CNH": "0"}
+
+
+def test_cache_from_yesterday_is_not_served_today():
+    session = _Session({"2026-09-06": _GOOD_BODY, "2026-09-07": _GOOD_BODY})
+    assert _fetch(session, datetime(2026, 9, 6, 23, 0))["date"] == "2026-09-06"
+    assert _fetch(session, datetime(2026, 9, 7, 9, 0))["date"] == "2026-09-07"
+    assert _requested(session) == ["2026-09-06", "2026-09-07"]
+
+
+def test_a_partial_today_falls_back_to_the_last_complete_day():
+    session = _Session({"2026-09-07": _PARTIAL_BODY, "2026-09-04": _GOOD_BODY})
+    result = _fetch(session, datetime(2026, 9, 7, 0, 10))
+    assert result["date"] == "2026-09-04"
+    assert set(result["rates"]) == {"USD", "JPY", "EUR", "CNH"}
+
+
+def test_a_fallback_day_is_re_fetched_once_today_fills_in():
+    now = datetime(2026, 9, 7, 0, 10)
+    days = {"2026-09-07": _PARTIAL_BODY, "2026-09-06": _GOOD_BODY}
+    session = _Session(days)
+    assert _fetch(session, now)["date"] == _fetch(session, now)["date"] == "2026-09-06"
+    assert _requested(session) == ["2026-09-07", "2026-09-06"]
+    days["2026-09-07"] = _GOOD_BODY
+    expired_at = cache.time.monotonic() + ex._FALLBACK_TTL_SEC + 1
+    with patch.object(cache.time, "monotonic", return_value=expired_at):
+        later = _fetch(session, now)
+    assert later["date"] == "2026-09-07"
+    assert set(later["rates"]) == {"USD", "JPY", "EUR", "CNH"}

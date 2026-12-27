@@ -4,22 +4,7 @@ import pathlib
 import types
 import datetime as _datetime
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-
 discord_stub = types.ModuleType("discord")
-discord_stub.Object = object
-discord_stub.Embed = type(
-    "Embed",
-    (),
-    {
-        "__init__": lambda self, *a, **kw: None,
-        "add_field": lambda self, *a, **kw: self,
-        "set_footer": lambda self, *a, **kw: self,
-    },
-)
-discord_stub.Client = type("Client", (), {"__init__": lambda self, *a, **kw: None})
-discord_stub.User = type("User", (), {})
-discord_stub.Member = type("Member", (), {})
 discord_stub.Intents = type("Intents", (), {"default": classmethod(lambda cls: cls())})
 
 _ui = types.ModuleType("discord.ui")
@@ -74,9 +59,6 @@ discord_stub.SelectOption = type("SelectOption", (), {"__init__": lambda self, *
 discord_stub.NotFound = Exception
 discord_stub.HTTPException = Exception
 discord_stub.Forbidden = Exception
-discord_stub.DMChannel = type("DMChannel", (), {"__init__": lambda self, *a, **kw: None})
-discord_stub.Interaction = object
-discord_stub.RawReactionActionEvent = object
 discord_stub.AllowedMentions = type("AllowedMentions", (), {"none": staticmethod(lambda: object())})
 discord_stub.Activity = type("Activity", (), {"__init__": lambda self, *a, **kw: None})
 discord_stub.ActivityType = type("ActivityType", (), {"watching": 0})
@@ -89,63 +71,12 @@ _ext = types.ModuleType("discord.ext")
 _commands = types.ModuleType("discord.ext.commands")
 
 
-class _SyncedCommand:
-    def __init__(self, name):
-        self.name = name
-
-
-class _StubCommandTree:
-    def __init__(self):
-        self._commands = {}
-
-    def command(self, **kwargs):
-        def decorator(func):
-            self._commands[kwargs.get("name", func.__name__)] = func
-            return func
-
-        return decorator
-
-    def get_commands(self):
-        return list(self._commands.values())
-
-    def copy_global_to(self, guild=None):
-        return None
-
-    async def sync(self, guild=None):
-        return [_SyncedCommand(name) for name in self._commands]
-
-    def error(self, func):
-        return func
-
-
 class _StubBot:
     def __init__(self, *args, **kwargs):
-        self.tree = _StubCommandTree()
-        self.user = None
+        pass
 
     def event(self, func):
         return func
-
-    def add_view(self, view, *args, **kwargs):
-        return None
-
-    def add_dynamic_items(self, *items):
-        return None
-
-    async def wait_until_ready(self):
-        return None
-
-    async def change_presence(self, **kwargs):
-        return None
-
-    async def application_info(self):
-        return None
-
-    def get_channel(self, channel_id):
-        return None
-
-    async def close(self):
-        return None
 
     def run(self, *args, **kwargs):
         raise AssertionError("bot.run() must never be called from a test")
@@ -175,9 +106,6 @@ class _StubTaskLoop:
     def start(self, *args, **kwargs):
         self._running = True
 
-    def stop(self):
-        self._running = False
-
     def __call__(self, *args, **kwargs):
         return self.coro(*args, **kwargs)
 
@@ -206,6 +134,7 @@ aiohttp_stub.ClientResponseError = type("ClientResponseError", (Exception,), {})
 aiohttp_stub.ClientConnectorError = type("ClientConnectorError", (OSError,), {})
 sys.modules.setdefault("aiohttp", aiohttp_stub)
 
+os.environ["TG_ENV_PATH"] = os.devnull
 os.environ.setdefault("DISCORD_TOKEN", "test")
 os.environ.setdefault("SPURS_ICS_URL", "http://test")
 os.environ.setdefault("F1_ICS_URL", "http://test")
@@ -230,32 +159,47 @@ def _refuse_the_live_database(monkeypatch):
 
 
 def _clear_result_caches():
-    from utils import ark_fetch, market_fetch, morning_fetch
+    from loops import content as loops_content
+    from utils import (
+        ark_fetch,
+        db_storage,
+        delivery,
+        exchange,
+        f1_fetch,
+        football_data,
+        market_fetch,
+        market_rates,
+        market_views,
+        morning_fetch,
+        pubg_fetch,
+        pubg_presenters,
+        treasury_edgar_fetch,
+    )
+    from utils.rate_limit import WindowRateLimiter
 
+    db_storage._subscribers_cache.clear()
+    delivery._quiet_cache = None
+    exchange._exrate_cache.clear()
+    exchange._last_good = None
     market_fetch._market_cache.clear()
+    market_fetch._coin_cache.clear()
+    market_rates._rate_cache.clear()
     morning_fetch._kma_cache.clear()
     morning_fetch._kr_air_cache.clear()
-    from loops import content as loops_content
-
+    morning_fetch._openmeteo_stale.clear()
     loops_content._morning_retry.clear()
     morning_fetch._special_date_cache.clear()
     morning_fetch._special_date_unclean.clear()
     morning_fetch._intl_wx_cache.clear()
     morning_fetch._intl_aq_cache.clear()
+    ark_fetch._tp_cache.clear()
     ark_fetch._recent_tickers_cache.clear()
     ark_fetch._raw_cache.clear()
     ark_fetch._extended_cache.clear()
     ark_fetch._extended_last = None
-    from utils import market_views, treasury_edgar_fetch
-
     treasury_edgar_fetch._filings_cache.clear()
     market_views._history_cache.clear()
-    from utils import pubg_fetch, pubg_presenters
-    from utils.rate_limit import WindowRateLimiter
-
     pubg_presenters._result_cache.clear()
-    from utils import f1_fetch, football_data
-
     f1_fetch._standings_cache.clear()
     f1_fetch._standings_last_good.clear()
     football_data._assists_cache.clear()
@@ -268,6 +212,7 @@ def _clear_result_caches():
 def _isolate_failure_alert_state(tmp_path, monkeypatch):
     from utils import failure_alert, tg_notify
 
+    assert tg_notify._TG_TOKEN is None, "the real Telegram token was loaded into a test"
     monkeypatch.setattr(tg_notify, "_OUTBOX_PATH", str(tmp_path / "telegram_outbox.json"))
     monkeypatch.setattr(tg_notify, "_outbox", [])
     monkeypatch.setattr(tg_notify, "_outbox_loaded", False)

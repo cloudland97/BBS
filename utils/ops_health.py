@@ -1,6 +1,5 @@
 import logging
 import re
-from collections.abc import Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -11,7 +10,7 @@ from utils.db_storage import (
     mark_notification_sent,
     notification_keys_with_prefix,
 )
-from utils.loop_registry import LOOP_REGISTRY, AlertWindow
+from utils.loop_registry import ALERT_WINDOW_MINUTES, LOOP_REGISTRY, AlertWindow
 from utils.market_calendar import (
     _us_half_days,
     is_krx_trading_day,
@@ -41,14 +40,12 @@ _LOG_TAIL_BYTES = 64 * 1024
 def count_recent_restarts(
     text: str,
     now: datetime,
-    window_minutes: int,
-    deploy_at: datetime | None = None,
-    deploy_times: Sequence[datetime] = (),
+    deploy_times: list[datetime],
 ) -> int:
-    cutoff = now - timedelta(minutes=window_minutes)
+    cutoff = now - timedelta(minutes=RESTART_STORM_WINDOW_MIN)
     naive_now = now.replace(tzinfo=None)
     naive_cutoff = cutoff.replace(tzinfo=None)
-    naive_deploys = [d.replace(tzinfo=None) for d in (deploy_at, *deploy_times) if d is not None]
+    naive_deploys = [d.replace(tzinfo=None) for d in deploy_times]
     counts = {"bot start": 0, "bot exited after": 0}
     saw_start = False
     for match in _RESTART_LINE_RE.finditer(text):
@@ -110,14 +107,12 @@ def missed_windows(
     now: datetime,
     windows: list[tuple[str, str, str, str]],
     is_sent,
-    *,
-    window_minutes: int = 2,
 ) -> list[str]:
     missed = []
     for label, category, state_key, hhmm in windows:
         hour, minute = (int(part) for part in hhmm.split(":"))
         closes_at = now.replace(hour=hour, minute=minute, second=0, microsecond=0) + timedelta(
-            minutes=window_minutes
+            minutes=ALERT_WINDOW_MINUTES
         )
         if now <= closes_at:
             continue
@@ -171,26 +166,20 @@ def market_windows_for(now_kst: datetime) -> dict[str, str]:
     return windows
 
 
-async def check_restart_storm(log_path, now: datetime | None = None) -> int:
+async def check_restart_storm(log_path, now: datetime | None = None) -> None:
     now = now or datetime.now(KST)
     flag_at = _deploy_flag_time(log_path)
     if flag_at is not None and now - flag_at <= timedelta(minutes=RESTART_STORM_WINDOW_MIN):
         mark_notification_sent("ops", f"deploy_at:{flag_at.replace(tzinfo=None).isoformat()}")
-    deploy_times = []
+    deploy_times = [flag_at] if flag_at is not None else []
     for key in notification_keys_with_prefix("ops", "deploy_at:"):
         try:
             deploy_times.append(datetime.fromisoformat(key.removeprefix("deploy_at:")))
         except ValueError:
             continue
-    count = count_recent_restarts(
-        _read_log_tail(log_path),
-        now,
-        RESTART_STORM_WINDOW_MIN,
-        deploy_at=flag_at,
-        deploy_times=deploy_times,
-    )
+    count = count_recent_restarts(_read_log_tail(log_path), now, deploy_times)
     if count < RESTART_STORM_THRESHOLD:
-        return count
+        return
 
     logger.warning(
         "restart storm: %d restarts in the last %d minutes",
@@ -198,13 +187,12 @@ async def check_restart_storm(log_path, now: datetime | None = None) -> int:
         RESTART_STORM_WINDOW_MIN,
     )
     if not mark_notification_sent("ops", f"restart_storm:{now.strftime('%Y-%m-%d-%H')}"):
-        return count
+        return
     await _notify(
         "⚠️ <b>Bot restart storm</b>\n"
         f"Restarted <b>{count}</b> times in the last {RESTART_STORM_WINDOW_MIN} minutes.\n"
         f"Time: {now.strftime('%m-%d %H:%M KST')}"
     )
-    return count
 
 
 def _catchup_until_by_label() -> dict[str, str]:

@@ -13,7 +13,7 @@
 | `X_presenters.py` | fetch+format 조립 — 패널 버튼과 루프가 공유 |
 | `X_views.py` | Discord View·버튼·모달 |
 
-import는 그 이름을 정의한 모듈에서 직접, 파일 맨 위에서 한다(재수출 허브 없음). 함수 안 import는 순환을 끊을 때만 쓴다(그 밖은 플랫폼 전용 `msvcrt`/`fcntl`과 부팅 단계의 alembic뿐). 모듈은 import만으로 예외를 내면 안 된다 — 루프 모듈이 전부 맨 위에서 서로를 가져오므로 환경값 파싱 하나가 터지면 봇이 재시작 루프에 빠진다. 테스트가 원본 모듈에서 바꿔치는 이름(`failure_alert.record_failure`, `tg_notify._send` 등)은 `from utils import failure_alert`처럼 모듈째 가져와 `모듈.이름`으로 부른다 — `from … import 이름`으로 묶으면 테스트의 패치가 닿지 않는다.
+import는 그 이름을 정의한 모듈에서 직접, 파일 맨 위에서 한다(재수출 허브 없음). 함수 안 import는 순환을 끊을 때만 쓴다(그 밖은 플랫폼 전용 `msvcrt`/`fcntl`과 부팅 단계의 alembic뿐). 모듈은 import만으로 예외를 내면 안 된다(필수 설정이 없을 때 `config.py`가 멈추는 것만 예외) — 루프 모듈이 전부 맨 위에서 서로를 가져오므로 환경값 파싱 하나가 터지면 봇이 재시작 루프에 빠진다. 테스트가 원본 모듈에서 바꿔치는 이름(`failure_alert.record_failure`, `tg_notify._send` 등)은 `from utils import failure_alert`처럼 모듈째 가져와 `모듈.이름`으로 부른다 — `from … import 이름`으로 묶으면 테스트의 패치가 닿지 않는다.
 
 공통 인프라: `database`/`db_storage`, `cache`, `http_session`, `rate_limit`, `delivery`, `cards`, `i18n`, `guardian`+`rate_guard`, `failure_alert`, `tasks`, `loop_registry`.
 

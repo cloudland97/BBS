@@ -169,15 +169,14 @@ def _ensure_forbidden_cache() -> dict[int, tuple[int, datetime]]:
     return _forbidden_cache
 
 
-def _is_dm_blocked(uid: int, now: datetime | None = None) -> bool:
+def _is_dm_blocked(uid: int) -> bool:
     entry = _ensure_forbidden_cache().get(uid)
     if entry is None:
         return False
     count, last_failure = entry
     if count < _DM_FORBIDDEN_LIMIT:
         return False
-    now = now or datetime.now(timezone.utc)
-    return (now - last_failure).total_seconds() < _DM_RETRY_AFTER_SEC
+    return (datetime.now(timezone.utc) - last_failure).total_seconds() < _DM_RETRY_AFTER_SEC
 
 
 def _sync_record_forbidden(uid: int) -> int:
@@ -450,7 +449,6 @@ async def _fan_out(
         "total": len(uids),
         "done": 0,
         "started_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "pid": os.getpid(),
     }
 
     async def _send_one(uid: int) -> None:
@@ -601,7 +599,6 @@ async def _fan_out(
     return delivered
 
 
-async def send_long(target, msg: str, **kwargs) -> None:
-    kwargs.pop("delete_after", None)
+async def send_long(target, msg: str) -> None:
     for chunk in split_message(msg):
-        await target.send(chunk, **kwargs)
+        await target.send(chunk, ephemeral=True)

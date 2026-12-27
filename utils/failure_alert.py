@@ -49,49 +49,10 @@ def _load_state() -> None:
     _loaded = True
     try:
         data = load_json(_STATE_PATH, {})
-        streaks = data.get("streaks")
-        loaded_at = _now()
-        if isinstance(streaks, dict):
-            for source, entry in streaks.items():
-                if isinstance(entry, bool):
-                    continue
-                if isinstance(entry, int) and entry > 0:
-                    _streaks[str(source)] = {"count": entry, "first_at": loaded_at}
-                elif isinstance(entry, dict):
-                    count, first_at = entry.get("count"), entry.get("first_at")
-                    if (
-                        isinstance(count, int)
-                        and count > 0
-                        and isinstance(first_at, (int, float))
-                        and not isinstance(first_at, bool)
-                    ):
-                        last_at = entry.get("last_at")
-                        if not isinstance(last_at, (int, float)) or isinstance(last_at, bool):
-                            last_at = first_at
-                        _streaks[str(source)] = {
-                            "count": count,
-                            "first_at": float(first_at),
-                            "last_at": float(last_at),
-                        }
-                        for clock in ("alerted_at", "since"):
-                            value = entry.get(clock)
-                            if isinstance(value, (int, float)) and not isinstance(value, bool):
-                                _streaks[str(source)][clock] = float(value)
-        alerted = data.get("alerted")
-        if isinstance(alerted, list):
-            _alerted.update(str(source) for source in alerted)
-        successes = data.get("successes")
-        if isinstance(successes, dict):
-            for source, first_ok in successes.items():
-                if isinstance(first_ok, bool) or str(source) not in _alerted:
-                    continue
-                if isinstance(first_ok, int):
-                    _successes[str(source)] = loaded_at
-                elif isinstance(first_ok, float):
-                    _successes[str(source)] = first_ok
-        undelivered = data.get("undelivered")
-        if isinstance(undelivered, list):
-            _undelivered.update(str(s) for s in undelivered if str(s) in _alerted)
+        _streaks.update(data.get("streaks", {}))
+        _alerted.update(data.get("alerted", []))
+        _successes.update({s: t for s, t in data.get("successes", {}).items() if s in _alerted})
+        _undelivered.update(s for s in data.get("undelivered", []) if s in _alerted)
     except Exception as e:
         logger.warning("failure_alert state load failed: %s %s", type(e).__name__, e)
 
@@ -108,7 +69,7 @@ def _save_state() -> None:
             },
         )
     except Exception as e:
-        logger.debug("failure_alert state save failed: %s %s", type(e).__name__, e)
+        logger.warning("failure_alert state save failed: %s %s", type(e).__name__, e)
 
 
 async def _notify(text: str) -> bool:
@@ -190,6 +151,7 @@ def record_failure(source: str, *, after_s: float, detail: str = "") -> None:
         _alerted.add(source)
         streak["alerted_at"] = wall
     _save_state()
+    # BBS-SCV counts bot.log lines matching "upstream '...' failing" / "still failing".
     if crossed:
         logger.warning("upstream '%s' failing (%d consecutive) - telegram alert queued", source, n)
         text = _alert_text("tg_upstream_failing", source, n, detail, minutes=int(elapsed // 60))

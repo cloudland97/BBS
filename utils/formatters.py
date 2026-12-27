@@ -223,10 +223,6 @@ def format_pl_scorers(scorers: list, assists: list | None = None) -> str:
     return "\n".join(lines)
 
 
-def format_standings_mini(table: list, spurs_pos: int) -> str:
-    return format_pl_full_standings(table, spurs_pos)
-
-
 def next_fixture_line(fx: dict) -> str:
     start = fx["start_kst"]
     date_fmt = "%m/%d" if start.year == datetime.now(start.tzinfo).year else "%Y/%m/%d"
@@ -269,7 +265,7 @@ def format_result_message(
             goal_lines.append(f"{opp_name}: {' · '.join(opp_goals)}")
 
     mini_table, spurs_pos = standings_data if standings_data else ([], None)
-    standings_str = format_standings_mini(mini_table, spurs_pos) if mini_table else ""
+    standings_str = format_pl_full_standings(mini_table, spurs_pos) if mini_table else ""
     if standings_str:
         standings_section = as_section(standings_str)
     elif spurs_pos is not None:

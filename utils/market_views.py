@@ -220,7 +220,7 @@ async def _send_ark_page(interaction: discord.Interaction, user_id: int, page: i
     try:
         data = await fetch_ark_extended_trades()
         msg, has_more = format_ark_extended_message(data, page=page)
-        await _send_long(interaction.followup, msg, ephemeral=True)
+        await _send_long(interaction.followup, msg)
         if has_more:
             next_view = PagerView(
                 user_id, _t("ark_next_btn"), partial(_send_ark_page, page=page + 1)

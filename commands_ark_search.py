@@ -25,7 +25,7 @@ async def _send_ark_ticker_result(followup, user_id: int, ticker: str) -> None:
 
 async def _send_ticker_page(followup, user_id: int, ticker: str, trades: list, page: int) -> None:
     msg, has_more = format_ark_ticker_message(trades, ticker, page=page)
-    await _send_long(followup, msg, ephemeral=True)
+    await _send_long(followup, msg)
     if not has_more:
         return
 

@@ -9,11 +9,12 @@ from utils import failure_alert
 from utils.cards import Card
 from utils.db_storage import clear_notification_sent, mark_notification_sent
 from utils.delivery import resend_id
+from utils.loop_registry import ALERT_WINDOW_MINUTES
 
 logger = logging.getLogger(__name__)
 
 
-def within_window(now: datetime, target: datetime, *, minutes: int = 2) -> bool:
+def within_window(now: datetime, target: datetime, *, minutes: int = ALERT_WINDOW_MINUTES) -> bool:
     return target <= now <= target + timedelta(minutes=minutes)
 
 
@@ -23,27 +24,21 @@ def alert_window_ok(
     minute: int,
     category: str,
     key: str,
-    *,
-    minutes: int = 2,
 ) -> bool:
     """Claim the day key for this alert: True when inside the window and not yet sent.
 
     Claimed before the fetch so overlapping ticks cannot both send; release via alert_window_release."""
 
     alert_dt = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-    return within_window(now, alert_dt, minutes=minutes) and mark_notification_sent(category, key)
+    return within_window(now, alert_dt) and mark_notification_sent(category, key)
 
 
-def within_catchup_horizon(
-    now: datetime, hour: int, minute: int, until_hm: str, *, minutes: int = 2
-) -> bool:
-    """True once the alert window has closed but *now* is still at or before *until_hm* the same day.
-
-    *minutes* must match the width passed to ``alert_window_ok`` or a dead zone opens."""
+def within_catchup_horizon(now: datetime, hour: int, minute: int, until_hm: str) -> bool:
+    """True once the alert window has closed but *now* is still at or before *until_hm* the same day."""
     alert_dt = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
     until_hour, until_minute = (int(part) for part in until_hm.split(":"))
     until_dt = now.replace(hour=until_hour, minute=until_minute, second=0, microsecond=0)
-    return now > alert_dt + timedelta(minutes=minutes) and now <= until_dt
+    return now > alert_dt + timedelta(minutes=ALERT_WINDOW_MINUTES) and now <= until_dt
 
 
 def alert_window_release(category: str, key: str) -> None:
@@ -51,7 +46,7 @@ def alert_window_release(category: str, key: str) -> None:
 
 
 ZERO_DELIVERY_GIVE_UP_S = 15 * 60
-_zero_delivery_attempts: dict[tuple[str, str], tuple[float, float, int]] = {}
+_zero_delivery_attempts: dict[tuple[str, str | None], tuple[float, float, int]] = {}
 _monotonic = time.monotonic
 _ZERO_DELIVERY_STALE_S = 6 * 3600
 
@@ -146,7 +141,7 @@ async def deliver_or_release(
 class LoopContext:
     bot: Any
     send_dms: Callable[..., Awaitable[int]]
-    update_presence: Callable[[], Awaitable[None]] | None = None
+    update_presence: Callable[[], Awaitable[None]]
 
 
 def discord_up(ctx: LoopContext) -> bool:

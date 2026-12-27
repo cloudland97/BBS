@@ -35,7 +35,7 @@ def _load_tg_env() -> None:
             ENV_PROBLEM = f"tg.env not found at {_TG_ENV}"
         return
     try:
-        for line in _TG_ENV.read_text(encoding="utf-8").splitlines():
+        for line in _TG_ENV.read_text(encoding="utf-8-sig").splitlines():
             if line.startswith("BOT_TOKEN="):
                 _TG_TOKEN = line.split("=", 1)[1].strip()
             elif line.startswith("CHAT_ID="):
@@ -43,6 +43,9 @@ def _load_tg_env() -> None:
     except (OSError, ValueError) as e:
         _TG_TOKEN = _TG_CHAT_ID = None
         ENV_PROBLEM = f"tg.env unreadable ({type(e).__name__})"
+        return
+    if not _TG_TOKEN or not _TG_CHAT_ID:
+        ENV_PROBLEM = "tg.env has no BOT_TOKEN or CHAT_ID"
 
 
 _load_tg_env()
@@ -280,7 +283,7 @@ async def notify_user_dm(user_id: int, user_name: str, content: str) -> None:
     await _send(text, preview=False)
 
 
-async def notify_temp_ban(user_id: int, duration_sec: int = 300, strike: int = 1) -> None:
+async def notify_temp_ban(user_id: int, duration_sec: int, strike: int) -> None:
     now_kst = datetime.now(KST)
     dur = f"{duration_sec // 3600} h" if duration_sec >= 3600 else f"{duration_sec // 60} min"
     text = (

@@ -42,7 +42,7 @@
 ## 테스트
 
 - 테스트에서 실 DB는 `tests/conftest.py` autouse 가드가, `bss.env` 로드는 같은 파일의 dotenv 스텁이 막는다. `_startup`을 실행하는 테스트는 `tg_notify._send`를 스텁해야 한다 — 안 하면 실제 텔레그램으로 알림이 나간다(이쪽은 전역 가드가 없다).
-- **실 DB는 `utils/database._guard_live_db`가 지킨다** — `bot.py`/alembic/`run_tests.py` 외 프로세스의 접근을 거부한다(우회 `BBS_ALLOW_LIVE_DB=1`). 재현은 pytest 안에서, 또는 `DB_PATH`를 임시 파일로 돌려서.
+- **실 DB는 `utils/database._guard_live_db`가 지킨다** — `bot.py` 외 프로세스의 접근을 거부한다(우회 `BBS_ALLOW_LIVE_DB=1`). 재현은 pytest 안에서, 또는 `DB_PATH`를 임시 파일로 돌려서.
 - **DB 가드는 실패 알림을 못 막는다.** `logs/*.py` 같은 일회용 렌더·시뮬 스크립트는 `utils.failure_alert`의 `record_failure`·`record_success`·`_save_state`를 루프 모듈 import 전에 스텁한다 — 안 하면 실 `data/failure_alert_state.json`에 기록되고 운영자에게 가짜 실패·회복 알림이 나간다.
 
 ## 비밀

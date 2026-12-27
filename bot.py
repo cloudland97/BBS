@@ -28,24 +28,17 @@ from loops import tarkov as _tarkov_loops
 from loops import telegram as _telegram_loops
 from loops import treasury as _treasury_loops
 from loops.context import LoopContext
-from utils import database, failure_alert, http_session, ops_health, tg_notify
+from utils import database, failure_alert, guardian, http_session, ops_health, tg_notify
 from utils import single_instance as _single_instance
 from utils.cards import Card
 from utils.database import (
-    cleanup_ark_notification_state,
-    cleanup_daily_notification_state,
-    cleanup_event_notification_state,
-    cleanup_loop_health_daily,
     close_db,
     get_db,
+    init_db,
+    prune_dated_notification_keys,
     wal_checkpoint,
 )
-from utils.db_storage import (
-    clear_notification_sent,
-    ensure_db,
-    mark_notification_sent,
-    prune_dated_notification_keys,
-)
+from utils.db_storage import clear_notification_sent, mark_notification_sent
 from utils.delivery import report_interrupted_fanouts
 from utils.delivery import send_dms as _delivery_send_dms
 from utils.dm_mute import handle_mute_reaction
@@ -62,6 +55,7 @@ from utils.loop_registry import (
     daily_schedule_drift,
     get_all_loops,
     missed_daily_loops,
+    running_loop_ids,
 )
 from utils.morning_fetch import fetch_kma_forecast
 from utils.morning_format import _kma_icon
@@ -120,6 +114,8 @@ def setup_logging() -> None:
         if tg_handler is not None:
             logging.getLogger().removeHandler(tg_handler)
         print(f"[warn] log redaction not installed; Telegram log forwarding disabled: {e}")
+    if guardian.ENV_PROBLEM:
+        logger.error("%s", guardian.ENV_PROBLEM)
 
 
 logger = logging.getLogger(__name__)
@@ -259,16 +255,8 @@ def _step_lockdown_restore():
 
 
 def _step_state_init():
-    ensure_db()
+    init_db()
     prune_dated_notification_keys()
-
-
-def _step_dedup_cleanup():
-    cleanup_daily_notification_state(days=7)
-    cleanup_ark_notification_state(days=7)
-    cleanup_event_notification_state(days=180)
-    cleanup_loop_health_daily(days=90)
-    logger.info("daily notification state cleaned up")
 
 
 def _step_http_warmup():
@@ -302,14 +290,13 @@ async def _step_presence():
     await update_presence()
 
 
-# Order matters: lockdown restore, state init and the cleanup read tables alembic may change.
+# Order matters: lockdown restore and state init read tables alembic may change.
 _PRE_LOOP_STARTUP_STEPS = [
     ("startup WAL checkpoint", wal_checkpoint, logging.WARNING),
     ("restart storm check", _step_restart_storm, logging.ERROR),
     ("alembic upgrade", _step_alembic, logging.ERROR),
     ("lockdown restore", _step_lockdown_restore, logging.WARNING),
     ("state init", _step_state_init, logging.ERROR),
-    ("daily notification state cleanup", _step_dedup_cleanup, logging.WARNING),
     ("aiohttp session warmup", _step_http_warmup, logging.WARNING),
     ("telegram outbox resume", resume_outbox, logging.WARNING),
     ("interrupted fan-out report", _step_fanout_report, logging.ERROR),
@@ -351,10 +338,7 @@ async def _startup():
         if not entry.loop_obj.is_running():
             entry.loop_obj.start()
 
-    running_ids = {
-        entry.loop_obj.coro.__name__ for entry in all_entries if entry.loop_obj.is_running()
-    }
-    for issue in check_loop_health(running_ids):
+    for issue in check_loop_health(running_loop_ids()):
         log_fn = logger.error if issue["criticality"] == "high" else logger.warning
         log_fn(
             "loop health issue [%s]: %s (criticality=%s)",
@@ -393,7 +377,7 @@ def _check_daily_schedule_drift() -> None:
         drift = daily_schedule_drift(get_all_loops())
         if drift:
             detail = "; ".join(drift)
-            logger.error("loop schedule drift: %s", detail)
+            logger.warning("loop schedule drift: %s", detail)
             failure_alert.record_failure("Loop schedule drift", after_s=0, detail=detail)
         else:
             failure_alert.record_success("Loop schedule drift")

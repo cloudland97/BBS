@@ -19,18 +19,13 @@ def _render_line_chart(
     xs: list[int],
     ys: list[float],
     ticks: list[tuple[float, str]],
-    y_fmt_fn: Callable[[float], str] | None = None,
-    label_low: str = "Low",
-    label_high: str = "High",
-    label_cur: str = "Current",
+    y_fmt_fn: Callable[[float], str],
+    label_low: str,
+    label_high: str,
+    label_cur: str,
 ) -> io.BytesIO | None:
     if not ys:
         return None
-
-    if y_fmt_fn is None:
-
-        def y_fmt_fn(v):
-            return f"{int(v):,}"
 
     for candidate in ("Malgun Gothic", "AppleGothic", "NanumGothic", "DejaVu Sans"):
         if any(candidate.lower() in f.name.lower() for f in fm.fontManager.ttflist):

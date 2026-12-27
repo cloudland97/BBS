@@ -11,15 +11,25 @@ from utils.tg_notify import notify_lockdown
 logger = logging.getLogger(__name__)
 
 
+# Set at import, logged by bot.setup_logging: no log handler exists yet when this module loads.
+ENV_PROBLEM: str | None = None
+
+
 # Must not raise: bot.py imports this module at the top, so an error here is a restart loop.
 def _parse_guild_ids(raw: str) -> frozenset[int]:
-    tokens = [t.strip() for t in raw.split(",") if t.strip()]
-    valid = [t for t in tokens if t.isdecimal()]
-    if len(valid) < len(tokens):
-        logger.warning(
-            "WHITELIST_GUILD_IDS: skipped %d non-numeric token(s)", len(tokens) - len(valid)
-        )
-    return frozenset(int(t) for t in valid)
+    global ENV_PROBLEM
+    ids: set[int] = set()
+    skipped = 0
+    for token in raw.split(","):
+        if not token.strip():
+            continue
+        try:
+            ids.add(int(token))
+        except ValueError:
+            skipped += 1
+    if skipped:
+        ENV_PROBLEM = f"WHITELIST_GUILD_IDS: skipped {skipped} non-numeric token(s)"
+    return frozenset(ids)
 
 
 WHITELIST_GUILD_IDS: frozenset[int] = _parse_guild_ids(os.getenv("WHITELIST_GUILD_IDS", ""))

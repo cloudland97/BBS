@@ -13,11 +13,11 @@ from pathlib import Path
 from discord.ext import tasks
 
 from config import KST
+from loops.context import LoopContext
 from utils import database, failure_alert, tg_notify
 from utils.database import (
     DB_PATH,
     backup_db,
-    cleanup_ark_notification_state,
     cleanup_daily_notification_state,
     cleanup_event_notification_state,
     cleanup_investor_daily,
@@ -198,12 +198,11 @@ def _daily_db_backup() -> str | None:
 
 def _prune_usage_logs() -> None:
     for label, prune in (
-        ("usage logs", lambda: cleanup_usage_logs(days=90)),
-        ("investor_daily", lambda: cleanup_investor_daily(days=400)),
-        ("daily notification state", lambda: cleanup_daily_notification_state(days=7)),
-        ("ark notification state", lambda: cleanup_ark_notification_state(days=7)),
-        ("event notification state", lambda: cleanup_event_notification_state(days=180)),
-        ("loop health daily", lambda: cleanup_loop_health_daily(days=90)),
+        ("usage logs", cleanup_usage_logs),
+        ("investor_daily", cleanup_investor_daily),
+        ("daily notification state", cleanup_daily_notification_state),
+        ("event notification state", cleanup_event_notification_state),
+        ("loop health daily", cleanup_loop_health_daily),
     ):
         try:
             prune()
@@ -248,11 +247,8 @@ async def wal_checkpoint_loop():
             clear_notification_sent("ops", _bridge_key())
 
 
-def setup(ctx=None) -> None:
+def setup(ctx: "LoopContext") -> None:
     register(wal_checkpoint_loop, get_definition("wal_checkpoint_loop"))
-
-    if ctx is None:
-        return
 
     bot = ctx.bot
     keep_alive_failures = 0

@@ -18,6 +18,8 @@ logger = logging.getLogger(__name__)
 
 Criticality = Literal["low", "medium", "high"]
 
+ALERT_WINDOW_MINUTES = 2
+
 _MORNING_HM = f"{MORNING_ALERT_HOUR:02d}:{MORNING_ALERT_MINUTE:02d}"
 _PUBG_HM = f"{PUBG_ALERT_HOUR:02d}:{PUBG_ALERT_MINUTE:02d}"
 
@@ -35,7 +37,6 @@ class LoopDefinition:
     id: str
     interval_sec: int
     criticality: Criticality
-    description: str
     alert_windows: tuple[AlertWindow, ...] = ()
     daily_at: str | None = None
 
@@ -57,42 +58,37 @@ def get_all_loops() -> list[LoopEntry]:
     return list(_registered)
 
 
+# BBS-SCV AST-parses these LoopDefinition( calls and reads only literal id= / interval_sec= keywords.
 LOOP_REGISTRY: list[LoopDefinition] = [
     LoopDefinition(
         id="live_score_loop",
         interval_sec=60,
         criticality="medium",
-        description="Live match score polling (active matches only)",
     ),
     LoopDefinition(
         id="notify_loop",
         interval_sec=300,
         criticality="high",
-        description="Pre-match DM notifications (D-1, M-30, M-10) for Spurs/F1 subscribers",
     ),
     LoopDefinition(
         id="lineup_loop",
         interval_sec=300,
         criticality="high",
-        description="Lineup confirmation detection and DM delivery (-90~150 min from kickoff)",
     ),
     LoopDefinition(
         id="result_loop",
         interval_sec=300,
         criticality="high",
-        description="Match result detection (FINISHED) and DM delivery",
     ),
     LoopDefinition(
         id="spurs_intl_loop",
         interval_sec=3600,
         criticality="low",
-        description="Senior international matches Spurs players appeared in, one DM per batch",
     ),
     LoopDefinition(
         id="market_loop",
         interval_sec=30,
         criticality="medium",
-        description="Daily market summary DM at configured KST times",
         alert_windows=(
             AlertWindow("kospi_open", "market", "{today}:{hm}"),
             AlertWindow(
@@ -109,14 +105,12 @@ LOOP_REGISTRY: list[LoopDefinition] = [
         id="ark_loop",
         interval_sec=86400,
         criticality="medium",
-        description="ARK ETF DM at 20:00 KST — Mon-Sat new trading day, Sunday weekly summary only",
         daily_at="20:00",
     ),
     LoopDefinition(
         id="morning_loop",
         interval_sec=30,
         criticality="medium",
-        description="Daily morning briefing DM (08:30 KST)",
         alert_windows=(
             AlertWindow(
                 _MORNING_HM, "morning_daily", "{today}", catchup_until=MORNING_CATCHUP_UNTIL_HM
@@ -127,104 +121,87 @@ LOOP_REGISTRY: list[LoopDefinition] = [
         id="feed_loop",
         interval_sec=600,
         criticality="medium",
-        description="Daily feed embed: first post at 09:10 KST, then edited in place every 10 min",
     ),
     LoopDefinition(
         id="pubg_daily_loop",
         interval_sec=60,
         criticality="low",
-        description="PUBG daily stats delta DM at 10:00 KST",
         alert_windows=(AlertWindow(_PUBG_HM, "pubg_daily", "{today}"),),
     ),
     LoopDefinition(
         id="f1_standings_loop",
         interval_sec=1800,
         criticality="low",
-        description="F1 standings change detection and DM delivery to F1 subscribers (30 min interval)",
     ),
     LoopDefinition(
         id="f1_result_loop",
         interval_sec=1800,
         criticality="medium",
-        description="F1 race result detection and DM delivery to F1 subscribers (30 min interval)",
     ),
     LoopDefinition(
         id="f1_session_result_loop",
         interval_sec=300,
         criticality="medium",
-        description="OpenF1 non-race session result (FP/quali/sprint) DM to F1 subscribers (5 min interval)",
     ),
     LoopDefinition(
         id="rate_alert_loop",
         interval_sec=60,
         criticality="medium",
-        description="Continuous BOK/FED rate change detection with immediate DM (fast poll near meeting days)",
     ),
     LoopDefinition(
         id="treasury_loop",
         interval_sec=1800,
         criticality="low",
-        description="SEC EDGAR 8-K polling for Strategy BTC purchase/sale alerts (30 min interval)",
     ),
     LoopDefinition(
         id="bluearchive_loop",
         interval_sec=1800,
         criticality="low",
-        description="Nexon forum polling for new Blue Archive event threads (30 min interval)",
     ),
     LoopDefinition(
         id="tarkov_news_loop",
         interval_sec=1800,
         criticality="low",
-        description="Escape from Tarkov official news polling for subscriber DMs (30 min interval)",
     ),
     LoopDefinition(
         id="tarkov_status_loop",
         interval_sec=300,
         criticality="low",
-        description="Escape from Tarkov status-page maintenance/outage message polling for subscriber DMs (5 min interval)",
     ),
     LoopDefinition(
         id="tarkov_promo_loop",
         interval_sec=300,
         criticality="low",
-        description="Escape from Tarkov promo code polling for subscriber DMs (5 min interval)",
     ),
     LoopDefinition(
         id="telegram_channel_loop",
         interval_sec=300,
         criticality="low",
-        description="Romano (Spurs transfers), Kiwoom (Korean market), Seo (US market) and Escape from Tarkov Telegram channel polling for subscriber DMs (5 min interval)",
     ),
     LoopDefinition(
         id="epic_free_loop",
         interval_sec=600,
         criticality="low",
-        description="Epic Games Store weekly free-game polling for subscriber DMs (10 min interval)",
     ),
     LoopDefinition(
         id="disaster_loop",
         interval_sec=120,
         criticality="low",
-        description="JMA (2 min) and GDACS / USGS PAGER (10 min) casualty-level disaster polling for bongnews subscriber DMs",
     ),
     LoopDefinition(
         id="booth_loop",
         interval_sec=900,
         criticality="low",
-        description="Booth-signal feed polling for new free Booth assets (15 min interval)",
     ),
     LoopDefinition(
         id="wal_checkpoint_loop",
         interval_sec=3600,
         criticality="low",
-        description="SQLite WAL checkpoint (hourly) to reclaim disk space",
     ),
     LoopDefinition(
         id="keep_alive_loop",
         interval_sec=120,
         criticality="low",
-        description="Discord REST HTTP keep-alive — prevents cold connection on first slash command",
     ),
 ]
 
@@ -251,12 +228,10 @@ def stale_threshold_sec(definition: LoopDefinition) -> int:
 
 def check_loop_health(
     running_loop_ids: set[str],
-    last_runs: dict[str, Any] | None = None,
-    now: Any | None = None,
+    last_runs: dict[str, datetime] | None = None,
 ) -> list[dict]:
     issues = []
-    if last_runs is not None and now is None:
-        now = datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc)
     for defn in LOOP_REGISTRY:
         if defn.id not in running_loop_ids:
             issues.append(

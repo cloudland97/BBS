@@ -61,7 +61,7 @@ async def pubg_daily_loop():
         return
     now = datetime.now(KST)
     today = now.strftime("%Y-%m-%d")
-    if not alert_window_ok(now, PUBG_ALERT_HOUR, PUBG_ALERT_MINUTE, "pubg_daily", today, minutes=2):
+    if not alert_window_ok(now, PUBG_ALERT_HOUR, PUBG_ALERT_MINUTE, "pubg_daily", today):
         return
 
     if not PUBG_API_KEY:

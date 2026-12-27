@@ -84,11 +84,6 @@ class TTLCache:
             return None
         return self._data
 
-    def age(self) -> float | None:
-        if self._data is None:
-            return None
-        return time.monotonic() - self._ts
-
     def expire(self):
         self._ts = min(self._ts, time.monotonic() - self._ttl)
 

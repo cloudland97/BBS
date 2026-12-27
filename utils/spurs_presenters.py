@@ -16,9 +16,9 @@ from utils.football_data import (
 from utils.formatters import (
     format_h2h_message,
     format_opponent_brief,
+    format_pl_full_standings,
     format_previous_result,
     format_recent_form,
-    format_standings_mini,
 )
 from utils.fotmob import ko_team_name
 from utils.i18n import t as _t
@@ -122,7 +122,7 @@ async def fetch_bbtt_content() -> tuple[Card, "int | None", bool]:
     if h2h_text:
         sections.append(as_section(h2h_text))
     if mini_table:
-        sections.append(as_section(format_standings_mini(mini_table, spurs_pos)))
+        sections.append(as_section(format_pl_full_standings(mini_table, spurs_pos)))
     if recent_matches:
         form_text = format_recent_form(recent_matches)
         if form_text:

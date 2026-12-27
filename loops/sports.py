@@ -50,8 +50,8 @@ from utils.formatters import (
     fd_score,
     format_h2h_message,
     format_opponent_brief,
+    format_pl_full_standings,
     format_result_message,
-    format_standings_mini,
 )
 from utils.fotmob import implied_pct, ko_player_name, ko_team_name
 from utils.fpl_fetch import fetch_fpl_availability
@@ -745,7 +745,7 @@ async def notify_loop():
             logger.warning("notify_loop: %s ICS unusable: %s", name, type(res).__name__)
         feeds.append(res)
     spurs_ics, f1_ics, kor_ics = feeds
-    if _ctx.update_presence and not any(not t.done() for t in _bg_tasks):
+    if not any(not t.done() for t in _bg_tasks):
         _presence_task = asyncio.create_task(_ctx.update_presence())
         _bg_tasks.add(_presence_task)
         _presence_task.add_done_callback(_bg_tasks.discard)
@@ -1065,7 +1065,7 @@ async def _build_fd_result(match: _ResultMatch, match_detail: dict, is_home: boo
         return format_result_message(match_detail, is_home, standings, next_fixtures)
     return format_matchcentre_result_message(
         mc_result,
-        format_standings_mini(table, spurs_pos) if table else "",
+        format_pl_full_standings(table, spurs_pos) if table else "",
         next(iter(next_fixtures), None),
     )
 

@@ -1,21 +1,9 @@
-import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
-from config import KST
 from utils.cache import TTLKeyCache
-from utils.database import get_db, init_db
-
-_ISO_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[+-]\d{2}:\d{2}|Z)?")
-_DATE_PREFIX_RE = re.compile(r"^\d{4}-\d{2}-\d{2}")
+from utils.database import get_db
 
 _subscribers_cache = TTLKeyCache(default_ttl=60)
-
-
-def ensure_db():
-    init_db()
-
-
-# The notification category list lives in docs/LOOPS.md.
 
 
 def _load_category(category: str) -> dict:
@@ -28,9 +16,7 @@ def _load_category(category: str) -> dict:
 
 
 def make_subscriber_crud(table: str):
-    """Build the add/remove/is/get quartet for a `(user_id)` subscriber table.
-
-    The table name is interpolated (SQLite cannot bind identifiers): pass a literal, never user input."""
+    """The table name is interpolated (SQLite cannot bind identifiers): pass a literal, never user input."""
 
     def add(user_id: int) -> None:
         with get_db() as conn:
@@ -118,45 +104,6 @@ def notification_keys_with_prefix(category: str, prefix: str, limit: int = 200) 
             (category, _like_prefix(prefix), limit),
         ).fetchall()
     return [row["state_key"] for row in rows]
-
-
-def _event_key_expired(key: str, cutoff: datetime) -> bool:
-    m = _ISO_RE.search(key)
-    if not m:
-        return False
-    try:
-        dt = datetime.fromisoformat(m.group())
-    except ValueError:
-        return False
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt <= cutoff
-
-
-def prune_dated_notification_keys() -> int:
-    """Delete match keys 7+ days past kickoff and market day keys over 2 days old; return the count.
-
-    Undated keys (rate_*) stay: dropping one would re-send its alert."""
-
-    event_cutoff = datetime.now(timezone.utc) - timedelta(days=7)
-    day_cutoff = (datetime.now(KST) - timedelta(days=2)).strftime("%Y-%m-%d")
-    expired = [
-        (category, key)
-        for category in ("notify", "lineup", "result")
-        for key in _load_category(category)
-        if _event_key_expired(key, event_cutoff)
-    ]
-    expired += [
-        ("market", key)
-        for key in _load_category("market")
-        if _DATE_PREFIX_RE.match(key) and key[:10] < day_cutoff
-    ]
-    if expired:
-        with get_db() as conn:
-            conn.executemany(
-                "DELETE FROM notification_state WHERE category = ? AND state_key = ?", expired
-            )
-    return len(expired)
 
 
 def make_key(source: str, uid: str, start_iso: str, kind: str) -> str:

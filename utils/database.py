@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 import sqlite3
 import sys
 import threading
@@ -11,9 +12,8 @@ from config import KST
 
 DB_PATH = Path(__file__).parent.parent / "data" / "bbs.db"
 _LIVE_DB_PATH = DB_PATH
-# Only these entry points may open the live database; anything else (a
+# Only bot.py may open the live database; anything else (a
 # scratch script, python -c, a stray test) must set BBS_ALLOW_LIVE_DB=1.
-_LIVE_DB_ENTRYPOINTS = {"bot.py", "alembic", "run_tests.py"}
 _local = threading.local()
 
 
@@ -26,7 +26,7 @@ def _guard_live_db(path: Path) -> None:
     except OSError:
         return
     entry = os.path.basename(sys.argv[0] or "")
-    if entry in _LIVE_DB_ENTRYPOINTS or entry.startswith("bot"):
+    if entry == "bot.py":
         return
     raise RuntimeError(
         f"refusing to open the live database from {entry or '<stdin>'}; "
@@ -40,7 +40,7 @@ _BUSY_TIMEOUT_MS = 5000
 logger = logging.getLogger(__name__)
 
 SCHEMA = """
--- Subscribers (replaces subscribers.json)
+-- Subscribers
 CREATE TABLE IF NOT EXISTS subscribers (
     user_id INTEGER PRIMARY KEY,
     mode TEXT NOT NULL DEFAULT 'all',  -- 'all', 'spurs', 'f1'
@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS subscribers (
     transfer_news INTEGER NOT NULL DEFAULT 1  -- Spurs transfer posts: 0 = opted out
 );
 
--- Market subscribers (replaces market_subscribers.json)
+-- Market subscribers
 CREATE TABLE IF NOT EXISTS market_subscribers (
     user_id INTEGER PRIMARY KEY,
     mode TEXT NOT NULL DEFAULT 'all',  -- 'all', 'kr', 'us'
@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS market_subscribers (
     us_brief INTEGER NOT NULL DEFAULT 1  -- US market recap: 0 = opted out
 );
 
--- ARK subscribers (replaces ark_subscribers.json)
+-- ARK subscribers
 CREATE TABLE IF NOT EXISTS ark_subscribers (
     user_id INTEGER PRIMARY KEY
 );
@@ -92,34 +92,34 @@ CREATE TABLE IF NOT EXISTS epic_subscribers (
     user_id INTEGER PRIMARY KEY
 );
 
--- BongBong News subscribers (replaces bongnews_subscribers.json)
+-- BongBong News subscribers
 CREATE TABLE IF NOT EXISTS bongnews_subscribers (
     user_id INTEGER PRIMARY KEY
 );
 
--- Morning briefing subscribers (replaces morning_subscribers.json)
+-- Morning briefing subscribers
 CREATE TABLE IF NOT EXISTS morning_subscribers (
     user_id INTEGER PRIMARY KEY,
     cities TEXT NOT NULL DEFAULT '[]',  -- JSON array of city names
     intl_cities TEXT  -- JSON array of world-city keys; NULL = default (kyoto, qingdao)
 );
 
--- Guild settings (replaces guild_settings.json)
+-- Guild settings
 CREATE TABLE IF NOT EXISTS guild_settings (
     guild_id INTEGER PRIMARY KEY,
     channel_id INTEGER,
     feed_message_id INTEGER
 );
 
--- Notification state (replaces notified.json, lineup_sent.json, result_sent.json, etc.)
+-- Notification state
 CREATE TABLE IF NOT EXISTS notification_state (
-    category TEXT NOT NULL,  -- 'notify', 'lineup', 'result', 'market', 'ark', 'morning', 'feed'
+    category TEXT NOT NULL,
     state_key TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (category, state_key)
 );
 
--- PUBG subscribers (replaces pubg_subscribers.json)
+-- PUBG subscribers
 -- Composite PK allows up to 4 subscriptions per user (enforced in add_pubg_subscription).
 CREATE TABLE IF NOT EXISTS pubg_subscribers (
     user_id INTEGER NOT NULL,
@@ -129,7 +129,7 @@ CREATE TABLE IF NOT EXISTS pubg_subscribers (
     PRIMARY KEY (user_id, account_id)
 );
 
--- DM channel cache (replaces dm_channels.json)
+-- DM channel cache
 CREATE TABLE IF NOT EXISTS dm_channels (
     user_id INTEGER PRIMARY KEY,
     channel_id INTEGER NOT NULL
@@ -145,8 +145,7 @@ CREATE TABLE IF NOT EXISTS dm_failures (
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
--- User DM log (bot silently stores DMs from users). No username column: the
--- user_id identifies the sender and a display name was stored but never read.
+-- User DM log (bot silently stores DMs from users)
 CREATE TABLE IF NOT EXISTS user_dm (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
@@ -216,7 +215,7 @@ CREATE TABLE IF NOT EXISTS investor_daily (
 );
 CREATE INDEX IF NOT EXISTS idx_investor_daily_date ON investor_daily(trade_date);
 
--- Subscribe / unsubscribe event log (created by Alembic migration 0004)
+-- Subscribe / unsubscribe event log
 CREATE TABLE IF NOT EXISTS subscription_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,
@@ -225,12 +224,10 @@ CREATE TABLE IF NOT EXISTS subscription_events (
     ts TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_sub_events_user ON subscription_events(user_id);
--- Created by Alembic migrations 0013 (category) and 0004 (ts); mirrored here
--- so a fresh install gets the same query plans as production.
 CREATE INDEX IF NOT EXISTS idx_notification_state_category ON notification_state(category);
 CREATE INDEX IF NOT EXISTS idx_sub_events_ts ON subscription_events(ts);
 
--- Alert DMs that carry the mute reaction: which subscription a message belongs to (migration 0023)
+-- Alert DMs that carry the mute reaction: which subscription a message belongs to
 CREATE TABLE IF NOT EXISTS dm_alert_messages (
     message_id INTEGER PRIMARY KEY,
     user_id INTEGER NOT NULL,
@@ -238,7 +235,7 @@ CREATE TABLE IF NOT EXISTS dm_alert_messages (
     sent_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
--- Per-user silent-DM window: KST minutes since 00:00, days = weekday() digits (migration 0024)
+-- Per-user silent-DM window: KST minutes since 00:00, days = weekday() digits
 CREATE TABLE IF NOT EXISTS user_quiet_hours (
     user_id INTEGER PRIMARY KEY,
     start_min INTEGER NOT NULL,
@@ -314,48 +311,9 @@ def close_db():
         _local.conn = None
 
 
-def _fix_pubg_subscribers_pk(conn: sqlite3.Connection) -> None:
-    row = conn.execute(
-        "SELECT sql FROM sqlite_master WHERE type='table' AND name='pubg_subscribers'"
-    ).fetchone()
-    if not row or not row["sql"]:
-        return
-    ddl = row["sql"]
-    if "PRIMARY KEY (user_id, account_id)" in ddl.replace("\n", " "):
-        return
-    logger.warning(
-        "pubg_subscribers has legacy PK; rebuilding with composite (user_id, account_id)"
-    )
-    # One explicit transaction, since executescript() commits implicitly before
-    # it runs — the four steps here must stay atomic.
-    if conn.in_transaction:
-        conn.commit()
-    conn.execute("BEGIN IMMEDIATE")
-    try:
-        conn.execute(
-            "CREATE TABLE pubg_subscribers_new ("
-            " user_id INTEGER NOT NULL,"
-            " account_id TEXT NOT NULL,"
-            " nickname TEXT NOT NULL,"
-            " season_snapshot_json TEXT NOT NULL DEFAULT '{}',"
-            " PRIMARY KEY (user_id, account_id))"
-        )
-        conn.execute(
-            "INSERT INTO pubg_subscribers_new"
-            " SELECT user_id, account_id, nickname, season_snapshot_json FROM pubg_subscribers"
-        )
-        conn.execute("DROP TABLE pubg_subscribers")
-        conn.execute("ALTER TABLE pubg_subscribers_new RENAME TO pubg_subscribers")
-    except Exception:
-        conn.execute("ROLLBACK")
-        raise
-    conn.execute("COMMIT")
-
-
 def init_db():
     with get_db() as conn:
         conn.executescript(SCHEMA)
-        _fix_pubg_subscribers_pk(conn)
     logger.info("Database initialized: %s", DB_PATH)
 
 
@@ -381,9 +339,9 @@ def delete_temp_ban(user_id: int) -> None:
         conn.execute("DELETE FROM temp_bans WHERE user_id = ?", (user_id,))
 
 
-def record_ban_strike(user_id: int, window_hours: int = 48) -> int:
+def record_ban_strike(user_id: int) -> int:
     now = datetime.now(timezone.utc)
-    cutoff = (now - timedelta(hours=window_hours)).isoformat()
+    cutoff = (now - timedelta(hours=48)).isoformat()
     with get_db() as conn:
         conn.execute("DELETE FROM ban_strikes WHERE banned_at <= ?", (cutoff,))
         conn.execute(
@@ -426,9 +384,16 @@ def cleanup_usage_logs(days: int = 90) -> None:
 
 
 # Categories whose state_key starts with a YYYY-MM-DD date, so they can be pruned
-# by string comparison. Add new daily-dedup categories here or they accumulate
-# forever.
-_DAILY_DEDUP_CATEGORIES = ("morning_daily", "feed_daily", "pubg_daily", "sub_welcome", "dm_help")
+# by string comparison. Any other key (ark "weekly:" keys too) waits for the 180-day
+# prune below unless its category is exempt from it.
+_DAILY_DEDUP_CATEGORIES = (
+    "morning_daily",
+    "feed_daily",
+    "pubg_daily",
+    "sub_welcome",
+    "dm_help",
+    "ark",
+)
 
 
 def cleanup_daily_notification_state(days: int = 7) -> None:
@@ -441,13 +406,46 @@ def cleanup_daily_notification_state(days: int = 7) -> None:
         )
 
 
-def cleanup_ark_notification_state(days: int = 7) -> None:
-    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d")
+_ISO_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[+-]\d{2}:\d{2}|Z)?")
+_DATE_PREFIX_RE = re.compile(r"^\d{4}-\d{2}-\d{2}")
+
+
+def _event_key_expired(key: str, cutoff: datetime) -> bool:
+    m = _ISO_RE.search(key)
+    if not m:
+        return False
+    try:
+        dt = datetime.fromisoformat(m.group())
+    except ValueError:
+        return False
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt <= cutoff
+
+
+def prune_dated_notification_keys() -> int:
+    """Delete match keys 7+ days past kickoff and market day keys over 2 days old; return the count.
+
+    Undated keys (rate_*) stay: dropping one would re-send its alert."""
+    event_cutoff = datetime.now(timezone.utc) - timedelta(days=7)
+    day_cutoff = (datetime.now(KST) - timedelta(days=2)).strftime("%Y-%m-%d")
     with get_db() as conn:
-        conn.execute(
-            "DELETE FROM notification_state WHERE category = 'ark' AND state_key < ?",
-            (cutoff,),
+        rows = conn.execute(
+            "SELECT category, state_key FROM notification_state"
+            " WHERE category IN ('notify', 'lineup', 'result', 'market')"
+        ).fetchall()
+        expired = []
+        for category, key in rows:
+            if category == "market":
+                old = _DATE_PREFIX_RE.match(key) and key[:10] < day_cutoff
+            else:
+                old = _event_key_expired(key, event_cutoff)
+            if old:
+                expired.append((category, key))
+        conn.executemany(
+            "DELETE FROM notification_state WHERE category = ? AND state_key = ?", expired
         )
+    return len(expired)
 
 
 # Categories that must never be age-pruned:

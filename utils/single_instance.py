@@ -14,8 +14,6 @@ def _try_lock(handle) -> bool:
         if sys.platform == "win32":
             import msvcrt
 
-            # msvcrt locks a byte range at the current file position (append
-            # mode); if content is ever written, seek to 0 first so both processes contend for the same byte.
             handle.seek(0)
             msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
         else:
@@ -50,13 +48,15 @@ def acquire(lock_path: str = DEFAULT_LOCK_PATH) -> bool:
     return True
 
 
-def acquire_or_exit(lock_path: str = DEFAULT_LOCK_PATH) -> None:
-    if acquire(lock_path):
+def acquire_or_exit() -> None:
+    if acquire():
         return
     logger.critical(
         "another bot instance already holds %s — refusing to start a duplicate "
         "(it would double-send every DM and scheduled post)",
-        lock_path,
+        DEFAULT_LOCK_PATH,
     )
-    print(f"[ERROR] Bot already running (lock held: {lock_path}). Exiting.", file=sys.stderr)
+    print(
+        f"[ERROR] Bot already running (lock held: {DEFAULT_LOCK_PATH}). Exiting.", file=sys.stderr
+    )
     raise SystemExit(1)

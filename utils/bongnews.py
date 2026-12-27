@@ -1,6 +1,5 @@
 from utils.db_storage import make_subscriber_crud
 
-
 (
     add_bongnews_subscriber,
     remove_bongnews_subscriber,

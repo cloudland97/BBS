@@ -3,6 +3,8 @@ import logging
 
 import aiohttp
 
+from utils.tasks import fire_and_forget
+
 logger = logging.getLogger(__name__)
 _session: aiohttp.ClientSession | None = None
 
@@ -32,8 +34,6 @@ def recycle_session(reason: str) -> None:
     old, _session = _session, None
     logger.warning("aiohttp shared session recycled: %s", reason)
     if old is not None and not old.closed:
-        from utils.tasks import fire_and_forget
-
         fire_and_forget(_close_later(old), "http_session_recycle")
 
 

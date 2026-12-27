@@ -2,9 +2,6 @@ import asyncio
 import logging
 from datetime import datetime
 
-from utils.http_session import get_session as _get_session
-from utils.result_utils import none_if_exc
-
 from config import (
     BONGNEWS_LATEST_PATH,
     F1_ICS_URL,
@@ -12,9 +9,16 @@ from config import (
     KST,
     SPURS_ICS_URL,
 )
-
-from utils.morning_fetch import INTL_CITIES
+from utils import ark_fetch, morning_fetch
+from utils.ark_fetch import fetch_ark_trades
+from utils.f1_format import find_next_gp_sessions
+from utils.http_session import get_session as _get_session
+from utils.ics import fetch_ics_bytes_cached, find_next_event, parse_events
+from utils.market_fetch import fetch_market_data
+from utils.market_presenters import fetch_latest_mstr_filing
+from utils.morning_fetch import INTL_CITIES, fetch_kma_forecast, fetch_special_date
 from utils.morning_subscribers import CITY_LIST
+from utils.result_utils import none_if_exc
 
 logger = logging.getLogger(__name__)
 
@@ -27,24 +31,16 @@ _QINGDAO_LAT, _QINGDAO_LON, _QINGDAO_TZ = _qingdao["lat"], _qingdao["lon"], _qin
 
 
 async def collect_feed_data() -> dict:
-    from utils.morning_fetch import fetch_kma_forecast, fetch_special_date
-    from utils.market_fetch import fetch_market_data
-    from utils.ark_fetch import fetch_ark_trades
-    from utils.f1_format import find_next_gp_sessions
-    from utils.ics import fetch_ics_bytes_cached, find_next_event, parse_events
-
     async def _morning():
         try:
-            from utils.morning_fetch import fetch_aqicn, fetch_openmeteo
-
             s = _get_session()
             seoul_aq, wx, kyoto_aq, kyoto_wx, qingdao_aq, qingdao_wx = await asyncio.gather(
-                fetch_aqicn("seoul", s),
+                morning_fetch.fetch_aqicn("seoul", s),
                 fetch_kma_forecast(_SEOUL_NX, _SEOUL_NY, s),
-                fetch_aqicn("kyoto", s),
-                fetch_openmeteo(_KYOTO_LAT, _KYOTO_LON, _KYOTO_TZ, s),
-                fetch_aqicn("qingdao", s),
-                fetch_openmeteo(_QINGDAO_LAT, _QINGDAO_LON, _QINGDAO_TZ, s),
+                morning_fetch.fetch_aqicn("kyoto", s),
+                morning_fetch.fetch_openmeteo(_KYOTO_LAT, _KYOTO_LON, _KYOTO_TZ, s),
+                morning_fetch.fetch_aqicn("qingdao", s),
+                morning_fetch.fetch_openmeteo(_QINGDAO_LAT, _QINGDAO_LON, _QINGDAO_TZ, s),
                 return_exceptions=True,
             )
             special = await fetch_special_date(datetime.now(KST))
@@ -92,9 +88,7 @@ async def collect_feed_data() -> dict:
 
     async def _ark():
         try:
-            from utils.ark_fetch import check_arkfunds_health
-
-            if not await check_arkfunds_health():
+            if not await ark_fetch.check_arkfunds_health():
                 return {"_source_down": True}
             return await fetch_ark_trades()
         except Exception as e:
@@ -116,8 +110,6 @@ async def collect_feed_data() -> dict:
 
     async def _mstr():
         try:
-            from utils.market_presenters import fetch_latest_mstr_filing
-
             return await fetch_latest_mstr_filing()
         except Exception as e:
             logger.warning("Feed MSTR filing fetch failed: %r", e)

@@ -1,7 +1,9 @@
 import aiohttp
 
+from utils import failure_alert
 from utils.cache import SingleFlight, TTLCache
-from utils.http_session import BROWSER_HEADERS as _HEADERS, get_json_with_retry
+from utils.http_session import BROWSER_HEADERS as _HEADERS
+from utils.http_session import get_json_with_retry
 
 _URL = "https://fantasy.premierleague.com/api/bootstrap-static/"
 _TIMEOUT = aiohttp.ClientTimeout(total=8, connect=5)
@@ -45,18 +47,16 @@ def parse_fpl_bootstrap(data: object) -> dict | None:
 
 
 async def _fetch() -> dict | None:
-    from utils.failure_alert import record_failure, record_success
-
     data = await get_json_with_retry(
         _URL, headers=_HEADERS, source="FPL", attempts=2, backoff=1.0, timeout=_TIMEOUT
     )
     parsed = parse_fpl_bootstrap(data) if data else None
     if parsed is None:
-        record_failure(
+        failure_alert.record_failure(
             "FPL availability", after_s=6 * 3600, detail="bootstrap-static failed or bad payload"
         )
         return None
-    record_success("FPL availability")
+    failure_alert.record_success("FPL availability")
     _cache.set(parsed)
     return parsed
 

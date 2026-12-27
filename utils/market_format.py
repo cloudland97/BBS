@@ -2,9 +2,10 @@ import logging
 import threading
 import unicodedata
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING
 
 from config import BOK_MEETINGS, ET, FED_MEETINGS, KST
+from utils.cards import ACCENT_MARKET, Card
+from utils.charts import _render_line_chart
 from utils.contracts import CoinQuote, MarketQuote
 from utils.i18n import t as _t
 from utils.market_assets import (
@@ -16,9 +17,6 @@ from utils.market_assets import (
     MARKET_INDEX_ASSETS,
 )
 from utils.market_calendar import krx_session
-
-if TYPE_CHECKING:
-    from utils.cards import Card
 
 logger = logging.getLogger(__name__)
 
@@ -68,16 +66,13 @@ _RENDER_LOCK = threading.Lock()
 
 
 def generate_market_chart(label: str, history: dict, range_str: str = "3mo"):
-    from datetime import datetime as _datetime
-    from utils.charts import _render_line_chart
-
     timestamps = history.get("timestamps", [])
     closes = history.get("closes", [])
     currency = history.get("currency", "")
     if not timestamps or not closes:
         return None
 
-    dts = [_datetime.fromtimestamp(t, tz=KST) for t in timestamps]
+    dts = [datetime.fromtimestamp(t, tz=KST) for t in timestamps]
 
     def _fmt(v: float) -> str:
         return f"{v:,.2f}" if v < 10000 else f"{int(v):,}"
@@ -240,7 +235,6 @@ def _commodity_rows(
     coin: dict[str, CoinQuote],
     smbs_usd: float | None,
 ) -> list[tuple[dict, tuple]]:
-
     def yf_row(sym: str, name: str, fmt: str = ",.0f") -> tuple:
         d = yf.get(sym)
         if d is None:
@@ -354,9 +348,7 @@ def build_market_card(
     show_exrate: bool = True,
     show_rates: bool = True,
     treasury: dict | None = None,
-) -> "Card":
-    from utils.cards import ACCENT_MARKET, Card
-
+) -> Card:
     now = datetime.now(KST)
     fetched_at = data.get("fetched_at")
     shown_at = datetime.fromtimestamp(fetched_at, KST) if fetched_at else now

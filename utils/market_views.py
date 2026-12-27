@@ -6,10 +6,13 @@ from functools import partial
 
 import discord
 
+from utils import http_session
 from utils.ark_fetch import fetch_ark_extended_trades, fetch_ark_ranking
 from utils.ark_format import ark_ranking_card, format_ark_extended_message
 from utils.cache import SingleFlight
+from utils.cards import send_card
 from utils.delivery import send_long as _send_long
+from utils.f1_fetch import fetch_f1_standings
 from utils.i18n import t as _t
 from utils.market_assets import MARKET_CHART_ASSETS
 from utils.market_fetch import (
@@ -20,9 +23,9 @@ from utils.market_fetch import (
     pin_history_to_quote,
 )
 from utils.market_format import generate_market_chart
-from utils.cards import send_card
-from utils.treasury_sec import fetch_recent_filings, purchase_card
-from utils.ui_helpers import owner_check, BotView
+from utils.treasury_edgar_fetch import fetch_recent_filings
+from utils.treasury_edgar_format import purchase_card
+from utils.ui_helpers import BotView, owner_check
 
 logger = logging.getLogger(__name__)
 
@@ -78,11 +81,8 @@ async def _chart_history(symbol: str, range_str: str, interval: str) -> dict | N
 
 
 async def warm_click_stores() -> None:
-    from utils.f1_fetch import fetch_f1_standings
-    from utils.http_session import get_session
-
     try:
-        await fetch_f1_standings(get_session())
+        await fetch_f1_standings(http_session.get_session())
     except Exception as e:
         logger.warning("f1 standings warm failed: %s %s", type(e).__name__, e)
     for asset in MARKET_CHART_ASSETS:
@@ -177,7 +177,6 @@ class MarketChartPeriodView(BotView):
 
 
 def market_chart_rows(user_id: int) -> list[discord.ui.ActionRow]:
-
     def make_callback(label: str, symbol: str):
         async def callback(interaction: discord.Interaction):
             if not await owner_check(interaction, user_id):

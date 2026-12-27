@@ -1,17 +1,17 @@
 from __future__ import annotations
 
-from config import DISCORD_BLURPLE
-
 import io
 import math
 from collections.abc import Callable
 
 import matplotlib
 
+from config import DISCORD_BLURPLE
+
 matplotlib.use("Agg")
+import matplotlib.font_manager as fm
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
-import matplotlib.font_manager as fm
 
 
 def _render_line_chart(

@@ -2,12 +2,11 @@ import functools
 import logging
 import re
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING
 
 from config import F1_SKIP_GPS, KST
-
-if TYPE_CHECKING:
-    from utils.cards import Card
+from utils.cards import ACCENT_F1, Card, heading
+from utils.i18n import t as _t
+from utils.i18n import weekday_ko
 
 logger = logging.getLogger(__name__)
 
@@ -28,15 +27,11 @@ def _f1_match(summary: str) -> tuple | None:
 
 
 def f1_session_label(summary: str) -> str:
-    from utils.i18n import t as _t
-
     row = _f1_match(summary)
     return f"🏎 F1 {_t(row[1])}" if row else "🏎 F1"
 
 
 def f1_session_short(summary: str) -> str:
-    from utils.i18n import t as _t
-
     row = _f1_match(summary)
     if row:
         return row[2] or _t(row[1])
@@ -104,10 +99,7 @@ def find_next_gp_sessions(events) -> tuple[str, list] | tuple[None, None]:
     return min(upcoming, key=earliest), upcoming[min(upcoming, key=earliest)]
 
 
-def bbf1_card(gp_name: str, sessions: list, standings: list[str]) -> "Card":
-    from utils.cards import ACCENT_F1, Card, heading
-    from utils.i18n import t as _t, weekday_ko
-
+def bbf1_card(gp_name: str, sessions: list, standings: list[str]) -> Card:
     lines = [heading(_t("card_f1_sched"))]
     now = datetime.now(KST)
     for ev in sessions:
@@ -126,10 +118,7 @@ def format_f1_race_result(
     sent_positions: dict[str, int] | None = None,
     extra_section: str = "",
     points_only: bool = False,
-) -> "Card":
-    from utils.cards import ACCENT_F1, Card
-    from utils.i18n import t as _t
-
+) -> Card:
     round_no = race_data.get("round", "")
     race_name = race_data.get("raceName", "")
     results = race_data.get("results", [])
@@ -225,9 +214,6 @@ def f1_standings_sections(
     driver_deltas: dict | None = None,
     constructor_deltas: dict | None = None,
 ) -> list[str]:
-    from utils.cards import heading
-    from utils.i18n import t as _t
-
     driver_deltas = driver_deltas or {}
     constructor_deltas = constructor_deltas or {}
 
@@ -272,10 +258,7 @@ def f1_standings_sections(
     return sections
 
 
-def f1_standings_card(drivers: list, constructors: list, round_no, **deltas) -> "Card":
-    from utils.cards import ACCENT_F1, Card
-    from utils.i18n import t as _t
-
+def f1_standings_card(drivers: list, constructors: list, round_no, **deltas) -> Card:
     title = _t("card_f1_standings_title")
     top = [f"{e.get('Driver', {}).get('code', '???')} {e.get('points', '?')}" for e in drivers[:3]]
     return Card(

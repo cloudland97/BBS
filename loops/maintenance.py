@@ -13,10 +13,23 @@ from pathlib import Path
 from discord.ext import tasks
 
 from config import KST
-from utils.database import DB_PATH, backup_db, wal_checkpoint
+from utils import database, failure_alert, tg_notify
+from utils.database import (
+    DB_PATH,
+    backup_db,
+    cleanup_ark_notification_state,
+    cleanup_daily_notification_state,
+    cleanup_event_notification_state,
+    cleanup_investor_daily,
+    cleanup_loop_health_daily,
+    cleanup_usage_logs,
+    wal_checkpoint,
+)
+from utils.db_storage import clear_notification_sent, mark_notification_sent
 from utils.decorators import loop_error_handler
 from utils.failure_alert import window_reached
 from utils.i18n import t as _t
+from utils.loop_registry import check_loop_health, get_definition, register, running_loop_ids
 
 logger = logging.getLogger(__name__)
 
@@ -39,11 +52,7 @@ _bridge_down_since: float | None = None
 
 def _log_loop_health() -> list[tuple[str, str]] | None:
     try:
-        from utils.database import load_loop_last_runs
-        from utils.db_storage import mark_notification_sent
-        from utils.loop_registry import check_loop_health, running_loop_ids
-
-        issues = check_loop_health(running_loop_ids(), load_loop_last_runs())
+        issues = check_loop_health(running_loop_ids(), database.load_loop_last_runs())
     except Exception as e:
         logger.warning("loop health check failed: %s %s", type(e).__name__, e)
         return None
@@ -145,7 +154,6 @@ def _bridge_page_due() -> tuple[bool, bool]:
         _bridge_down_since = None
         if _kill_bridge(pid):
             return False, True
-    from utils.db_storage import mark_notification_sent
 
     return mark_notification_sent("ops", _bridge_key()), False
 
@@ -189,15 +197,6 @@ def _daily_db_backup() -> str | None:
 
 
 def _prune_usage_logs() -> None:
-    from utils.database import (
-        cleanup_ark_notification_state,
-        cleanup_daily_notification_state,
-        cleanup_event_notification_state,
-        cleanup_investor_daily,
-        cleanup_loop_health_daily,
-        cleanup_usage_logs,
-    )
-
     for label, prune in (
         ("usage logs", lambda: cleanup_usage_logs(days=90)),
         ("investor_daily", lambda: cleanup_investor_daily(days=400)),
@@ -215,35 +214,31 @@ def _prune_usage_logs() -> None:
 @tasks.loop(hours=1)
 @loop_error_handler("wal_checkpoint_loop")
 async def wal_checkpoint_loop():
-    from utils.failure_alert import record_failure, record_success
-
     await asyncio.to_thread(wal_checkpoint)
     await asyncio.to_thread(_prune_usage_logs)
     # record_* run here, not in the worker thread: their alert needs the running event loop.
     backup_error = await asyncio.to_thread(_daily_db_backup)
     if backup_error:
-        record_failure("DB backup", after_s=0, detail=backup_error)
+        failure_alert.record_failure("DB backup", after_s=0, detail=backup_error)
     else:
-        record_success("DB backup")
-    from utils.db_storage import clear_notification_sent
-    from utils.tg_notify import _send
+        failure_alert.record_success("DB backup")
 
     now_txt = datetime.now(KST).strftime("%m-%d %H:%M KST")
     paged = await asyncio.to_thread(_log_loop_health)
     if paged is None:
-        record_failure("Loop health check", after_s=2 * 3600, detail="check raised")
+        failure_alert.record_failure("Loop health check", after_s=2 * 3600, detail="check raised")
     else:
-        record_success("Loop health check")
+        failure_alert.record_success("Loop health check")
     if paged:
         lines = "\n".join(html.escape(text) for _, text in paged)
-        if not await _send(f"🛑 <b>Loops down</b>\n{lines}\nTime: {now_txt}"):
+        if not await tg_notify._send(f"🛑 <b>Loops down</b>\n{lines}\nTime: {now_txt}"):
             for key, _ in paged:
                 clear_notification_sent("ops", key)
     page_due, killed = await asyncio.to_thread(_bridge_page_due)
     if killed:
-        await _send("⚠️ <b>Telegram bridge</b>\n" + _t("tg_bridge_killed"))
+        await tg_notify._send("⚠️ <b>Telegram bridge</b>\n" + _t("tg_bridge_killed"))
     if page_due:
-        sent = await _send(
+        sent = await tg_notify._send(
             "⚠️ <b>Telegram bridge down</b>\n"
             "BBS-SCV bridge not running or its heartbeat stalled "
             f"for {_BRIDGE_DOWN_AFTER_S // 60}+ min.\n"
@@ -254,8 +249,6 @@ async def wal_checkpoint_loop():
 
 
 def setup(ctx=None) -> None:
-    from utils.loop_registry import get_definition, register
-
     register(wal_checkpoint_loop, get_definition("wal_checkpoint_loop"))
 
     if ctx is None:

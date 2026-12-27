@@ -5,7 +5,9 @@ from datetime import datetime, timezone
 
 import aiohttp
 
-from utils.http_session import BROWSER_HEADERS as _HEADERS, get_session
+from utils import failure_alert
+from utils.http_session import BROWSER_HEADERS as _HEADERS
+from utils.http_session import get_session
 
 logger = logging.getLogger(__name__)
 
@@ -46,8 +48,6 @@ def parse_telegram_posts(page: str) -> list[dict]:
 
 
 async def fetch_telegram_posts(channel: str, source: str) -> list[dict] | None:
-    from utils.failure_alert import record_failure, record_success
-
     url = f"https://t.me/s/{channel}"
     try:
         async with get_session().get(url, headers=_HEADERS, timeout=_TIMEOUT) as r:
@@ -59,7 +59,7 @@ async def fetch_telegram_posts(channel: str, source: str) -> list[dict] | None:
         detail = type(e).__name__
     if detail:
         logger.warning("%s fetch failed: %s", source, detail)
-        record_failure(source, after_s=6 * 3600, detail=detail)
+        failure_alert.record_failure(source, after_s=6 * 3600, detail=detail)
         return None
-    record_success(source)
+    failure_alert.record_success(source)
     return posts

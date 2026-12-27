@@ -4,6 +4,11 @@ import os
 import time
 from datetime import datetime
 
+from config import KST
+from utils import tg_notify
+from utils.i18n import t as _t
+from utils.log_redact import redact
+from utils.storage import load_json, save_json
 from utils.tasks import fire_and_forget
 
 logger = logging.getLogger(__name__)
@@ -43,8 +48,6 @@ def _load_state() -> None:
         return
     _loaded = True
     try:
-        from utils.storage import load_json
-
         data = load_json(_STATE_PATH, {})
         streaks = data.get("streaks")
         loaded_at = _now()
@@ -95,8 +98,6 @@ def _load_state() -> None:
 
 def _save_state() -> None:
     try:
-        from utils.storage import save_json
-
         save_json(
             _STATE_PATH,
             {
@@ -111,9 +112,7 @@ def _save_state() -> None:
 
 
 async def _notify(text: str) -> bool:
-    from utils.tg_notify import _send
-
-    return await _send(text)
+    return await tg_notify._send(text)
 
 
 # A failing alert whose send fails is re-armed this many times, so a Telegram
@@ -224,22 +223,15 @@ def record_failure(source: str, *, after_s: float, detail: str = "") -> None:
 
 
 def _time_text() -> str:
-    from config import KST
-
     return datetime.now(KST).strftime("%m-%d %H:%M")
 
 
 def _detail_line(detail: str) -> str:
-    from utils.i18n import t as _t
-    from utils.log_redact import redact
-
     detail = redact(detail)
     return _t("tg_upstream_detail").format(detail=html.escape(detail)) if detail else ""
 
 
 def _alert_text(key: str, source: str, n: int, detail: str, **span: int) -> str:
-    from utils.i18n import t as _t
-
     return _t(key).format(
         source=html.escape(source), n=n, detail=_detail_line(detail), time=_time_text(), **span
     )
@@ -270,7 +262,6 @@ def record_success(source: str, *, recover_after_s: float = 0.0) -> None:
         _save_state()
     if not was_alerted:
         return
-    from utils.i18n import t as _t
 
     text = _t("tg_upstream_recovered").format(source=html.escape(source), time=_time_text())
     _send_failures.pop(source, None)

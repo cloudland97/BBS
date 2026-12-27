@@ -43,7 +43,7 @@ from utils.morning_subscribers import (
     is_morning_subscriber,
     remove_morning_city,
 )
-from utils.pubg_fetch import is_pubg_subscriber
+from utils.pubg_fetch import is_pubg_subscriber, remove_pubg_subscription
 from utils.tarkov_fetch import add_tarkov_subscriber, is_tarkov_subscriber, remove_tarkov_subscriber
 from utils.treasury_edgar_fetch import (
     add_treasury_subscriber,
@@ -73,8 +73,6 @@ def _remove_morning(uid: int) -> None:
 
 
 def _remove_pubg(uid: int) -> None:
-    from utils.pubg import remove_pubg_subscription
-
     remove_pubg_subscription(uid)
 
 

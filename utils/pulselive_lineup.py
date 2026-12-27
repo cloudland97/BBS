@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 
 import aiohttp
 
+from utils import failure_alert
 from utils.cache import _MISSING, TTLKeyCache
 from utils.http_session import get_session
 from utils.i18n import t as _t
@@ -294,12 +295,10 @@ async def fetch_pulselive_result(kickoff_kst: datetime) -> dict | None:
     match_id = str(envelope.get("matchId") or "")
     scores = (envelope_score(home_team), envelope_score(away_team))
     if period == "FullTime" and result_type and min(scores) >= 0 and sum(scores) > 0:
-        from utils.failure_alert import record_failure, record_success
-
         if any(e.get("kind") == "goal" for e in events):
-            record_success("Pulselive events schema")
+            failure_alert.record_success("Pulselive events schema")
         else:
-            record_failure(
+            failure_alert.record_failure(
                 "Pulselive events schema",
                 after_s=5 * 60,
                 detail=f"matchId={match_id} 0 goal rows",

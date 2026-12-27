@@ -234,7 +234,6 @@ class TestKospiCloseCatchup:
     @pytest.fixture(autouse=True)
     def _stub(self, monkeypatch):
         import loops.market as market
-        import utils
         import utils.market_presenters as presenters
 
         self.market = market
@@ -262,7 +261,7 @@ class TestKospiCloseCatchup:
         monkeypatch.setattr(presenters, "fetch_market_extras", _none)
         monkeypatch.setattr(market, "get_market_subscribers_for_time", lambda _slot: [1])
         monkeypatch.setattr(market, "build_market_card", lambda *a, **kw: "close card")
-        monkeypatch.setattr(utils, "fetch_yf_history", _none)
+        monkeypatch.setattr(market, "fetch_yf_history", _none)
 
     def _tick(self, hour, minute):
         moment = datetime(2026, 11, 24, hour, minute, 0, tzinfo=KST)

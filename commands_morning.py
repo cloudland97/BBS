@@ -3,17 +3,19 @@ import logging
 
 import discord
 
-from utils.ui_helpers import owner_check, BotView
-from utils import (
+from commands_subscribe import _reopen_dms, send_welcome
+from utils.database import record_subscription_event as _rec_sub
+from utils.i18n import t as _t
+from utils.morning_fetch import INTL_CITIES
+from utils.morning_subscribers import (
     add_morning_city,
     get_morning_cities,
     get_morning_intl,
     remove_morning_city,
     set_morning_intl,
 )
-from utils.morning_fetch import INTL_CITIES
-from utils.i18n import t as _t
 from utils.tasks import fire_and_forget
+from utils.ui_helpers import BotView, owner_check
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +37,6 @@ async def _apply_city_selection(
     parent_view=None,
     parent_interaction=None,
 ) -> None:
-
     def _apply() -> set[str]:
         # Read here, not when the selector opened: the panel may have changed the list since.
         current = set(get_morning_cities(user_id))
@@ -48,8 +49,6 @@ async def _apply_city_selection(
     current = await asyncio.to_thread(_apply)
     added = selected - current
     if added:
-        from commands_subscribe import _reopen_dms
-
         _reopen_dms(user_id)
 
     lines = []
@@ -76,9 +75,6 @@ async def _apply_city_selection(
     await _refresh_parent_panel(parent_view, parent_interaction)
 
     if added and not current and selected:
-        from commands_subscribe import send_welcome
-        from utils.database import record_subscription_event as _rec_sub
-
         fire_and_forget(send_welcome(interaction, "morning"), "send_welcome")
         fire_and_forget(
             asyncio.to_thread(_rec_sub, interaction.user.id, "morning", "subscribe"), "_rec_sub"

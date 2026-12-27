@@ -5,7 +5,8 @@ from config import KST
 from utils.cards import ACCENT_MORNING, Card, heading
 from utils.contracts import MorningAir, MorningWeather
 from utils.formatters import as_number as _as_number
-from utils.i18n import t as _t, weekday_ko
+from utils.i18n import t as _t
+from utils.i18n import weekday_ko
 
 
 def _pm25_grade(v: float | None) -> str:

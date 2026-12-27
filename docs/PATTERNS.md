@@ -12,7 +12,8 @@
 | `X_format.py` | 순수 포맷 (fetch 결과 → 문자열·카드) |
 | `X_presenters.py` | fetch+format 조립 — 패널 버튼과 루프가 공유 |
 | `X_views.py` | Discord View·버튼·모달 |
-| `X.py` (얇은 파일) | re-export 허브 |
+
+import는 그 이름을 정의한 모듈에서 직접, 파일 맨 위에서 한다(재수출 허브 없음). 함수 안 import는 순환을 끊을 때만 쓴다. 테스트가 원본 모듈에서 바꿔치는 이름(`failure_alert.record_failure`, `tg_notify._send` 등)은 `from utils import failure_alert`처럼 모듈째 가져와 `모듈.이름`으로 부른다 — `from … import 이름`으로 묶으면 테스트의 패치가 닿지 않는다.
 
 공통 인프라: `database`/`db_storage`, `cache`, `http_session`, `rate_limit`, `delivery`, `cards`, `i18n`, `guardian`+`rate_guard`, `failure_alert`, `tasks`, `loop_registry`.
 

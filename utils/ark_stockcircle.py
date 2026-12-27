@@ -7,6 +7,7 @@ import aiohttp
 from curl_cffi import AsyncSession as _CurlSession
 
 from config import USER_AGENT
+from utils import failure_alert
 from utils.cache import TTLCache
 from utils.http_session import T_SLOW
 
@@ -171,9 +172,7 @@ async def _fetch_cathiesark_combined_holdings(
     combined = _parse_cathiesark_combined(html)
     logger.info("cathiesark combined parsed: %d tickers", len(combined))
     if combined:
-        from utils.failure_alert import record_success
-
-        record_success("cathiesark.com")
+        failure_alert.record_success("cathiesark.com")
     else:
         _record_ca_failure("page fetched but 0 tickers parsed")
     return combined
@@ -221,11 +220,9 @@ def _parse_cathiesark_trades(html: str) -> list[dict] | None:
 
 
 async def _fetch_cathiesark_trades(session: aiohttp.ClientSession) -> list[dict] | None:
-    from utils.failure_alert import record_failure, record_success
-
     def _fail(detail: str) -> None:
         logger.warning("cathiesark trades unavailable: %s", detail)
-        record_failure("cathiesark trades", after_s=2 * 60 * 60, detail=detail)
+        failure_alert.record_failure("cathiesark trades", after_s=2 * 60 * 60, detail=detail)
 
     try:
         async with session.get(_CA_TRADES_URL, headers=_SC_UA, timeout=T_SLOW) as r:
@@ -240,7 +237,7 @@ async def _fetch_cathiesark_trades(session: aiohttp.ClientSession) -> list[dict]
     if rows is None:
         _fail("no valid trade rows parsed")
         return None
-    record_success("cathiesark trades")
+    failure_alert.record_success("cathiesark trades")
     logger.info(
         "cathiesark trades parsed: %d rows, newest %s", len(rows), max(t["date"] for t in rows)
     )
@@ -248,9 +245,7 @@ async def _fetch_cathiesark_trades(session: aiohttp.ClientSession) -> list[dict]
 
 
 def _record_ca_failure(detail: str) -> None:
-    from utils.failure_alert import record_failure
-
-    record_failure(
+    failure_alert.record_failure(
         "cathiesark.com",
         after_s=60 * 60,
         detail=f"{detail} (Top-40 falls back to arkfunds aggregation)",
@@ -262,15 +257,15 @@ async def _scrape_stockcircle_avgs() -> dict[str, float]:
     if cached is not None:
         return cached
 
-    from utils.failure_alert import record_failure, record_success
-
     try:
         # stockcircle sits behind a Cloudflare TLS check; curl_cffi impersonates a real browser
         async with _CurlSession(impersonate=_SC_IMPERSONATE) as session:
             r = await session.get(_SC_URL, timeout=30)
             if r.status_code != 200:
                 logger.warning("stockcircle fetch failed: status=%d", r.status_code)
-                record_failure("stockcircle.com", after_s=60 * 60, detail=f"status={r.status_code}")
+                failure_alert.record_failure(
+                    "stockcircle.com", after_s=60 * 60, detail=f"status={r.status_code}"
+                )
                 return {}
             avg = _parse_stockcircle_html(r.text) | _next_data_avgs(r.text)
             page, next_page = 2, True
@@ -282,15 +277,17 @@ async def _scrape_stockcircle_avgs() -> dict[str, float]:
                 page += 1
     except Exception as e:
         logger.warning("stockcircle scrape error: %s %s", type(e).__name__, e)
-        record_failure("stockcircle.com", after_s=60 * 60, detail=type(e).__name__)
+        failure_alert.record_failure("stockcircle.com", after_s=60 * 60, detail=type(e).__name__)
         return {}
 
     logger.info("stockcircle averages: %d tickers from %d pages", len(avg), page - 1)
     if avg:
         _sc_cache.set(avg)
-        record_success("stockcircle.com")
+        failure_alert.record_success("stockcircle.com")
     else:
-        record_failure("stockcircle.com", after_s=60 * 60, detail="scrape produced no averages")
+        failure_alert.record_failure(
+            "stockcircle.com", after_s=60 * 60, detail="scrape produced no averages"
+        )
     return avg
 
 

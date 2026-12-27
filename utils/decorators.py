@@ -1,14 +1,16 @@
 import asyncio
-import logging
 import functools
+import logging
+
+from utils import failure_alert
+from utils.database import record_loop_run
+from utils.loop_registry import get_definition
 
 logger = logging.getLogger(__name__)
 
 
 def _alert_after_s(loop_name: str) -> float:
     try:
-        from utils.loop_registry import get_definition
-
         d = get_definition(loop_name)
         if d.alert_windows or d.daily_at or d.criticality == "high":
             return 0.0
@@ -19,8 +21,6 @@ def _alert_after_s(loop_name: str) -> float:
 
 def _alert(loop_name: str, outcome: str, after_s: float, detail: str = "") -> None:
     try:
-        from utils import failure_alert
-
         source = f"Loop {loop_name}"
         if outcome == "failure":
             failure_alert.record_failure(source, after_s=after_s, detail=detail)
@@ -37,7 +37,6 @@ def _alert(loop_name: str, outcome: str, after_s: float, detail: str = "") -> No
 
 
 def loop_error_handler(loop_name: str):
-
     loop_logger = logging.getLogger(f"loops.{loop_name}")
     after_s = _alert_after_s(loop_name)
 
@@ -45,8 +44,6 @@ def loop_error_handler(loop_name: str):
         @functools.wraps(func)
         async def wrapper(*args, **kwargs):
             try:
-                from utils.database import record_loop_run
-
                 await asyncio.to_thread(record_loop_run, loop_name)
             except Exception as e:
                 logger.warning("%s heartbeat record failed: %s %s", loop_name, type(e).__name__, e)

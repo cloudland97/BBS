@@ -5,9 +5,11 @@ from datetime import date, datetime, timezone
 
 import aiohttp
 
+from utils import failure_alert
 from utils.cache import TTLCache
 from utils.db_storage import make_subscriber_crud
-from utils.http_session import BROWSER_HEADERS as _HEADERS, get_json_with_retry, get_session
+from utils.http_session import BROWSER_HEADERS as _HEADERS
+from utils.http_session import get_json_with_retry, get_session
 
 logger = logging.getLogger(__name__)
 
@@ -74,8 +76,6 @@ async def fetch_tarkov_news(record: bool = True) -> list[dict]:
     if cached is not None:
         return cached
 
-    from utils.failure_alert import record_failure, record_success
-
     items: list[dict] = []
     data = await _get(_NEWS_API, "Tarkov site")
     rows = data.get("list") if isinstance(data, dict) else None
@@ -83,9 +83,11 @@ async def fetch_tarkov_news(record: bool = True) -> list[dict]:
         items = [it for it in (_site_item(r) for r in rows if isinstance(r, dict)) if it]
     if items:
         if record:
-            record_success("Tarkov site")
+            failure_alert.record_success("Tarkov site")
     elif record:
-        record_failure("Tarkov site", after_s=60 * 60, detail="news-list failed or empty")
+        failure_alert.record_failure(
+            "Tarkov site", after_s=60 * 60, detail="news-list failed or empty"
+        )
 
     items.sort(key=lambda it: it["ts"], reverse=True)
     if items:
@@ -135,8 +137,6 @@ def parse_promo_codes(source: str) -> tuple[list[dict], int]:
 
 
 async def fetch_tarkov_codes() -> list[dict] | None:
-    from utils.failure_alert import record_failure, record_success
-
     entries, unparsed = [], 0
     try:
         async with get_session().get(
@@ -149,14 +149,14 @@ async def fetch_tarkov_codes() -> list[dict] | None:
         detail = type(e).__name__
     if detail:
         logger.warning("tarkov codes fetch failed: %s", detail)
-        record_failure("Tarkov codes", after_s=6 * 3600, detail=detail)
+        failure_alert.record_failure("Tarkov codes", after_s=6 * 3600, detail=detail)
         return None
-    record_success("Tarkov codes")
+    failure_alert.record_success("Tarkov codes")
     if unparsed:
         detail = f"{unparsed} unreadable entries in codes.ts, a new code may be missing"
-        record_failure("Tarkov codes format", after_s=0, detail=detail)
+        failure_alert.record_failure("Tarkov codes format", after_s=0, detail=detail)
     else:
-        record_success("Tarkov codes format")
+        failure_alert.record_success("Tarkov codes format")
     return entries
 
 
@@ -177,11 +177,11 @@ async def fetch_tarkov_code_notes() -> dict[str, str]:
 
 
 async def fetch_tarkov_status_messages() -> list[dict] | None:
-    from utils.failure_alert import record_failure, record_success
-
     data = await _get(_STATUS_API, "Tarkov status")
     if not isinstance(data, list):
-        record_failure("Tarkov status", after_s=10 * 60, detail="message/list failed or not a list")
+        failure_alert.record_failure(
+            "Tarkov status", after_s=10 * 60, detail="message/list failed or not a list"
+        )
         return None
-    record_success("Tarkov status")
+    failure_alert.record_success("Tarkov status")
     return [m for m in data if isinstance(m, dict)]

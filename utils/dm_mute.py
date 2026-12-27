@@ -6,6 +6,7 @@ import discord
 from utils.database import get_db
 from utils.delivery import MUTE_EMOJI
 from utils.i18n import t as _t
+from utils.subscriptions import turn_off_subscription
 
 logger = logging.getLogger(__name__)
 
@@ -13,8 +14,6 @@ _expired_answered: set[int] = set()
 
 
 def _mute_sync(message_id: int, uid: int) -> tuple[str, bool] | str | None:
-    from utils.subscriptions import turn_off_subscription
-
     with get_db() as conn:
         row = conn.execute(
             "SELECT user_id, source FROM dm_alert_messages WHERE message_id = ?", (message_id,)

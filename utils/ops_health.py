@@ -3,12 +3,22 @@ import re
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING
 
-from config import KST
-
-if TYPE_CHECKING:
-    from utils.loop_registry import AlertWindow
+from config import ET, KST
+from utils import tg_notify
+from utils.db_storage import (
+    has_notification_key,
+    mark_notification_sent,
+    notification_keys_with_prefix,
+)
+from utils.loop_registry import LOOP_REGISTRY, AlertWindow
+from utils.market_calendar import (
+    _us_half_days,
+    is_krx_trading_day,
+    is_nasdaq_trading_day,
+    krx_session,
+    refresh_krx_holidays,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -75,7 +85,7 @@ _MARKET_LABELS = {
 }
 
 
-def _window_label(aw: "AlertWindow") -> str:
+def _window_label(aw: AlertWindow) -> str:
     daily = f"{_DAILY_LABEL_PREFIX.get(aw.category, aw.category)} {aw.hm}"
     return _MARKET_LABELS.get(aw.hm, daily)
 
@@ -83,8 +93,6 @@ def _window_label(aw: "AlertWindow") -> str:
 def scheduled_windows(
     now: datetime, *, market_hm: dict[str, str]
 ) -> list[tuple[str, str, str, str]]:
-    from utils.loop_registry import LOOP_REGISTRY
-
     today = now.strftime("%Y-%m-%d")
     windows: list[tuple[str, str, str, str]] = []
     for defn in LOOP_REGISTRY:
@@ -132,26 +140,14 @@ def _read_log_tail(path, limit: int = _LOG_TAIL_BYTES) -> str:
 
 
 async def _notify(text: str) -> None:
-    from utils.tg_notify import _send
-
-    await _send(text)
+    await tg_notify._send(text)
 
 
 def _is_sent(category: str, state_key: str) -> bool:
-    from utils.db_storage import has_notification_key
-
     return has_notification_key(category, state_key)
 
 
 def market_windows_for(now_kst: datetime) -> dict[str, str]:
-    from config import ET
-    from utils.market_calendar import (
-        _us_half_days,
-        is_krx_trading_day,
-        is_nasdaq_trading_day,
-        krx_session,
-    )
-
     today = now_kst.date()
     windows: dict[str, str] = {}
 
@@ -176,8 +172,6 @@ def market_windows_for(now_kst: datetime) -> dict[str, str]:
 
 
 async def check_restart_storm(log_path, now: datetime | None = None) -> int:
-    from utils.db_storage import mark_notification_sent, notification_keys_with_prefix
-
     now = now or datetime.now(KST)
     flag_at = _deploy_flag_time(log_path)
     if flag_at is not None and now - flag_at <= timedelta(minutes=RESTART_STORM_WINDOW_MIN):
@@ -214,8 +208,6 @@ async def check_restart_storm(log_path, now: datetime | None = None) -> int:
 
 
 def _catchup_until_by_label() -> dict[str, str]:
-    from utils.loop_registry import LOOP_REGISTRY
-
     return {
         _window_label(aw): aw.catchup_until
         for defn in LOOP_REGISTRY
@@ -230,12 +222,7 @@ def _still_within_catchup_horizon(now: datetime, until_hm: str) -> bool:
 
 
 async def check_missed_windows(now: datetime | None = None) -> list[str]:
-    from datetime import datetime as _dt
-
-    from utils.db_storage import mark_notification_sent
-    from utils.market_calendar import refresh_krx_holidays
-
-    now = now or _dt.now(KST)
+    now = now or datetime.now(KST)
     moments = [now]
     # The 23:30 NASDAQ open closes so late that only a boot after midnight can report it.
     if now.hour < 6:

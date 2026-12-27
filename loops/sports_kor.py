@@ -2,14 +2,10 @@ import logging
 from datetime import datetime, timedelta
 
 from config import KOR_NT_ESPN_ID, KOR_NT_ICS_URL, KST
-from utils import (
-    fetch_ics_bytes_cached,
-    find_lineup_window_match,
-    find_live_match,
-    find_next_event,
-    parse_events,
-)
+from loops.context import LoopContext
+from utils import failure_alert
 from utils.cards import ACCENT_KOR, Card, as_section
+from utils.db_storage import has_notification_key, mark_notification_sent
 from utils.espn_kor import (
     fetch_espn_summary,
     fetch_kor_results,
@@ -17,13 +13,20 @@ from utils.espn_kor import (
     parse_espn_events,
     parse_espn_lineup,
     parse_espn_result,
-    score_line as espn_score_line,
+    pop_missing_espn_names,
 )
+from utils.espn_kor import score_line as espn_score_line
 from utils.fotmob import ko_team_name
-from utils.ics import _has_event_within
-from utils.matchcentre_format import format_fotmob_result_card
-from utils.db_storage import has_notification_key, mark_notification_sent
 from utils.i18n import t as _t_i18n
+from utils.ics import (
+    _has_event_within,
+    fetch_ics_bytes_cached,
+    find_lineup_window_match,
+    find_live_match,
+    find_next_event,
+    parse_events,
+)
+from utils.matchcentre_format import format_fotmob_result_card
 from utils.spurs_live_format import (
     _LIVE_HOLD_TICKS,
     _RESULT_SETTLED_AFTER,
@@ -32,7 +35,7 @@ from utils.spurs_live_format import (
     _format_sub_group,
     _sub_group_key,
 )
-from loops.context import LoopContext
+from utils.tg_notify import notify_missing_ko_names
 
 logger = logging.getLogger(__name__)
 
@@ -116,21 +119,22 @@ async def _kor_live_tick() -> list[tuple[Card, str]]:
         _kor_live.over_uid, _kor_live.over_ticks = live["uid"], 0
     elif _kor_live.over_ticks > _LIVE_OVER_GRACE_TICKS:
         return _drain_kor_subs(flush=True)
-    from utils.failure_alert import record_failure, record_success
 
     found = await _kor_espn_event(live)
     if not found:
         if live["uid"] not in _kor_espn_warned:
             _kor_espn_warned.add(live["uid"])
             logger.warning("kor live: no ESPN event for %s", live["summary"])
-        record_failure(
+        failure_alert.record_failure(
             "KOR live events", after_s=10 * 60, detail=f"no ESPN event: {live['summary']}"
         )
         return []
     event_id, league = found
     summary = await fetch_espn_summary(event_id, league)
     if summary is None:
-        record_failure("KOR live events", after_s=2 * 60, detail=f"ESPN summary {event_id}")
+        failure_alert.record_failure(
+            "KOR live events", after_s=2 * 60, detail=f"ESPN summary {event_id}"
+        )
         misses = _kor_espn_misses.get(live["uid"], 0) + 1
         _kor_espn_misses[live["uid"]] = misses
         if misses >= 3:
@@ -138,7 +142,7 @@ async def _kor_live_tick() -> list[tuple[Card, str]]:
             _kor_espn_misses.pop(live["uid"], None)
         return []
     _kor_espn_misses.pop(live["uid"], None)
-    record_success("KOR live events")
+    failure_alert.record_success("KOR live events")
     events = parse_espn_events(summary)
     try:
         status = summary["header"]["competitions"][0]["status"]["type"]
@@ -226,8 +230,6 @@ _KOR_LINEUP_AHEAD = timedelta(minutes=75)
 
 
 async def _kor_lineup_check() -> tuple[Card, str] | None:
-    from utils.failure_alert import record_failure, record_success
-
     match = find_lineup_window_match(parse_events(await fetch_ics_bytes_cached(KOR_NT_ICS_URL)))
     if not match:
         return None
@@ -245,20 +247,17 @@ async def _kor_lineup_check() -> tuple[Card, str] | None:
         if summary:
             lineup = parse_espn_lineup(summary)
     if lineup:
-        record_success("KOR lineup")
+        failure_alert.record_success("KOR lineup")
         return _kor_lineup_card(lineup), key
     if now >= kickoff + timedelta(minutes=5):
         minutes_since = int((now - kickoff).total_seconds() // 60)
         detail = f"no ESPN XI {minutes_since}min after kickoff: {match['summary']}"
-        record_failure("KOR lineup", after_s=0, detail=detail[:120])
+        failure_alert.record_failure("KOR lineup", after_s=0, detail=detail[:120])
     return None
 
 
 async def _report_missing_ko_names() -> None:
     try:
-        from utils.espn_kor import pop_missing_espn_names
-        from utils.tg_notify import notify_missing_ko_names
-
         new = [
             (pid, name)
             for pid, name in sorted(pop_missing_espn_names())
@@ -273,7 +272,6 @@ async def _report_missing_ko_names() -> None:
 
 async def _kor_result_check() -> tuple[Card, str] | None:
     """The caller sends: a timeout that cancelled the send would leave the key claimed for good."""
-    from utils.failure_alert import record_failure, record_success
 
     try:
         ics = await fetch_ics_bytes_cached(KOR_NT_ICS_URL)
@@ -283,9 +281,9 @@ async def _kor_result_check() -> tuple[Card, str] | None:
         idle = False
     events = await fetch_kor_results(_RESULTS_IDLE_TTL_S if idle else None)
     if events is None:
-        record_failure("KOR result", after_s=60 * 60, detail="ESPN results")
+        failure_alert.record_failure("KOR result", after_s=60 * 60, detail="ESPN results")
         return
-    record_success("KOR result")
+    failure_alert.record_success("KOR result")
     now = datetime.now(KST)
     started = []
     malformed = 0
@@ -298,13 +296,13 @@ async def _kor_result_check() -> tuple[Card, str] | None:
         except (AttributeError, TypeError, KeyError, IndexError, ValueError):
             malformed += 1
     if malformed:
-        record_failure(
+        failure_alert.record_failure(
             "KOR result schedule",
             after_s=60 * 60,
             detail=f"{malformed}/{len(events)} ESPN events unreadable",
         )
     else:
-        record_success("KOR result schedule")
+        failure_alert.record_success("KOR result schedule")
     started = [s for s in started if s[0] <= now]
     if not started:
         return
@@ -317,14 +315,18 @@ async def _kor_result_check() -> tuple[Card, str] | None:
 
     summary = await fetch_espn_summary(event_id, league)
     if summary is None:
-        record_failure("KOR result summary", after_s=60 * 60, detail=f"ESPN summary {event_id}")
+        failure_alert.record_failure(
+            "KOR result summary", after_s=60 * 60, detail=f"ESPN summary {event_id}"
+        )
         return
-    record_success("KOR result summary")
+    failure_alert.record_success("KOR result summary")
     result = parse_espn_result(summary)
     if result is None:
-        record_failure("KOR result parse", after_s=60 * 60, detail=f"ESPN summary {event_id}")
+        failure_alert.record_failure(
+            "KOR result parse", after_s=60 * 60, detail=f"ESPN summary {event_id}"
+        )
         return
-    record_success("KOR result parse")
+    failure_alert.record_success("KOR result parse")
     extra_time = result["short"] in ("AET", "Pen")
     if now < kickoff + (_RESULT_SETTLED_AFTER_ET if extra_time else _RESULT_SETTLED_AFTER):
         return
@@ -333,11 +335,11 @@ async def _kor_result_check() -> tuple[Card, str] | None:
     counted = (home_goals, len(result["goals"]) - home_goals)
     scored = (result["hs"], result["as"])
     if counted != scored:
-        record_failure(
+        failure_alert.record_failure(
             "KOR result goals", after_s=0, detail=f"goal events {counted} vs score {scored}"
         )
     else:
-        record_success("KOR result goals")
+        failure_alert.record_success("KOR result goals")
 
     try:
         next_fx = find_next_event(parse_events(await fetch_ics_bytes_cached(KOR_NT_ICS_URL)))

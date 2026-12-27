@@ -3,19 +3,22 @@ import json
 import logging
 import math
 import time
-from datetime import date, datetime, timedelta as _td
+from datetime import date, datetime
+from datetime import timedelta as _td
 
-from utils.failure_alert import record_failure, record_success
-from utils.http_session import T_NORMAL, get_session as _get_session
+from config import KST
+from utils.cache import TTLCache
 from utils.database import get_db
+from utils.failure_alert import record_failure, record_success
+from utils.http_session import T_NORMAL
+from utils.http_session import get_session as _get_session
+from utils.rate_limit import WindowRateLimiter
 
 logger = logging.getLogger(__name__)
 
 PUBG_API_BASE = "https://api.pubg.com/shards/steam"
 
 PUBG_API_ERROR: object = object()
-from utils.cache import TTLCache
-from utils.rate_limit import WindowRateLimiter
 
 PUBG_MAX_SUBS = 2
 
@@ -424,7 +427,6 @@ async def fetch_pubg_unreported_matches(
     account_id: str, api_key: str, cutoff: "datetime | None"
 ) -> tuple[list, str | None]:
     """Matches after cutoff, or the last two played days without one, and the last played MM/DD."""
-    from config import KST
 
     match_ids = await fetch_pubg_recent_match_ids(account_id, api_key, limit=40)
     if match_ids is None:

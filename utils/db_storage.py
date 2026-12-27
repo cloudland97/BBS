@@ -1,8 +1,9 @@
 import re
 from datetime import datetime, timedelta, timezone
 
-from utils.database import get_db, init_db
+from config import KST
 from utils.cache import TTLKeyCache
+from utils.database import get_db, init_db
 
 _ISO_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:[+-]\d{2}:\d{2}|Z)?")
 _DATE_PREFIX_RE = re.compile(r"^\d{4}-\d{2}-\d{2}")
@@ -136,7 +137,6 @@ def prune_dated_notification_keys() -> int:
     """Delete match keys 7+ days past kickoff and market day keys over 2 days old; return the count.
 
     Undated keys (rate_*) stay: dropping one would re-send its alert."""
-    from config import KST
 
     event_cutoff = datetime.now(timezone.utc) - timedelta(days=7)
     day_cutoff = (datetime.now(KST) - timedelta(days=2)).strftime("%Y-%m-%d")

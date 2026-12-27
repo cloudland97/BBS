@@ -2,8 +2,10 @@ import logging
 
 import aiohttp
 
+from utils import failure_alert
 from utils.cache import SingleFlight, TTLCache
-from utils.http_session import T_NORMAL, get_session as _get_session
+from utils.http_session import T_NORMAL
+from utils.http_session import get_session as _get_session
 
 logger = logging.getLogger(__name__)
 
@@ -63,23 +65,23 @@ async def _fetch_treasury_uncached() -> dict:
             "eth": None,
         }
 
-    from utils.failure_alert import record_failure, record_success
-
     if btc_list is None:
-        record_failure("CoinGecko treasury", after_s=60 * 60, detail="public_treasury fetch failed")
+        failure_alert.record_failure(
+            "CoinGecko treasury", after_s=60 * 60, detail="public_treasury fetch failed"
+        )
         stale = _treasury_cache.get_stale(max_age=24 * 3600)
         return stale if stale is not None else output
 
     missing = [v["display_name"] for v in output.values() if v["btc"] is None]
     if not btc_list:
-        record_failure(
+        failure_alert.record_failure(
             "CoinGecko treasury", after_s=60 * 60, detail="response missing 'companies' list"
         )
     elif missing:
-        record_failure(
+        failure_alert.record_failure(
             "CoinGecko treasury", after_s=60 * 60, detail=f"not in list: {', '.join(missing)}"
         )
     else:
-        record_success("CoinGecko treasury")
+        failure_alert.record_success("CoinGecko treasury")
     _treasury_cache.set(output)
     return output

@@ -7,6 +7,7 @@ from config import KOR_NT_ESPN_ID
 from utils.cache import TTLKeyCache
 from utils.fotmob import ko_team_name
 from utils.http_session import T_FAST, T_NORMAL, get_session
+from utils.i18n import t as _t
 
 logger = logging.getLogger(__name__)
 
@@ -34,8 +35,6 @@ _COMP_KEYS = (
 
 
 def ko_competition(name: str) -> str:
-    from utils.i18n import t as _t
-
     for needle, key in _COMP_KEYS:
         if needle in name:
             return _t(key)

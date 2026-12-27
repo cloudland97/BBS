@@ -1,8 +1,8 @@
 import logging
 
 from utils.cards import ACCENT_SPURS, Card, as_section
-from utils.fotmob import ko_player_name, ko_team_name
 from utils.formatters import next_fixture_line, result_card
+from utils.fotmob import ko_player_name, ko_team_name
 from utils.i18n import t as _t
 
 logger = logging.getLogger(__name__)

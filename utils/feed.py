@@ -4,14 +4,10 @@ from datetime import datetime
 import discord
 
 from config import KST
+from utils.feed_format import build_feed_container
 from utils.i18n import t as _t
 from utils.ui_helpers import BotLayoutView
-
-from utils.feed_fetch import collect_feed_data
-from utils.feed_format import (
-    _fmt_morning,
-    build_feed_container,
-)
+from utils.util_views import BBSView, open_subscribe_panel
 
 logger = logging.getLogger(__name__)
 
@@ -29,8 +25,6 @@ class _FeedButtons(discord.ui.ActionRow):
         except (discord.NotFound, discord.HTTPException):
             return
         try:
-            from utils.util_views import BBSView
-
             await interaction.followup.send(view=BBSView(), ephemeral=True)
         except Exception:
             logger.exception("FeedView btn_commands error")
@@ -47,8 +41,6 @@ class _FeedButtons(discord.ui.ActionRow):
         except (discord.NotFound, discord.HTTPException):
             return
         try:
-            from utils.util_views import open_subscribe_panel
-
             await open_subscribe_panel(interaction)
         except Exception:
             logger.exception("FeedView btn_subscribe error")
@@ -62,10 +54,3 @@ class FeedView(BotLayoutView):
             self.add_item(row)
         else:
             self.add_item(build_feed_container(data, now or datetime.now(KST), row))
-
-
-__all__ = [
-    "collect_feed_data",
-    "build_feed_container",
-    "FeedView",
-]

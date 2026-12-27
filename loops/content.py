@@ -6,7 +6,6 @@ from datetime import datetime
 
 import aiohttp
 import discord
-
 from discord.ext import tasks
 
 from config import (
@@ -16,23 +15,6 @@ from config import (
     MORNING_ALERT_MINUTE,
     MORNING_CATCHUP_UNTIL_HM,
 )
-from utils import (
-    collect_feed_data,
-    fetch_morning_briefing,
-    format_morning_message,
-    FeedView,
-    get_all_morning_subscribers,
-    get_guild_channel_id,
-    get_guild_feed_message,
-    set_guild_feed_message,
-)
-from utils import failure_alert
-from utils.market_fetch import fetch_market_data
-from utils.db_storage import clear_notification_sent, mark_notification_sent
-from utils.ark_fetch import ark_averages_empty, warm_ark_panel_data
-from utils.market_views import warm_click_stores
-from utils.decorators import loop_error_handler
-from utils.tasks import fire_and_forget
 from loops.context import (
     LoopContext,
     alert_window_ok,
@@ -42,8 +24,26 @@ from loops.context import (
     discord_up,
     within_catchup_horizon,
 )
-from utils.storage import load_guild_settings
-from utils import today_schedule
+from utils import failure_alert, today_schedule
+from utils.ark_fetch import ark_averages_empty, warm_ark_panel_data
+from utils.db_storage import (
+    clear_notification_sent,
+    get_guild_channel_id,
+    get_guild_feed_message,
+    load_guild_settings,
+    mark_notification_sent,
+    set_guild_feed_message,
+)
+from utils.decorators import loop_error_handler
+from utils.feed import FeedView
+from utils.feed_fetch import collect_feed_data
+from utils.loop_registry import get_definition, register
+from utils.market_fetch import fetch_market_data
+from utils.market_views import warm_click_stores
+from utils.morning_fetch import fetch_morning_briefing
+from utils.morning_format import format_morning_message
+from utils.morning_subscribers import get_all_morning_subscribers
+from utils.tasks import fire_and_forget
 
 logger = logging.getLogger(__name__)
 
@@ -60,8 +60,6 @@ def setup(ctx: "LoopContext") -> None:
     global _ctx, _morning_catchup_armed
     _ctx = ctx
     _morning_catchup_armed = True
-
-    from utils.loop_registry import register, get_definition
 
     register(morning_loop, get_definition("morning_loop"))
     register(feed_loop, get_definition("feed_loop"))

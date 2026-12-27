@@ -16,6 +16,8 @@ from typing import TYPE_CHECKING
 import aiohttp
 import discord
 
+from config import KST
+from utils import tg_notify
 from utils.database import get_db
 
 if TYPE_CHECKING:
@@ -79,8 +81,6 @@ _quiet_cache: dict[int, tuple[int, int, str]] | None = None
 
 
 def _now_kst() -> datetime:
-    from config import KST
-
     return datetime.now(KST)
 
 
@@ -328,9 +328,6 @@ def _write_fanout_marker(path: Path, state: dict) -> None:
 
 
 async def report_interrupted_fanouts() -> int:
-    from config import KST
-    from utils.tg_notify import _send
-
     if not _FANOUT_DIR.is_dir():
         return 0
     reported = 0
@@ -354,7 +351,7 @@ async def report_interrupted_fanouts() -> int:
             f"(started {started})"
         )
         logger.warning("%s", text)
-        if not await _send(text):
+        if not await tg_notify._send(text):
             continue
         try:
             path.unlink()

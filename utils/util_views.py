@@ -3,9 +3,13 @@ from collections.abc import Awaitable, Callable
 
 import discord
 
-from utils.cards import ACCENT_PANEL
+from config import PUBG_API_KEY
+from utils.cards import ACCENT_PANEL, auto_close, close_later, send_card
 from utils.i18n import t as _t
+from utils.pubg import handle_pubg_error
+from utils.pubg_format import fetch_and_format_pubg
 from utils.pubg_modal import PUBG_NICK_RE, BasePubgModal
+from utils.tasks import fire_and_forget
 from utils.ui_helpers import BotLayoutView, _interaction_gate, reply_expired
 from utils.util_presenters import build_bbs_content, get_category_commands
 
@@ -62,8 +66,6 @@ class BBSButton(
         if message is None or message.flags.ephemeral:
             await _run_command(self.key, interaction, interaction.user.id)
             return
-        from utils.cards import auto_close, close_later
-        from utils.tasks import fire_and_forget
 
         sent: list = []
         token = auto_close.set(sent)
@@ -162,10 +164,6 @@ class PubgNicknameModal(BasePubgModal):
             return
         await interaction.response.defer(thinking=True, ephemeral=True)
         try:
-            from config import PUBG_API_KEY
-            from utils.cards import send_card
-            from utils.pubg import fetch_and_format_pubg, handle_pubg_error
-
             error_type, card = await fetch_and_format_pubg(nick, PUBG_API_KEY)
             if await handle_pubg_error(interaction, error_type):
                 return

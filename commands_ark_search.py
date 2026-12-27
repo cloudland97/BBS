@@ -2,18 +2,17 @@ import logging
 
 import discord
 
-from utils.ui_helpers import owner_check, BotModal
+from utils.ark_fetch import fetch_ark_ticker_trades
+from utils.ark_format import format_ark_ticker_message
 from utils.delivery import send_long as _send_long
-from utils.market_views import PagerView
 from utils.i18n import t as _t
+from utils.market_views import PagerView
+from utils.ui_helpers import BotModal, owner_check
 
 logger = logging.getLogger(__name__)
 
 
 async def _send_ark_ticker_result(followup, user_id: int, ticker: str) -> None:
-    from utils import fetch_ark_ticker_trades
-    from utils.ark_format import format_ark_ticker_message
-
     trades = await fetch_ark_ticker_trades(ticker)
     if trades is None:
         await followup.send(_t("ark_source_down"), ephemeral=True)
@@ -29,10 +28,7 @@ async def _send_ark_ticker_result(followup, user_id: int, ticker: str) -> None:
 
 
 def _ticker_page_view(user_id: int, ticker: str, trades: list, page: int) -> PagerView:
-
     async def send(interaction: discord.Interaction, _user_id: int) -> None:
-        from utils.ark_format import format_ark_ticker_message
-
         msg, has_more = format_ark_ticker_message(trades, ticker, page=page)
         await _send_long(interaction.followup, msg, ephemeral=True)
         if has_more:
@@ -72,7 +68,6 @@ class _ArkTickerSearchModal(BotModal, title="ARK Ticker Search"):
 
 
 def ark_ticker_rows(user_id: int, tickers: list[tuple[str, str]]) -> list[discord.ui.ActionRow]:
-
     async def select_callback(interaction: discord.Interaction):
         if not await owner_check(interaction, user_id):
             return

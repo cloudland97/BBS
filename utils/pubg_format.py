@@ -8,8 +8,8 @@ from utils.pubg_fetch import (
     PUBG_API_ERROR,
     fetch_pubg_match_participant,
     fetch_pubg_player,
-    pubg_wait_seconds,
     fetch_pubg_season_stats,
+    pubg_wait_seconds,
 )
 
 

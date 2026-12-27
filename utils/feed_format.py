@@ -5,15 +5,18 @@ from datetime import datetime, timedelta
 import discord
 
 from config import ET, KST
-
+from utils import failure_alert
 from utils.ark_format import _merged_day_trades
 from utils.ark_names import ark_name_ko
 from utils.cards import ACCENT_PANEL, Card, card_container, heading
 from utils.contracts import CoinQuote, ExrateData, MarketQuote, MorningAir, MorningWeather
 from utils.formatters import abbrev_count, as_number
 from utils.i18n import t as _t
+from utils.ics import plain_match_title
 from utils.market_assets import EXRATE_ARROW, EXRATE_SPEC
 from utils.market_format import krw_per_don_from_usd_oz, mstr_avg_ok
+from utils.morning_format import _kma_icon, _wmo_icon
+from utils.util_views import _bbs_button
 
 logger = logging.getLogger(__name__)
 
@@ -78,7 +81,6 @@ def _city_cells(label: str, sky: str | None, aq: dict | None) -> tuple[str | Non
 def _intl_sky(wx: dict | None) -> str | None:
     if not wx:
         return None
-    from utils.morning_format import _wmo_icon
 
     return f"{_wmo_icon(wx.get('wcode'))} {_fmt_temp(wx.get('tmax'))}/{_fmt_temp(wx.get('tmin'))}"
 
@@ -89,8 +91,6 @@ def _fmt_morning(data) -> str:
     wx: MorningWeather | None = data.get("wx")
     seoul_sky = None
     if wx:
-        from utils.morning_format import _kma_icon
-
         seoul_sky = f"{_kma_icon(wx.get('sky'), wx.get('day_pty'))} {_fmt_daily_temps(wx)}"
     aq: MorningAir | None = data.get("aq")
     cells = [
@@ -264,8 +264,6 @@ def _when(start: datetime, now: datetime) -> str:
 
 
 def _match_title(summary: str) -> str:
-    from utils.ics import plain_match_title
-
     title = plain_match_title(summary)
     sides = title.split(" - ")
     return " vs ".join(sides) if len(sides) == 2 else title
@@ -373,8 +371,6 @@ def _last_good(name: str) -> str:
 
 
 def _safe(fn, *args) -> str:
-    from utils import failure_alert
-
     name = fn.__name__
     try:
         result = fn(*args)
@@ -395,8 +391,6 @@ def _safe(fn, *args) -> str:
 def build_feed_container(
     data: dict, now: datetime, footer: discord.ui.ActionRow
 ) -> discord.ui.Container:
-    from utils.util_views import _bbs_button
-
     def _panel_button(key: str, label_key: str, emoji: str) -> discord.ui.Item:
         return _bbs_button("cmd", key, _t(label_key), discord.ButtonStyle.secondary, emoji)
 

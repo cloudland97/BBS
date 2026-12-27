@@ -2,18 +2,19 @@ import logging
 import re
 import time
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING
 
 import aiohttp
 from icalendar import Calendar
 
 from config import ICS_CACHE_TTL, KOR_NT_ICS_URL, KST
+from utils import failure_alert, http_session
 from utils.cache import SingleFlight, TTLKeyCache
+from utils.cards import Card
 from utils.f1_format import _f1_match, f1_gp_name
+from utils.fotmob import ko_team_name
+from utils.i18n import t as _t
+from utils.i18n import weekday_ko
 from utils.tasks import fire_and_forget
-
-if TYPE_CHECKING:
-    from utils.cards import Card
 
 logger = logging.getLogger(__name__)
 
@@ -56,9 +57,7 @@ _TEAM_SHORT = {
 
 
 async def fetch_ics_bytes(url: str, session: aiohttp.ClientSession | None = None) -> bytes:
-    from utils.http_session import get_session
-
-    s = session or get_session()
+    s = session or http_session.get_session()
     timeout = _F1_ICS_TIMEOUT if "f1" in url.lower() else _ICS_TIMEOUT
     async with s.get(url, timeout=timeout) as r:
         r.raise_for_status()
@@ -78,8 +77,6 @@ async def fetch_ics_bytes_cached(url: str, *, max_stale_s: float | None = None) 
 
 
 async def _fetch_ics_uncached(url: str) -> bytes:
-    from utils.failure_alert import record_failure, record_success
-
     if "f1" in url.lower():
         label = "F1 calendar (ICS)"
     elif url == KOR_NT_ICS_URL:
@@ -96,7 +93,7 @@ async def _fetch_ics_uncached(url: str) -> bytes:
         # ICS URLs is a private subscription link.
         status = getattr(e, "status", "")
         detail = f"{type(e).__name__} {status}".strip() if status else type(e).__name__
-        record_failure(label, after_s=2 * 5 * 60, detail=detail[:120])
+        failure_alert.record_failure(label, after_s=2 * 5 * 60, detail=detail[:120])
         last = _ics_last_good.get(url)
         if last is not None and time.monotonic() - last[0] <= _ICS_LAST_GOOD_MAX_AGE:
             logger.warning("%s fetch failed (%s), serving last good copy", label, detail)
@@ -111,10 +108,10 @@ async def _fetch_ics_uncached(url: str) -> bytes:
     else:
         detail = "0 timed VEVENTs"
     if timed:
-        record_success(label)
+        failure_alert.record_success(label)
         _ics_last_good[url] = (time.monotonic(), data)
     else:
-        record_failure(label, after_s=5 * 60, detail=detail)
+        failure_alert.record_failure(label, after_s=5 * 60, detail=detail)
         last = _ics_last_good.get(url)
         if last is not None and time.monotonic() - last[0] <= _ICS_LAST_GOOD_MAX_AGE:
             logger.warning("%s body unusable (%s), serving last good copy", label, detail)
@@ -233,8 +230,6 @@ _SIDE = re.compile(r"^(\W*)(.*?)\s*(\(\d+\s*-\s*\d+\))?\s*$")
 
 
 def ko_match_title(summary: str) -> str:
-    from utils.fotmob import ko_team_name
-
     sides = _MATCH_SPLIT.split(summary.strip())
     if len(sides) != 2:
         return summary
@@ -254,8 +249,6 @@ def plain_match_title(summary: str) -> str:
 
 
 def venue_line(match: str, location: str) -> str:
-    from utils.i18n import t as _t
-
     if not location:
         return ""
     parts = [p.strip() for p in location.split(",") if p.strip()]
@@ -267,10 +260,7 @@ def venue_line(match: str, location: str) -> str:
     return f"\U0001f3df {venue} · " + _t("venue_home").format(team=home)
 
 
-def notify_card(prefix: str, title: str, ev, sections: list[str], accent: int) -> "Card":
-    from utils.cards import Card
-    from utils.i18n import t as _t, weekday_ko
-
+def notify_card(prefix: str, title: str, ev, sections: list[str], accent: int) -> Card:
     start = ev["start_kst"]
     when = start.strftime(f"%m/%d ({weekday_ko(start)}) %H:%M")
     match = re.sub(r"^\W+", "", ev["summary"])

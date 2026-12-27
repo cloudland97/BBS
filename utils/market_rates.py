@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 import aiohttp
 
 from config import BOK_API_KEY, KST, USER_AGENT
+from utils import failure_alert
 from utils.cache import TTLKeyCache
 from utils.db_storage import latest_notification_key
 from utils.http_session import T_FAST, get_session
@@ -89,7 +90,6 @@ async def _fetch_fed_rate_from_fomc() -> tuple[float, float, str] | None:
         return cached
 
     calendar_url = f"{_FED_BASE}/monetarypolicy/fomccalendars.htm"
-    from utils.failure_alert import record_failure, record_success
 
     # Fetch errors are aggregated into one "Fed rate" failure per pass (see finally).
     fetch_errors: list[str] = []
@@ -118,7 +118,7 @@ async def _fetch_fed_rate_from_fomc() -> tuple[float, float, str] | None:
         )
         if len(date_codes) < 2:
             if "meeting calendar" in html.lower():
-                record_failure(
+                failure_alert.record_failure(
                     "Fed rate parse", after_s=10 * 60, detail=f"{len(date_codes)} release links"
                 )
             else:
@@ -139,7 +139,7 @@ async def _fetch_fed_rate_from_fomc() -> tuple[float, float, str] | None:
                     return None
                 upper = _fomc_statement_upper(text)
                 if upper is None:
-                    record_failure(
+                    failure_alert.record_failure(
                         "Fed rate parse", after_s=10 * 60, detail=f"no rate in release {code}"
                     )
                     return None
@@ -154,9 +154,11 @@ async def _fetch_fed_rate_from_fomc() -> tuple[float, float, str] | None:
 
         result = _accept_rate("fed", "Fed", cur_rate, prev_rate, cur_date)
         if result is None:
-            record_failure("Fed rate parse", after_s=10 * 60, detail=f"sanity reject {cur_rate}")
+            failure_alert.record_failure(
+                "Fed rate parse", after_s=10 * 60, detail=f"sanity reject {cur_rate}"
+            )
         else:
-            record_success("Fed rate parse")
+            failure_alert.record_success("Fed rate parse")
         return result
     except Exception as e:
         logger.warning("FOMC page fetch failed: %s %s", type(e).__name__, e)
@@ -164,9 +166,9 @@ async def _fetch_fed_rate_from_fomc() -> tuple[float, float, str] | None:
         return None
     finally:
         if fetch_errors:
-            record_failure("Fed rate", after_s=20 * 60, detail=fetch_errors[0])
+            failure_alert.record_failure("Fed rate", after_s=20 * 60, detail=fetch_errors[0])
         else:
-            record_success("Fed rate")
+            failure_alert.record_success("Fed rate")
 
 
 def _accept_rate(
@@ -217,7 +219,6 @@ async def _fetch_bok_rate_from_web() -> tuple[float, float, str] | None:
         return cached
 
     url = "https://www.bok.or.kr/eng/singl/baseRate/progress.do?dataSeCd=01&menuNo=400016"
-    from utils.failure_alert import record_failure, record_success
 
     try:
         session = get_session()
@@ -230,7 +231,7 @@ async def _fetch_bok_rate_from_web() -> tuple[float, float, str] | None:
         pairs = re.findall(r'\["(\d{4}/\d{2}/\d{2})[^"]*",\s*([\d.]+)\]', html_nc)
         if len(pairs) < 2:
             if "base rate" in html.lower():
-                record_failure(
+                failure_alert.record_failure(
                     "BOK rate parse", after_s=10 * 60, detail=f"web: {len(pairs)} chart points"
                 )
         else:
@@ -245,12 +246,12 @@ async def _fetch_bok_rate_from_web() -> tuple[float, float, str] | None:
 
             result = _accept_rate("bok", "BOK", cur_rate, prev_rate, dt)
             if result is None:
-                record_failure(
+                failure_alert.record_failure(
                     "BOK rate parse", after_s=10 * 60, detail=f"web: sanity reject {cur_rate}"
                 )
             else:
-                record_success("BOK rate parse")
-                record_success("BOK rate")
+                failure_alert.record_success("BOK rate parse")
+                failure_alert.record_success("BOK rate")
                 return result
     except Exception as e:
         logger.warning("BOK web page fetch failed: %s %s", type(e).__name__, e)
@@ -281,18 +282,20 @@ async def _fetch_bok_rate_from_web() -> tuple[float, float, str] | None:
                 result = _accept_rate("bok", "ECOS BOK", cur_rate, prev_rate, date_label)
                 if result:
                     logger.info("ECOS API BOK rate collected: %.2f%% (%s)", cur_rate, date_label)
-                    record_success("ECOS BOK parse")
-                    record_success("BOK rate")
+                    failure_alert.record_success("ECOS BOK parse")
+                    failure_alert.record_success("BOK rate")
                     return result
-                record_failure(
+                failure_alert.record_failure(
                     "ECOS BOK parse", after_s=10 * 60, detail=f"ECOS: sanity reject {cur_rate}"
                 )
             else:
-                record_failure("ECOS BOK parse", after_s=10 * 60, detail="ECOS: 200 with no rows")
+                failure_alert.record_failure(
+                    "ECOS BOK parse", after_s=10 * 60, detail="ECOS: 200 with no rows"
+                )
         except Exception as e:
             logger.warning("ECOS API BOK rate fetch failed: %s %s", type(e).__name__, e)
 
-    record_failure(
+    failure_alert.record_failure(
         "BOK rate",
         after_s=20 * 60,
         detail="web and ECOS both failed" if BOK_API_KEY else "web failed, BOK_API_KEY unset",

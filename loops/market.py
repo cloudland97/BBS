@@ -14,17 +14,40 @@ from config import (
     KOSPI_CLOSE_CATCHUP_UNTIL_HM,
     KST,
 )
-from utils import (
-    ark_card,
-    fetch_ark_trades,
-    fetch_market_data,
-    get_ark_subscribers,
-    get_market_subscribers_for_time,
+from loops.context import (
+    LoopContext,
+    alert_window_release,
+    clear_zero_delivery,
+    deliver_or_release,
+    discord_up,
+    within_catchup_horizon,
+    within_window,
 )
-from utils.ark_fetch import check_arkfunds_health, _ark_trades_cache
+from utils import ark_fetch, failure_alert, market_presenters, market_rates
+from utils.ark_fetch import (
+    _ark_trades_cache,
+    check_arkfunds_health,
+    fetch_ark_trades,
+    get_ark_subscribers,
+)
+from utils.ark_format import (
+    _merged_day_trades,
+    ark_card,
+    ark_weekly_card,
+    weekly_card_tickers,
+    weekly_top_buy_tickers,
+)
+from utils.ark_names import unknown_ark_tickers
 from utils.cards import ACCENT_MARKET, Card
+from utils.db_storage import (
+    has_notification_key,
+    mark_notification_sent,
+    notification_keys_with_prefix,
+)
+from utils.decorators import loop_error_handler
+from utils.delivery import send_dms_file
 from utils.i18n import t as _t
-from utils.market_format import build_market_card
+from utils.loop_registry import get_definition, previous_scheduled_run, register
 from utils.market_calendar import (
     get_nasdaq_close_kst,
     get_nasdaq_open_kst,
@@ -35,24 +58,16 @@ from utils.market_calendar import (
     krx_session,
     refresh_krx_holidays,
 )
+from utils.market_fetch import (
+    fetch_market_data,
+    fetch_yf_history,
+    get_market_subscribers_for_time,
+    pin_history_to_quote,
+)
+from utils.market_format import build_market_card, generate_market_chart
 from utils.market_rates import _RATE_KEY_RE, _last_recorded_rate
 from utils.tasks import fire_and_forget
-
-from utils.db_storage import (
-    has_notification_key,
-    mark_notification_sent,
-    notification_keys_with_prefix,
-)
-from utils.decorators import loop_error_handler
-from loops.context import (
-    LoopContext,
-    alert_window_release,
-    clear_zero_delivery,
-    deliver_or_release,
-    discord_up,
-    within_catchup_horizon,
-    within_window,
-)
+from utils.tg_notify import notify_missing_ark_names
 
 _ARK_LOOP_TIMEOUT_SEC = 180
 _ARK_SEND_WATCHDOG_SEC = 900
@@ -66,8 +81,6 @@ _ctx: "LoopContext | None" = None
 def setup(ctx: "LoopContext") -> None:
     global _ctx
     _ctx = ctx
-
-    from utils.loop_registry import register, get_definition
 
     register(market_loop, get_definition("market_loop"))
     register(ark_loop, get_definition("ark_loop"))
@@ -125,10 +138,6 @@ _CLOSE_CHARTS = {
 
 async def _send_close_chart(symbol: str, name: str, data: dict, uids: list[int]) -> None:
     try:
-        from utils import fetch_yf_history, generate_market_chart
-        from utils.delivery import send_dms_file
-        from utils.market_fetch import pin_history_to_quote
-
         history = await fetch_yf_history(symbol, "1mo", "1d")
         buf = None
         if history:
@@ -251,9 +260,8 @@ async def market_loop():
             data = await fetch_market_data(fresh=True)
             time_type = "kr" if label_key in (_OPEN_LABEL, _CLOSE_LABEL) else "us"
             uids = get_market_subscribers_for_time(time_type)
-            from utils.market_presenters import fetch_market_extras
 
-            treasury = await fetch_market_extras(budget=_EXTRAS_BUDGET_S)
+            treasury = await market_presenters.fetch_market_extras(budget=_EXTRAS_BUDGET_S)
             result = await deliver_or_release(
                 _ctx,
                 category="market",
@@ -313,8 +321,6 @@ async def ark_loop():
         logger.info("ark_loop: a previous run is still retrying, skip")
         return
 
-    from utils.failure_alert import record_failure, record_success
-
     _ark_running = True
     slot = _ark_slot_date()
     try:
@@ -331,12 +337,12 @@ async def ark_loop():
                 logger.error("ark_loop attempt failed: %s %s", type(e).__name__, e)
                 ok = False
             if ok:
-                record_success("ARK trades")
+                failure_alert.record_success("ARK trades")
                 return
             now = datetime.now(KST)
             next_try = (now + timedelta(hours=1)).replace(minute=0, second=0, microsecond=0)
             if next_try.date() != now.date() or next_try.hour > _ARK_RETRY_LAST_HOUR:
-                record_failure(
+                failure_alert.record_failure(
                     "ARK trades", after_s=0, detail=f"no ARK DM by {now:%H:%M} KST, gave up"
                 )
                 return
@@ -347,8 +353,6 @@ async def ark_loop():
 
 
 def _ark_slot() -> datetime:
-    from utils.loop_registry import get_definition, previous_scheduled_run
-
     hm = get_definition("ark_loop").daily_at or "20:00"
     # The lead keeps a scheduled fire that wakes a moment before 20:00 on its own day.
     return previous_scheduled_run(datetime.now(KST) + timedelta(minutes=10), hm)
@@ -360,9 +364,6 @@ def _ark_slot_date() -> _date:
 
 async def _report_missing_ark_names(tickers: list[str]) -> None:
     try:
-        from utils.ark_names import unknown_ark_tickers
-        from utils.tg_notify import notify_missing_ark_names
-
         new = [
             t
             for t in unknown_ark_tickers(tickers)
@@ -376,8 +377,6 @@ async def _report_missing_ark_names(tickers: list[str]) -> None:
 
 
 async def _deliver_ark_day(data: dict, trade_date: str) -> bool:
-    from utils.ark_format import _merged_day_trades
-
     await _report_missing_ark_names(
         [
             t[0]
@@ -410,9 +409,6 @@ async def _deliver_ark_day(data: dict, trade_date: str) -> bool:
 
 
 async def _ark_fetch_phase() -> "tuple[bool | None, list[tuple[dict, str]], bool]":
-    from utils.ark_fetch import _fetch_ark_raw, _fetch_trade_prices, wait_for_first_averages
-    from utils.db_storage import has_notification_key
-
     _ark_trades_cache.clear()
 
     if not await check_arkfunds_health(force=True):
@@ -438,7 +434,7 @@ async def _ark_fetch_phase() -> "tuple[bool | None, list[tuple[dict, str]], bool
 
     if datetime.now(KST) - _ark_slot() > timedelta(minutes=5):
         # Only a run that is already late (a catch-up after a restart) may wait for averages.
-        await wait_for_first_averages(data, 20)
+        await ark_fetch.wait_for_first_averages(data, 20)
 
     gap = [
         d.isoformat()
@@ -448,7 +444,7 @@ async def _ark_fetch_phase() -> "tuple[bool | None, list[tuple[dict, str]], bool
     ok = True
     sends: list[tuple[dict, str]] = []
     if gap:
-        older = await _fetch_ark_raw(
+        older = await ark_fetch._fetch_ark_raw(
             lookback_days=7, date_selector=lambda ds: sorted(d for d in ds if d in gap)
         )
         # The second fetch can lose a day that only cathiesark has; the hourly retry gets it.
@@ -456,7 +452,7 @@ async def _ark_fetch_phase() -> "tuple[bool | None, list[tuple[dict, str]], bool
         if older.get("failed") or lost:
             ok = False
         for trade_date in older.get("dates", []):
-            prices = await _fetch_trade_prices(older["by_etf"], [trade_date])
+            prices = await ark_fetch._fetch_trade_prices(older["by_etf"], [trade_date])
             day = {**data, "dates": [trade_date], "by_etf": older["by_etf"], "trade_prices": prices}
             sends.append((day, trade_date))
 
@@ -465,24 +461,19 @@ async def _ark_fetch_phase() -> "tuple[bool | None, list[tuple[dict, str]], bool
 
 
 async def _ark_weekly_fetch(monday: str, friday: str) -> "tuple[dict, dict] | None":
-    from utils.ark_fetch import _fetch_ark_raw, _fetch_trade_prices
-
-    raw = await _fetch_ark_raw(
+    raw = await ark_fetch._fetch_ark_raw(
         lookback_days=8,
         date_selector=lambda ds: sorted(d for d in ds if monday <= d <= friday),
     )
     if raw.get("failed"):
         return None
-    prices = await _fetch_trade_prices(raw["by_etf"], raw["dates"]) if raw.get("dates") else {}
+    prices = (
+        await ark_fetch._fetch_trade_prices(raw["by_etf"], raw["dates"]) if raw.get("dates") else {}
+    )
     return raw, prices
 
 
 async def _ark_weekly(sunday: _date) -> bool:
-    from utils.ark_fetch import fetch_latest_closes
-    from utils.ark_format import ark_weekly_card, weekly_card_tickers, weekly_top_buy_tickers
-    from utils.db_storage import has_notification_key
-    from utils.market_calendar import is_nasdaq_trading_day
-
     monday = sunday - timedelta(days=6)
     friday = sunday - timedelta(days=2)
     key = "weekly:" + monday.isoformat()
@@ -510,7 +501,8 @@ async def _ark_weekly(sunday: _date) -> bool:
     latest: dict | None = None
     try:
         latest = await asyncio.wait_for(
-            fetch_latest_closes(weekly_top_buy_tickers(raw["by_etf"], dates, prices)), timeout=8
+            ark_fetch.fetch_latest_closes(weekly_top_buy_tickers(raw["by_etf"], dates, prices)),
+            timeout=8,
         )
     except Exception as e:
         logger.warning("ark weekly: latest closes unavailable, no scorecard: %s", type(e).__name__)
@@ -543,12 +535,13 @@ async def _ark_loop_body(slot: _date) -> bool:
         final, sends, ok = await asyncio.wait_for(_ark_fetch_phase(), timeout=_ARK_LOOP_TIMEOUT_SEC)
         if final is not None:
             return final
-    from utils.failure_alert import record_failure, record_success
 
     # A watchdog, not a timeout: cancelling a send would leave its claimed dedupe key behind.
     watchdog = asyncio.get_running_loop().call_later(
         _ARK_SEND_WATCHDOG_SEC,
-        lambda: record_failure("ARK DM fan-out", after_s=0, detail="sends running 15+ min"),
+        lambda: failure_alert.record_failure(
+            "ARK DM fan-out", after_s=0, detail="sends running 15+ min"
+        ),
     )
     try:
         for day, trade_date in sends:
@@ -557,7 +550,7 @@ async def _ark_loop_body(slot: _date) -> bool:
             ok = await _ark_weekly(slot) and ok
     finally:
         watchdog.cancel()
-    record_success("ARK DM fan-out")
+    failure_alert.record_success("ARK DM fan-out")
     return ok
 
 
@@ -667,24 +660,24 @@ async def rate_alert_loop():
         return
     now = datetime.now(KST)
 
-    from utils.market_rates import (
-        _fetch_bok_rate_from_web,
-        _fetch_fed_rate_from_fomc,
-        _rate_cache,
-    )
-
     sources = (
-        ("bok", "rate_alert_bok", "kr", BOK_MEETINGS, _fetch_bok_rate_from_web, now.date()),
+        (
+            "bok",
+            "rate_alert_bok",
+            "kr",
+            BOK_MEETINGS,
+            market_rates._fetch_bok_rate_from_web,
+            now.date(),
+        ),
         (
             "fed",
             "rate_alert_fed",
             "us",
             FED_MEETINGS,
-            _fetch_fed_rate_from_fomc,
+            market_rates._fetch_fed_rate_from_fomc,
             datetime.now(ET).date(),
         ),
     )
-    from utils.failure_alert import record_failure, record_success
 
     for key, label_key, time_type, meetings, fetcher, today in sources:
         mono = time.monotonic()
@@ -694,13 +687,15 @@ async def rate_alert_loop():
         # slow and the market card loses its "next meeting" tag.
         list_source = f"{key.upper()} meeting list"
         if max(meetings) < today:
-            record_failure(list_source, after_s=0, detail=_t("tg_detail_meeting_list_empty"))
+            failure_alert.record_failure(
+                list_source, after_s=0, detail=_t("tg_detail_meeting_list_empty")
+            )
         else:
-            record_success(list_source)
+            failure_alert.record_success(list_source)
         fast = _in_meeting_window(meetings, today)
         _next_rate_poll[key] = mono + (_RATE_POLL_FAST_SEC if fast else _RATE_POLL_SLOW_SEC)
         if fast:
-            _rate_cache.invalidate(key)
+            market_rates._rate_cache.invalidate(key)
 
         pair = await fetcher()
         if pair is None:

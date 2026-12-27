@@ -6,70 +6,75 @@ from typing import NamedTuple
 
 from discord.ext import tasks
 
+from commands_sports import refresh_fd_snapshot
 from config import (
+    F1_ICS_URL,
     FOOTBALL_DATA_TEAM_ID,
     KOR_NT_ICS_URL,
-    SPURS_ICS_URL,
-    F1_ICS_URL,
     KST,
+    SPURS_ICS_URL,
 )
-from utils import (
-    failure_alert,
+from loops import sports_kor
+from loops.context import LoopContext, alert_window_release, deliver_or_release, within_window
+from loops.sports_kor import (
+    _KOR_NOTIFY_AHEAD,
+    _kor_lineup_check,
+    _kor_live_tick,
+    _kor_result_check,
+    _report_missing_ko_names,
+)
+from utils import failure_alert
+from utils.cards import ACCENT_F1, ACCENT_KOR, ACCENT_SPURS, Card, as_section, heading
+from utils.db_storage import (
+    clear_notification_sent,
+    get_kor_nt_subscribers,
+    get_spurs_key_only_uids,
+    get_subscribers_for_source,
+    has_notification_key,
+    make_key,
+    mark_notification_sent,
+    notification_keys_with_prefix,
+)
+from utils.decorators import loop_error_handler
+from utils.espn_match_stats import fetch_espn_match_stats, format_match_stats_sections
+from utils.f1_format import f1_is_race, f1_session_label, f1_skipped
+from utils.f1db import format_circuit_card, load_circuit_card
+from utils.football_data import (
+    fetch_espn_pickcenter,
     fetch_fd_h2h,
     fetch_fd_match,
-    fetch_ics_bytes_cached,
-    fetch_pulselive_envelope,
-    fetch_pulselive_events,
-    fetch_pulselive_result,
     fetch_opponent_standing,
     fetch_standings_mini,
     find_fd_match_cached,
+)
+from utils.formatters import (
+    fd_score,
+    format_h2h_message,
+    format_opponent_brief,
+    format_result_message,
+    format_standings_mini,
+)
+from utils.fotmob import implied_pct, ko_player_name, ko_team_name
+from utils.fpl_fetch import fetch_fpl_availability
+from utils.fpl_format import absentees_section
+from utils.i18n import t as _t_i18n
+from utils.i18n import weekday_ko
+from utils.ics import (
+    fetch_ics_bytes_cached,
     find_lineup_window_match,
     find_live_match,
     find_next_event,
     find_next_n_events,
     find_recent_spurs_match,
+    ko_match_title,
     notify_card,
-    f1_session_label,
-    format_h2h_message,
-    format_matchcentre_result_message,
-    format_opponent_brief,
-    format_result_message,
-    format_standings_mini,
-    get_subscribers_for_source,
-    make_key,
     parse_events,
 )
-from utils.cards import ACCENT_F1, ACCENT_KOR, ACCENT_SPURS, Card, as_section, heading
-from utils.f1_format import f1_is_race, f1_skipped
-from utils.f1db import format_circuit_card, load_circuit_card
-from utils.fotmob import implied_pct, ko_player_name, ko_team_name
-from utils.football_data import fetch_espn_pickcenter
-from utils.formatters import fd_score
-from utils.fpl_fetch import fetch_fpl_availability
-from utils.fpl_format import absentees_section
-from utils.ics import ko_match_title
 from utils.lineup_chain import fetch_lineup_any
-from utils.matchcentre_format import matchcentre_lineup_card
-from utils.db_storage import (
-    clear_notification_sent,
-    get_kor_nt_subscribers,
-    get_spurs_key_only_uids,
-    has_notification_key,
-    mark_notification_sent,
-    notification_keys_with_prefix,
-)
-from utils.decorators import loop_error_handler
-from utils.i18n import t as _t_i18n, weekday_ko
-from loops.context import LoopContext, alert_window_release, within_window, deliver_or_release
-from loops import sports_kor
-from loops.sports_kor import (
-    _KOR_NOTIFY_AHEAD,
-    _kor_live_tick,
-    _kor_lineup_check,
-    _kor_result_check,
-    _report_missing_ko_names,
-)
+from utils.loop_registry import get_definition, register
+from utils.matchcentre_format import format_matchcentre_result_message, matchcentre_lineup_card
+from utils.pulselive_events import fetch_pulselive_events
+from utils.pulselive_lineup import fetch_pulselive_envelope, fetch_pulselive_result
 from utils.spurs_live_format import (
     _LIVE_HOLD_TICKS,
     _RESULT_SETTLED_AFTER,
@@ -179,8 +184,6 @@ def setup(ctx: "LoopContext") -> None:
     global _ctx
     _ctx = ctx
     sports_kor.setup(ctx)
-
-    from utils.loop_registry import register, get_definition
 
     register(live_score_loop, get_definition("live_score_loop"))
     register(notify_loop, get_definition("notify_loop"))
@@ -954,8 +957,6 @@ def _fd_scorers(match_detail: dict) -> tuple[list[str], list[str]] | None:
 async def _send_result(
     state_key: str, msg, summary: str, via: str, kickoff: datetime | None = None
 ) -> None:
-    from utils.espn_match_stats import fetch_espn_match_stats, format_match_stats_sections
-
     if kickoff is not None and isinstance(msg, Card):
         try:
             sections = format_match_stats_sections(
@@ -993,7 +994,6 @@ async def _send_result(
         return
     failure_alert.record_success("Spurs result")
     logger.info("result notification sent%s: %s", via, summary)
-    from commands_sports import refresh_fd_snapshot
 
     fire_and_forget(refresh_fd_snapshot(), "fd_snapshot_after_result")
     await _ctx.update_presence()

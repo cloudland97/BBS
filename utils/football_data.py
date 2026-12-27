@@ -6,15 +6,15 @@ from datetime import datetime, timedelta, timezone
 import aiohttp
 
 from config import (
+    FD_MATCH_CACHE_TTL,
     FOOTBALL_DATA_BASE,
     FOOTBALL_DATA_TEAM_ID,
     FOOTBALL_DATA_TOKEN,
-    FD_MATCH_CACHE_TTL,
     LEAGUE_COMPETITION_CODES,
 )
-from utils.cache import SingleFlight, TTLCache, TTLKeyCache
-from utils.fotmob import licensed_book_name
+from utils.cache import _MISSING, SingleFlight, TTLCache, TTLKeyCache
 from utils.failure_alert import record_failure, record_success
+from utils.fotmob import licensed_book_name
 from utils.http_session import T_NORMAL, get_session
 from utils.rate_limit import WindowRateLimiter
 from utils.tasks import fire_and_forget
@@ -158,8 +158,6 @@ async def find_fd_match(kickoff_kst: datetime) -> dict | None:
 
 
 async def find_fd_match_cached(kickoff_kst: datetime) -> dict | None:
-    from utils.cache import _MISSING
-
     key = kickoff_kst.isoformat()
     cached = _fd_match_cache.get(key, default=_MISSING)
     if cached is not _MISSING:

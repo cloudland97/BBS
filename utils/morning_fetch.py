@@ -4,10 +4,6 @@ import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from utils import failure_alert
-from utils.http_session import T_FAST, T_NORMAL, get_session as _get_session, recycle_session
-from utils.result_utils import none_if_exc
-
 import aiohttp
 
 from config import (
@@ -17,21 +13,24 @@ from config import (
     KMA_KEY,
     KST,
 )
+from utils import failure_alert
 from utils.cache import SingleFlight, TTLKeyCache
 from utils.contracts import MorningAir, MorningWeather
 from utils.formatters import as_number as _numeric_or_none
+from utils.http_session import T_FAST, T_NORMAL, recycle_session
+from utils.http_session import get_session as _get_session
+from utils.market_calendar import get_us_holiday_name
 from utils.morning_subscribers import (
     _CITY_MAP,
     DEFAULT_INTL_KEYS,
 )
+from utils.result_utils import none_if_exc
 
 logger = logging.getLogger(__name__)
 
 
 def _rec_fail(source: str, detail: str, after_s: float = 30 * 60) -> None:
-    from utils.failure_alert import record_failure
-
-    record_failure(source, after_s=after_s, detail=detail[:120])
+    failure_alert.record_failure(source, after_s=after_s, detail=detail[:120])
 
 
 def _exc_detail(e: Exception) -> str:
@@ -40,9 +39,7 @@ def _exc_detail(e: Exception) -> str:
 
 
 def _rec_ok(source: str, recover_after_s: float = 0.0) -> None:
-    from utils.failure_alert import record_success
-
-    record_success(source, recover_after_s=recover_after_s)
+    failure_alert.record_success(source, recover_after_s=recover_after_s)
 
 
 def _data_go_kr_result_code(data) -> str:
@@ -721,8 +718,6 @@ async def fetch_morning_briefing(
     special = none_if_exc(all_results[2])
     today_str = now.strftime("%Y-%m-%d")
     foreign_holidays = get_foreign_holidays_today(today_str)
-
-    from utils.market_calendar import get_us_holiday_name
 
     # The KST calendar date, as Nager uses: at 08:30 KST the ET clock is still on yesterday.
     us_mkt_holiday = get_us_holiday_name(now.replace(tzinfo=ET))

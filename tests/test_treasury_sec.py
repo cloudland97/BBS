@@ -3,9 +3,7 @@ import os
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from utils.treasury_sec import (
-    _parse_strategy_btc,
-)
+from utils.treasury_edgar_fetch import _parse_strategy_btc
 
 
 class TestParseStrategyBtc:

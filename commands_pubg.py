@@ -2,14 +2,25 @@ import asyncio
 import logging
 
 import discord
-from utils.database import record_subscription_event as _rec_sub
 
-from utils.pubg import PUBG_API_ERROR, PUBG_MAX_SUBS
-from utils.pubg_modal import PUBG_NICK_RE, BasePubgModal
-from utils.cards import ACCENT_PUBG, Card, card_container, card_layout
+from commands_subscribe import _reopen_dms
+from config import PUBG_API_KEY
+from utils.cards import ACCENT_PUBG, Card, card_container, card_embed, card_layout, send_card
+from utils.database import record_subscription_event as _rec_sub
 from utils.i18n import t as _t
-from utils.ui_helpers import owner_check, reply_expired, BotLayoutView
+from utils.pubg_fetch import (
+    PUBG_API_ERROR,
+    PUBG_MAX_SUBS,
+    add_pubg_subscription,
+    fetch_pubg_player,
+    get_pubg_subscriptions,
+    pubg_wait_seconds,
+    remove_pubg_subscription_by_nickname,
+)
+from utils.pubg_format import fetch_and_format_pubg
+from utils.pubg_modal import PUBG_NICK_RE, BasePubgModal
 from utils.tasks import fire_and_forget
+from utils.ui_helpers import BotLayoutView, owner_check, reply_expired
 
 logger = logging.getLogger(__name__)
 
@@ -48,9 +59,6 @@ class _PubgSubModal(BasePubgModal):
             return
         await interaction.response.defer(thinking=True, ephemeral=True)
         try:
-            from config import PUBG_API_KEY
-            from utils.pubg import fetch_pubg_player, add_pubg_subscription, pubg_wait_seconds
-
             uid = interaction.user.id
             player = await fetch_pubg_player(nick, PUBG_API_KEY)
             if player is PUBG_API_ERROR:
@@ -71,8 +79,6 @@ class _PubgSubModal(BasePubgModal):
                 add_pubg_subscription, uid, player["account_id"], player["nickname"]
             )
             if added:
-                from commands_subscribe import _reopen_dms
-
                 fire_and_forget(asyncio.to_thread(_rec_sub, uid, "pubg", "subscribe"), "_rec_sub")
                 _reopen_dms(uid)
             if not added:
@@ -87,9 +93,6 @@ class _PubgSubModal(BasePubgModal):
             )
             await _refresh_view(self._manage_view)
             try:
-                from utils.cards import card_embed
-                from utils.pubg import fetch_and_format_pubg
-
                 error_type, card = await fetch_and_format_pubg(
                     player["nickname"], PUBG_API_KEY, player=player
                 )
@@ -117,7 +120,6 @@ class _PubgManageView(BotLayoutView):
 
     def _build(self):
         self.clear_items()
-        from utils.pubg import get_pubg_subscriptions
 
         self.load_failed = False
         try:
@@ -181,9 +183,6 @@ class _PubgManageView(BotLayoutView):
         if not await owner_check(interaction, self._uid):
             return
         await interaction.response.defer(thinking=True, ephemeral=True)
-        from config import PUBG_API_KEY
-        from utils.cards import send_card
-        from utils.pubg import fetch_and_format_pubg, get_pubg_subscriptions, pubg_wait_seconds
 
         subs = get_pubg_subscriptions(self._uid)
         if not subs:
@@ -209,7 +208,6 @@ class _PubgManageView(BotLayoutView):
     async def _on_remove(self, interaction: discord.Interaction):
         if not await owner_check(interaction, self._uid):
             return
-        from utils.pubg import get_pubg_subscriptions
 
         subs = get_pubg_subscriptions(self._uid)
         if not subs:
@@ -227,7 +225,6 @@ class _PubgManageView(BotLayoutView):
             if select.disabled:
                 await reply_expired(inner)
                 return
-            from utils.pubg import remove_pubg_subscription_by_nickname
 
             nick = select.values[0]
             select.disabled = True

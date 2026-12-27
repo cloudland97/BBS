@@ -7,8 +7,6 @@ from datetime import datetime, timedelta
 
 import aiohttp
 
-from utils.db_storage import make_subscriber_crud
-from utils.http_session import T_FAST, T_SLOW, get_session as _get_session
 from config import (
     ARK_ETFS,
     ARK_TOP_ROWS,
@@ -16,14 +14,17 @@ from config import (
     KST,
     YF_HEADERS,
 )
-from utils.cache import SingleFlight, TTLCache, TTLKeyCache
-from utils.tasks import fire_and_forget
+from utils import failure_alert
 from utils.ark_stockcircle import (
-    _scrape_stockcircle_avgs,
     _fetch_cathiesark_combined_holdings,
     _fetch_cathiesark_trades,
+    _scrape_stockcircle_avgs,
 )
-
+from utils.cache import SingleFlight, TTLCache, TTLKeyCache
+from utils.db_storage import make_subscriber_crud
+from utils.http_session import T_FAST, T_SLOW
+from utils.http_session import get_session as _get_session
+from utils.tasks import fire_and_forget
 
 (
     add_ark_subscriber,
@@ -70,12 +71,10 @@ async def check_arkfunds_health(force: bool = False) -> bool:
         logger.debug("arkfunds health check failed: %s", e)
         healthy = False
 
-    from utils.failure_alert import record_failure, record_success
-
     if healthy:
-        record_success("arkfunds.io")
+        failure_alert.record_success("arkfunds.io")
     else:
-        record_failure("arkfunds.io", after_s=10 * 60, detail="health ping failed")
+        failure_alert.record_failure("arkfunds.io", after_s=10 * 60, detail="health ping failed")
     if healthy != _arkfunds_healthy:
         logger.info(
             "arkfunds.io status changed: %s -> %s",
@@ -328,24 +327,25 @@ async def _refresh_avgs(tickers: list[str], data: dict) -> bool:
         _avg_store[ticker] = (day, todo[ticker], avg)
     _warn_failures("average cost lookup", failed, len(todo))
 
-    from utils.failure_alert import record_failure, record_success
-
     # Against wanted, not todo: a retry of the one ticker that keeps failing is not a dead source.
     if len(failed) == len(wanted):
         ticker, reason = next(iter(failed.items()))
-        record_failure("ARK averages", after_s=2 * 60 * 60, detail=f"{ticker} {reason}"[:120])
+        failure_alert.record_failure(
+            "ARK averages", after_s=2 * 60 * 60, detail=f"{ticker} {reason}"[:120]
+        )
     else:
-        record_success("ARK averages")
+        failure_alert.record_success("ARK averages")
     return not failed
 
 
 def _ark_shape_failure(key: str, etf: str) -> None:
     global _arkfunds_healthy
-    from utils.failure_alert import record_failure
 
     logger.warning("ARK %s response missing '%s' list (%s)", key, key, etf)
     _arkfunds_healthy = False
-    record_failure("arkfunds.io", after_s=10 * 60, detail=f"response missing '{key}' list")
+    failure_alert.record_failure(
+        "arkfunds.io", after_s=10 * 60, detail=f"response missing '{key}' list"
+    )
     return None
 
 
@@ -469,15 +469,11 @@ async def _fetch_ark_raw(lookback_days: int, date_selector) -> dict:
         newest = max((t["date"] for t in all_trades if t.get("date")), default="")
         cutoff = (datetime.now(KST) - timedelta(days=7)).strftime("%Y-%m-%d")
         if newest < cutoff:
-            from utils.failure_alert import record_failure
-
-            record_failure(
+            failure_alert.record_failure(
                 "arkfunds.io stale", after_s=60 * 60, detail=f"newest trade {newest or 'none'}"
             )
         else:
-            from utils.failure_alert import record_success
-
-            record_success("arkfunds.io stale")
+            failure_alert.record_success("arkfunds.io stale")
 
     # arkfunds.io lags 1-2+ days behind cathiesark.com and can skip a day for good (2026-12-18);
     # add only dates arkfunds has no row for.

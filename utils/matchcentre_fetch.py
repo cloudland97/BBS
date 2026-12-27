@@ -6,7 +6,8 @@ from pathlib import Path
 import aiohttp
 
 from config import YINZCAM_DEVICE_ID
-from utils.cache import TTLCache, TTLKeyCache
+from utils import failure_alert
+from utils.cache import _MISSING, TTLCache, TTLKeyCache
 from utils.http_session import get_session as _get_session
 from utils.pulselive_lineup import UNPUBLISHED_TTL_S
 from utils.storage import load_json, save_json
@@ -53,18 +54,16 @@ _gameid_persist: dict[str, int] = _load_gameid_persist()
 
 
 async def _fetch_xml(session: aiohttp.ClientSession, url: str) -> ET.Element | None:
-    from utils.failure_alert import record_failure, record_success
-
     try:
         async with session.get(url, params=_PARAMS) as r:
             r.raise_for_status()
             text = await r.text(encoding="utf-8-sig")
         root = ET.fromstring(text)
-        record_success("YinzCam matchcentre")
+        failure_alert.record_success("YinzCam matchcentre")
         return root
     except Exception as e:
         logger.warning("matchcentre fetch failed (%s): %s %s", url, type(e).__name__, e)
-        record_failure(
+        failure_alert.record_failure(
             "YinzCam matchcentre", after_s=10 * 60, detail=f"{type(e).__name__}: {e}"[:120]
         )
         return None
@@ -109,8 +108,6 @@ async def _find_gameid_from_calendar(kickoff_utc: datetime) -> int | None:
 
 
 async def find_matchcentre_game_id(kickoff_kst: datetime) -> int | None:
-    from utils.cache import _MISSING
-
     cache_key = kickoff_kst.isoformat()
     cached = _gameid_cache.get(cache_key, default=_MISSING)
     if cached is not _MISSING:
@@ -161,8 +158,6 @@ def _parse_players(parent: ET.Element | None) -> list[dict]:
 
 
 async def fetch_matchcentre_formation(game_id: int) -> dict | None:
-    from utils.cache import _MISSING
-
     key = str(game_id)
     cached = _formation_cache.get(key, default=_MISSING)
     if cached is not _MISSING:

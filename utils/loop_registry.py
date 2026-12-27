@@ -1,6 +1,6 @@
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from datetime import time as dt_time
 from typing import Any, Literal
 
@@ -254,8 +254,6 @@ def check_loop_health(
     last_runs: dict[str, Any] | None = None,
     now: Any | None = None,
 ) -> list[dict]:
-    from datetime import datetime, timezone
-
     issues = []
     if last_runs is not None and now is None:
         now = datetime.now(timezone.utc)

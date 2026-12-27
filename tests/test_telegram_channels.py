@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import discord
 import pytest
 
-from commands_subscribe import turn_off_subscription
+from utils.subscriptions import turn_off_subscription
 from tests.fakes import LoopCtx
 from utils import subscriptions
 from utils.db_storage import (

@@ -7,16 +7,17 @@ from config import ET
 from loops.context import LoopContext, deliver_or_release
 from utils.db_storage import clear_notification_sent, mark_notification_sent
 from utils.decorators import loop_error_handler
+from utils.loop_registry import get_definition, register
 from utils.tasks import fire_and_forget
-from utils.treasury_sec import (
+from utils.treasury_edgar_fetch import (
     check_new_purchases,
-    get_treasury_subscribers,
-    last_check_ok,
-    purchase_card,
     filings_store_due,
-    warm_filings_store,
+    get_treasury_subscribers,
     invalidate_filings_store,
+    last_check_ok,
+    warm_filings_store,
 )
+from utils.treasury_edgar_format import purchase_card
 from utils.treasury_fetch import fetch_treasury_data
 
 logger = logging.getLogger(__name__)
@@ -29,8 +30,6 @@ _clean_poll_at: datetime | None = None
 def setup(ctx: "LoopContext") -> None:
     global _ctx
     _ctx = ctx
-
-    from utils.loop_registry import register, get_definition
 
     register(treasury_loop, get_definition("treasury_loop"))
 

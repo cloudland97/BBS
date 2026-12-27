@@ -1,14 +1,19 @@
 import asyncio
 import html
-import time
-import re
 import logging
 import os
+import re
+import time
 import traceback
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
+
+from config import KST
+from utils import http_session
+from utils.i18n import t as _t
 from utils.log_redact import redact
+from utils.storage import load_json, save_json
 from utils.tasks import fire_and_forget
 
 logger = logging.getLogger(__name__)
@@ -82,8 +87,6 @@ def _load_outbox() -> None:
         return
     _outbox_loaded = True
     try:
-        from utils.storage import load_json
-
         data = load_json(_OUTBOX_PATH, {})
         _outbox.extend(
             {"at": float(i["at"]), "text": str(i["text"]), "log": bool(i.get("log"))}
@@ -96,8 +99,6 @@ def _load_outbox() -> None:
 
 def _save_outbox() -> None:
     try:
-        from utils.storage import save_json
-
         save_json(_OUTBOX_PATH, {"items": _outbox, "dropped": _outbox_dropped})
     except Exception as e:
         logger.warning("tg_notify: outbox save failed: %s", type(e).__name__)
@@ -128,7 +129,6 @@ async def _drain_outbox() -> None:
 
 async def _flush_outbox() -> None:
     global _outbox_flushing, _outbox_dropped
-    from utils.i18n import t as _t
 
     if _outbox_flushing:
         return
@@ -162,9 +162,6 @@ async def _flush_outbox() -> None:
 
 
 def _next_batch(dropped: int, alone: bool) -> tuple[list[dict], str]:
-    from config import KST
-    from utils.i18n import t as _t
-
     batch: list[dict] = []
     parts: list[str] = []
     size = 0
@@ -186,13 +183,11 @@ async def _post(text: str, preview: bool) -> bool | None:
     # Escaped marker: a raw "<redacted>" tag makes Telegram reject the HTML message.
     text = redact(text).replace("<redacted>", "&lt;redacted&gt;")
     try:
-        from utils.http_session import get_session
-
         url = f"https://api.telegram.org/bot{_TG_TOKEN}/sendMessage"
         payload = {"chat_id": _TG_CHAT_ID, "text": text[:4000], "parse_mode": "HTML"}
         if not preview:
             payload["link_preview_options"] = {"is_disabled": True}
-        async with get_session().post(url, json=payload) as resp:
+        async with http_session.get_session().post(url, json=payload) as resp:
             if resp.status == 200:
                 return True
             status = resp.status
@@ -205,7 +200,7 @@ async def _post(text: str, preview: bool) -> bool | None:
         plain_payload = {"chat_id": _TG_CHAT_ID, "text": plain}
         if not preview:
             plain_payload["link_preview_options"] = {"is_disabled": True}
-        async with get_session().post(url, json=plain_payload) as resp2:
+        async with http_session.get_session().post(url, json=plain_payload) as resp2:
             if resp2.status == 200:
                 return True
             logger.warning("tg_notify: send failed status=400, plain retry status=%s", resp2.status)
@@ -218,8 +213,6 @@ async def _post(text: str, preview: bool) -> bool | None:
 
 
 async def notify_lockdown(reason: str, duration_min: int) -> None:
-    from config import KST
-
     now_kst = datetime.now(KST)
     text = (
         f"🔒 <b>LOCKDOWN ACTIVATED</b>\n"
@@ -237,8 +230,6 @@ async def notify_missing_ko_names(items: list[tuple[str, str]]) -> bool:
 
 
 async def notify_missing_ark_names(tickers: list[str]) -> bool:
-    from utils.i18n import t as _t
-
     lines = "\n".join(f"<code>{html.escape(t)}</code>" for t in tickers)
     return await _send(f"🌳 <b>{_t('tg_ark_name_missing')}</b>\n{lines}")
 
@@ -260,7 +251,6 @@ _dm_fwd_dropped = 0
 
 async def notify_user_dm(user_id: int, user_name: str, content: str) -> None:
     global _dm_fwd_dropped
-    from config import KST
 
     now = time.monotonic()
     _dm_fwd_times[:] = [(t, u) for t, u in _dm_fwd_times if now - t <= _DM_FWD_WINDOW_SEC]
@@ -286,8 +276,6 @@ async def notify_user_dm(user_id: int, user_name: str, content: str) -> None:
 
 
 async def notify_temp_ban(user_id: int, duration_sec: int = 300, strike: int = 1) -> None:
-    from config import KST
-
     now_kst = datetime.now(KST)
     dur = f"{duration_sec // 3600} h" if duration_sec >= 3600 else f"{duration_sec // 60} min"
     text = (
@@ -322,8 +310,6 @@ def _hold_error(logger_name: str) -> None:
 
 
 async def _report_held_errors() -> None:
-    from utils.i18n import t as _t
-
     await asyncio.sleep(_COOLDOWN_SEC)
     held = sorted(_error_held.items(), key=lambda kv: -kv[1])
     _error_held.clear()
@@ -411,8 +397,6 @@ class TelegramLogHandler(logging.Handler):
         # A traceback carries <module>, <lambda>, <Handle ...>; unescaped they
         # read as markup and Telegram answers 400.
         msg = html.escape(msg)
-
-        from config import KST
 
         now_kst = datetime.now(KST)
         suppressed_note = f"\n<i>(+{suppressed} suppressed in last 5min)</i>" if suppressed else ""

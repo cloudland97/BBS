@@ -5,9 +5,13 @@ from datetime import datetime, timedelta, timezone
 from discord.ext import tasks
 
 from loops.context import LoopContext, deliver_or_release
-from utils import get_subscribers_for_source
 from utils.cards import ACCENT_SPURS, Card
-from utils.db_storage import clear_notification_sent, has_notification_key, mark_notification_sent
+from utils.db_storage import (
+    clear_notification_sent,
+    get_subscribers_for_source,
+    has_notification_key,
+    mark_notification_sent,
+)
 from utils.decorators import loop_error_handler
 from utils.espn_intl import (
     SETTLE,
@@ -21,6 +25,7 @@ from utils.espn_kor import fetch_espn_summary, ko_competition
 from utils.failure_alert import record_failure, record_success
 from utils.fotmob import ko_player_name, ko_team_name
 from utils.i18n import t as _t_i18n
+from utils.loop_registry import get_definition, register
 
 logger = logging.getLogger(__name__)
 
@@ -36,8 +41,6 @@ _checked: dict[str, datetime] = {}
 def setup(ctx: "LoopContext") -> None:
     global _ctx
     _ctx = ctx
-
-    from utils.loop_registry import register, get_definition
 
     register(spurs_intl_loop, get_definition("spurs_intl_loop"))
 

@@ -3,8 +3,9 @@ import logging
 
 import aiohttp
 
-from utils.db_storage import make_subscriber_crud
+from utils import failure_alert
 from utils.cache import TTLCache
+from utils.db_storage import make_subscriber_crud
 from utils.http_session import get_json_with_retry
 
 logger = logging.getLogger(__name__)
@@ -76,10 +77,8 @@ async def fetch_bluearchive_threads() -> list[dict]:
         timeout=aiohttp.ClientTimeout(total=15, connect=10),
     )
 
-    from utils.failure_alert import record_failure, record_success
-
     if data is None:
-        record_failure(
+        failure_alert.record_failure(
             "Nexon forum (bluearchive)",
             after_s=60 * 60,
             detail=f"all {_MAX_RETRIES} retries failed",
@@ -89,7 +88,7 @@ async def fetch_bluearchive_threads() -> list[dict]:
     raw_threads = data.get("threads")
     if not isinstance(raw_threads, list):
         logger.warning("Blue Archive forum response missing 'threads' array")
-        record_failure(
+        failure_alert.record_failure(
             "Nexon forum (bluearchive)", after_s=60 * 60, detail="response missing 'threads' array"
         )
         return []
@@ -102,13 +101,13 @@ async def fetch_bluearchive_threads() -> list[dict]:
         if normalized is not None:
             threads.append(normalized)
     if raw_threads and not threads:
-        record_failure(
+        failure_alert.record_failure(
             "Nexon forum (bluearchive)",
             after_s=60 * 60,
             detail=f"{len(raw_threads)} threads, 0 normalized",
         )
     else:
-        record_success("Nexon forum (bluearchive)")
+        failure_alert.record_success("Nexon forum (bluearchive)")
 
     threads.sort(key=lambda t: t["create_date"], reverse=True)
 

@@ -3,6 +3,8 @@ from urllib.parse import quote
 
 from yarl import URL
 
+import config
+
 _MIN_SECRET_LEN = 8
 
 
@@ -13,8 +15,6 @@ def _variants(value: str) -> list[str]:
 
 
 def _known_secrets() -> list[str]:
-    import config
-
     names = (
         "TOKEN",
         "FOOTBALL_DATA_TOKEN",

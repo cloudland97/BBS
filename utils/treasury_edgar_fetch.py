@@ -9,14 +9,15 @@ from typing import NamedTuple
 import aiohttp
 
 from utils import failure_alert
+from utils.cache import SingleFlight, TTLCache, TTLKeyCache
 from utils.db_storage import (
     _load_category,
     latest_notification_key,
     make_subscriber_crud,
     mark_notification_sent,
 )
-from utils.cache import SingleFlight, TTLCache, TTLKeyCache
-from utils.http_session import T_FAST, T_NORMAL, get_session as _get_session
+from utils.http_session import T_FAST, T_NORMAL
+from utils.http_session import get_session as _get_session
 from utils.rate_limit import AsyncRateLimiter
 
 logger = logging.getLogger(__name__)

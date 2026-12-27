@@ -16,6 +16,7 @@ from utils.booth_format import format_booth_alert
 from utils.db_storage import _load_category, has_notification_key, mark_notification_sent
 from utils.decorators import loop_error_handler
 from utils.failure_alert import notify_reseed
+from utils.loop_registry import get_definition, register
 
 logger = logging.getLogger(__name__)
 
@@ -27,8 +28,6 @@ _ctx: "LoopContext | None" = None
 def setup(ctx: "LoopContext") -> None:
     global _ctx
     _ctx = ctx
-
-    from utils.loop_registry import register, get_definition
 
     register(booth_loop, get_definition("booth_loop"))
 

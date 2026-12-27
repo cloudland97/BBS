@@ -15,20 +15,20 @@ from config import (
     YF_HEADERS,
 )
 from utils import failure_alert
-from utils.cache import SingleFlight
+from utils.cache import SingleFlight, TTLCache
 from utils.contracts import CoinQuote, MarketQuote
 from utils.database import get_db
 from utils.db_storage import make_extra_crud
 from utils.exchange import fetch_exrate
 from utils.http_session import T_FAST, get_session
-from utils.result_utils import none_if_exc
-from utils.tasks import fire_and_forget
-from utils.market_kis import fetch_kis_indices, fetch_investor_trends
+from utils.market_kis import fetch_investor_trends, fetch_kis_indices
 from utils.market_rates import (
     _fetch_bok_rate_from_web,
     _fetch_fed_rate_from_fomc,
     _last_recorded_rate,
 )
+from utils.result_utils import none_if_exc
+from utils.tasks import fire_and_forget
 
 logger = logging.getLogger(__name__)
 
@@ -74,8 +74,6 @@ is_us_brief_on, set_us_brief, get_us_brief_uids = make_extra_crud(
 
 _COINGECKO_IDS = COINGECKO_IDS
 
-from utils.cache import TTLCache
-
 _coin_cache = TTLCache(ttl=60)
 _COIN_STALE_MAX_AGE = 3600
 
@@ -87,7 +85,6 @@ async def fetch_coin_data() -> dict[str, CoinQuote]:
 
     ids = ",".join(_COINGECKO_IDS.values())
     url = f"https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids={ids}"
-    from utils.failure_alert import record_failure, record_success
 
     try:
         session = get_session()
@@ -106,13 +103,15 @@ async def fetch_coin_data() -> dict[str, CoinQuote]:
             _coin_cache.set(result)
             btc_price = (result.get("BTC-USD") or {}).get("price")
             if isinstance(btc_price, (int, float)) and not isinstance(btc_price, bool):
-                record_success("CoinGecko (market)")
+                failure_alert.record_success("CoinGecko (market)")
             else:
-                record_failure("CoinGecko (market)", after_s=20 * 60, detail="no numeric BTC price")
+                failure_alert.record_failure(
+                    "CoinGecko (market)", after_s=20 * 60, detail="no numeric BTC price"
+                )
             return result
     except Exception as e:
         logger.warning("CoinGecko fetch failed: %s %s", type(e).__name__, e)
-        record_failure(
+        failure_alert.record_failure(
             "CoinGecko (market)", after_s=20 * 60, detail=f"{type(e).__name__}: {e}"[:120]
         )
         return _coin_cache.get_stale(max_age=_COIN_STALE_MAX_AGE) or {}
@@ -270,21 +269,19 @@ async def _fetch_yf_all() -> list:
     session = get_session()
     results = await asyncio.gather(*[_fetch_yf(session, sym) for sym in _YF_SYMBOLS])
 
-    from utils.failure_alert import record_failure, record_success
-
     if results and all(r is None for r in results):
-        record_failure(
+        failure_alert.record_failure(
             "Yahoo Finance",
             after_s=20 * 60,
             detail=f"all {len(results)} symbols returned no data",
         )
     else:
-        record_success("Yahoo Finance")
+        failure_alert.record_success("Yahoo Finance")
         for sym, quote in zip(_YF_SYMBOLS, results):
             if quote is None:
-                record_failure(f"YF {sym}", after_s=6 * 3600, detail="no quote")
+                failure_alert.record_failure(f"YF {sym}", after_s=6 * 3600, detail="no quote")
             else:
-                record_success(f"YF {sym}")
+                failure_alert.record_success(f"YF {sym}")
     return results
 
 

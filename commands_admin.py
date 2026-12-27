@@ -1,10 +1,12 @@
 import logging
+from datetime import datetime
 
 import discord
 from discord import app_commands
 
-from config import GUILD
-from utils import (
+from config import GUILD, KST
+from utils.db_storage import (
+    clear_notification_sent,
     get_guild_channel_id,
     get_guild_feed_message,
     set_guild_channel,
@@ -16,7 +18,6 @@ logger = logging.getLogger(__name__)
 
 
 def setup_admin(bot) -> None:
-
     @app_commands.guild_only()
     @app_commands.default_permissions(administrator=True)
     @bot.tree.command(name="bbset", description=_t("cmd_bbset_desc"))
@@ -41,10 +42,6 @@ def setup_admin(bot) -> None:
         moved = old_channel_id is not None and old_channel_id != interaction.channel_id
         if moved:
             set_guild_feed_message(guild_id, 0)
-            from datetime import datetime
-
-            from config import KST
-            from utils.db_storage import clear_notification_sent
 
             clear_notification_sent("feed_daily", f"{datetime.now(KST):%Y-%m-%d}:{guild_id}")
         try:

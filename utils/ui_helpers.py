@@ -6,7 +6,10 @@ from collections import OrderedDict
 
 import discord
 
+from utils import guardian
+from utils.database import record_command_usage
 from utils.i18n import t as _t
+from utils.rate_guard import check_user_rate
 from utils.tasks import fire_and_forget
 
 logger = logging.getLogger(__name__)
@@ -46,11 +49,8 @@ def _item_label(view, interaction, fallback: str) -> str:
 async def _interaction_gate(
     interaction: discord.Interaction, usage_label: str, count_rate: bool = True
 ) -> bool:
-    from utils.guardian import check as guardian_check
-    from utils.rate_guard import check_user_rate
-
     mark_handled(interaction.id)
-    if not await guardian_check(interaction):
+    if not await guardian.check(interaction):
         return False
 
     # discord.py routes component interactions here, not through
@@ -60,8 +60,6 @@ async def _interaction_gate(
         return False
 
     try:
-        from utils.database import record_command_usage
-
         fire_and_forget(
             asyncio.to_thread(record_command_usage, interaction.user.id, usage_label[:30]),
             "record_command_usage",

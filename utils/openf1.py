@@ -3,14 +3,12 @@ import logging
 import re
 import time
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING
 
 from utils.cache import TTLKeyCache
+from utils.cards import ACCENT_F1, Card, heading
 from utils.f1_format import _PODIUM_MEDALS
 from utils.http_session import T_FAST, get_json_with_retry
-
-if TYPE_CHECKING:
-    from utils.cards import Card
+from utils.i18n import t as _t
 
 logger = logging.getLogger(__name__)
 
@@ -111,8 +109,6 @@ _SEC_RE = re.compile(r"^(\d+) SECOND TIME PENALTY$")
 
 
 def _penalty_text(msg: str) -> str:
-    from utils.i18n import t as _t
-
     m = _PEN_RE.match(msg)
     if not m:
         return msg[:80]
@@ -139,8 +135,6 @@ def _row_time(r: dict) -> datetime | None:
 
 
 def filter_race_control(rows: list[dict] | None, keep_sc: bool = True) -> list[str]:
-    from utils.i18n import t as _t
-
     out: list[str] = []
     last_red: datetime | None = None
     good = [r for r in rows or [] if isinstance(r, dict) and isinstance(r.get("message"), str)]
@@ -174,9 +168,6 @@ def filter_race_control(rows: list[dict] | None, keep_sc: bool = True) -> list[s
 
 
 def format_race_control(rows: list[dict] | None, keep_sc: bool = True) -> str:
-    from utils.cards import heading
-    from utils.i18n import t as _t
-
     lines = filter_race_control(rows, keep_sc)
     if not lines:
         return ""
@@ -241,10 +232,7 @@ def format_session_result(
     results: list[dict],
     drivers: list[dict] | None,
     session_name: str = "",
-) -> "Card":
-    from utils.cards import ACCENT_F1, Card
-    from utils.i18n import t as _t
-
+) -> Card:
     by_no = {d.get("driver_number"): d for d in drivers or []}
 
     def who(num) -> dict:

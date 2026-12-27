@@ -4,7 +4,9 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from utils import get_guild_channel_id
+from commands_admin import setup_admin
+from commands_util import setup_util
+from utils.db_storage import get_guild_channel_id
 from utils.i18n import t as _t
 from utils.rate_guard import init_temp_bans
 from utils.ui_helpers import _interaction_gate, reply_error, send_guard_msg
@@ -52,9 +54,6 @@ async def _interaction_check(interaction: discord.Interaction) -> bool:
 
 def setup(bot: commands.Bot) -> None:
     bot.tree.interaction_check = _interaction_check
-
-    from commands_admin import setup_admin
-    from commands_util import setup_util
 
     setup_admin(bot)
     setup_util(bot, ensure_server_channel_or_dm)

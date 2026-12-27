@@ -5,17 +5,18 @@ from datetime import datetime, timedelta
 from discord.ext import tasks
 
 from config import KST, PUBG_ALERT_HOUR, PUBG_ALERT_MINUTE, PUBG_API_KEY
+from loops.context import LoopContext, alert_window_ok, alert_window_release
 from utils.decorators import loop_error_handler
-from utils.pubg import (
-    get_pubg_subscribers,
+from utils.loop_registry import get_definition, register
+from utils.pubg_fetch import (
+    _season_cache,
     fetch_pubg_season_stats,
     fetch_pubg_unreported_matches,
-    format_pubg_stats,
-    format_pubg_recent_summary,
+    get_pubg_subscribers,
     pubg_wait_seconds,
     update_pubg_snapshot,
 )
-from loops.context import LoopContext, alert_window_ok, alert_window_release
+from utils.pubg_format import format_pubg_recent_summary, format_pubg_stats
 
 logger = logging.getLogger(__name__)
 
@@ -50,8 +51,6 @@ def setup(ctx: "LoopContext") -> None:
     global _ctx
     _ctx = ctx
 
-    from utils.loop_registry import register, get_definition
-
     register(pubg_daily_loop, get_definition("pubg_daily_loop"))
 
 
@@ -69,8 +68,6 @@ async def pubg_daily_loop():
         return
 
     try:
-        from utils.pubg_fetch import _season_cache
-
         _season_cache.expire()
     except Exception as e:
         logger.debug("pubg_daily_loop: season cache expire failed: %s", e)

@@ -1,6 +1,5 @@
 import asyncio
 import logging
-
 import re
 import time
 from datetime import datetime
@@ -9,14 +8,9 @@ import discord
 
 from config import KST, SPURS_ICS_URL
 from utils.cache import SingleFlight
-from utils.tasks import fire_and_forget
 from utils.cards import ACCENT_SPURS, Card, as_section, heading
-from utils.i18n import t as _t, weekday_ko
-from utils.lineup_chain import fetch_lineup_any
-from utils.ui_helpers import owner_check
-from utils import (
+from utils.football_data import (
     fetch_fd_h2h,
-    fetch_ics_bytes_cached,
     fetch_opponent_standing,
     fetch_pl_assists,
     fetch_pl_full_standings,
@@ -24,20 +18,31 @@ from utils import (
     fetch_spurs_recent_matches,
     fetch_standings_mini,
     find_fd_match_cached,
-    find_lineup_window_match,
-    find_next_event,
-    find_recent_spurs_match,
+)
+from utils.formatters import (
     format_h2h_message,
-    format_matchcentre_lineup_message,
     format_opponent_brief,
     format_pl_full_standings,
     format_pl_scorers,
     format_previous_result,
     format_recent_form,
     format_standings_mini,
+)
+from utils.fotmob import ko_team_name
+from utils.i18n import t as _t
+from utils.i18n import weekday_ko
+from utils.ics import (
+    CLICK_ICS_MAX_STALE_S,
+    fetch_ics_bytes_cached,
+    find_lineup_window_match,
+    find_next_event,
+    find_recent_spurs_match,
     parse_events,
 )
-from utils.ics import CLICK_ICS_MAX_STALE_S
+from utils.lineup_chain import fetch_lineup_any
+from utils.matchcentre_format import format_matchcentre_lineup_message
+from utils.tasks import fire_and_forget
+from utils.ui_helpers import owner_check
 
 logger = logging.getLogger(__name__)
 
@@ -116,7 +121,6 @@ async def _fetch_bbtt_content() -> tuple[Card, "int | None", bool]:
         (p.strip() for p in summary_clean.split(" - ") if "ottenham" not in p),
         summary_clean,
     )
-    from utils.fotmob import ko_team_name
 
     opp_name = ko_team_name(re.sub(r"^[^\w(]+", "", opp_name))
     sections.append(f"{heading(_t('next_match'))}\nvs **{opp_name}** · {kickoff_str} KST")
@@ -152,7 +156,6 @@ async def _fetch_bbtt_content() -> tuple[Card, "int | None", bool]:
 
 
 def _bbtt_more_rows(user_id: int, spurs_pos: int | None) -> list[discord.ui.ActionRow]:
-
     async def full_standings(interaction: discord.Interaction):
         if not await owner_check(interaction, user_id):
             return

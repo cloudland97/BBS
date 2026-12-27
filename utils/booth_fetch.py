@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 
 import aiohttp
 
+from utils import failure_alert
 from utils.cache import SingleFlight, TTLCache, TTLKeyCache
 from utils.database import get_db
 from utils.db_storage import latest_notification_time, make_subscriber_crud
@@ -106,8 +107,6 @@ def _item_id(url: str) -> str:
 
 
 async def _lookup_kind(item_id: str) -> str | None:
-    from utils.failure_alert import record_success
-
     try:
         async with asyncio.timeout(10):
             session = get_session()
@@ -126,17 +125,15 @@ async def _lookup_kind(item_id: str) -> str | None:
         return None
     except Exception as e:
         return _lookup_failed(item_id, e)
-    record_success("Booth item category")
+    failure_alert.record_success("Booth item category")
     kind = kind_from_category(name)
     _kind_cache.set(item_id, kind)
     return kind
 
 
 def _lookup_failed(item_id: str, e: Exception) -> None:
-    from utils.failure_alert import record_failure
-
     logger.warning("Booth item category lookup failed: %s", type(e).__name__)
-    record_failure("Booth item category", after_s=45 * 60, detail=type(e).__name__)
+    failure_alert.record_failure("Booth item category", after_s=45 * 60, detail=type(e).__name__)
     _kind_cache.set(item_id, _KIND_FAILED, ttl=_KIND_FAIL_TTL)
     return None
 
@@ -187,10 +184,8 @@ def _normalize_event(raw: dict) -> dict | None:
 
 
 def _check_feed_stall(events: list[dict]) -> None:
-    from utils.failure_alert import record_failure, record_success
-
     if events:
-        record_success(_STALL_SOURCE)
+        failure_alert.record_success(_STALL_SOURCE)
         return
     last = latest_notification_time("booth")
     if last is None:
@@ -198,7 +193,7 @@ def _check_feed_stall(events: list[dict]) -> None:
     hours = (datetime.now(timezone.utc) - last).total_seconds() / 3600
     if hours < _STALL_ALERT_HOURS:
         return
-    record_failure(
+    failure_alert.record_failure(
         _STALL_SOURCE,
         after_s=0,
         detail=f"feed reachable but empty; last event {hours:.0f}h ago",
@@ -219,10 +214,8 @@ async def fetch_booth_events() -> list[dict]:
         timeout=aiohttp.ClientTimeout(total=15, connect=10),
     )
 
-    from utils.failure_alert import record_failure, record_success
-
     if data is None:
-        record_failure(
+        failure_alert.record_failure(
             "Booth signal feed", after_s=60 * 60, detail=f"all {_MAX_RETRIES} retries failed"
         )
         return []
@@ -230,11 +223,11 @@ async def fetch_booth_events() -> list[dict]:
     raw_events = data.get("events")
     if not isinstance(raw_events, list):
         logger.warning("Booth feed response missing 'events' array")
-        record_failure(
+        failure_alert.record_failure(
             "Booth signal feed", after_s=60 * 60, detail="response missing 'events' array"
         )
         return []
-    record_success("Booth signal feed")
+    failure_alert.record_success("Booth signal feed")
 
     events: list[dict] = []
     for raw in raw_events:

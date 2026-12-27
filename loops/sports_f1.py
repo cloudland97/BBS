@@ -2,28 +2,35 @@ import asyncio
 import hashlib
 import json
 import logging
-from datetime import date as _date, datetime, timedelta, timezone
+from datetime import date as _date
+from datetime import datetime, timedelta, timezone
 
 from discord.ext import tasks
 
-from utils import (
-    fetch_f1_standings,
-    fetch_ics_bytes_cached,
-    f1_standings_card,
-    get_subscribers_for_source,
-    parse_events,
-)
 from config import F1_ICS_URL, KST
-from utils.f1_fetch import fetch_f1_last_result
+from loops.context import LoopContext, deliver_or_release
+from utils import failure_alert
+from utils.context_store import get_snapshots, save_snapshot
+from utils.db_storage import (
+    get_subscribers_for_source,
+    has_notification_key,
+    mark_notification_sent,
+)
+from utils.decorators import loop_error_handler
+from utils.f1_fetch import fetch_f1_last_result, fetch_f1_standings, standings_fetch_error
 from utils.f1_format import (
     f1_gp_name,
+    f1_is_race,
     f1_points,
     f1_session_short,
     f1_skipped,
+    f1_standings_card,
     format_f1_race_result,
 )
 from utils.f1db import refresh_f1db_cards
-from utils.ics import find_next_event
+from utils.http_session import get_session as _get_session
+from utils.ics import fetch_ics_bytes_cached, find_next_event, parse_events
+from utils.loop_registry import get_definition, register
 from utils.openf1 import (
     classified_count,
     fetch_openf1_sessions,
@@ -33,9 +40,7 @@ from utils.openf1 import (
     format_race_control,
     format_session_result,
 )
-from utils.http_session import get_session as _get_session
-from utils.decorators import loop_error_handler
-from loops.context import LoopContext, deliver_or_release
+from utils.tg_notify import notify_f1_ics_stale
 
 logger = logging.getLogger(__name__)
 
@@ -46,8 +51,6 @@ async def _f1_ics_events() -> list[dict]:
 
 
 async def _next_race_start() -> datetime | None:
-    from utils.f1_format import f1_is_race
-
     race = find_next_event([e for e in await _f1_ics_events() if f1_is_race(e["summary"])])
     return race["start_kst"] if race else None
 
@@ -82,7 +85,6 @@ async def _late_check_due(loop_id: str) -> bool:
     now = datetime.now(KST)
     if _late_checked_on.get(loop_id) == now.date():
         return False
-    from utils.f1_format import f1_is_race
 
     try:
         events = await _f1_ics_events()
@@ -122,8 +124,6 @@ async def _check_ics_stale() -> None:
         upcoming = sorted(t for t in starts if now < t <= now + _ICS_STALE_LEAD)
         if not upcoming:
             return
-        from utils.db_storage import has_notification_key, mark_notification_sent
-        from utils.tg_notify import notify_f1_ics_stale
 
         key = f"f1_ics_stale:{upcoming[0].year}"
         if has_notification_key("ops", key):
@@ -150,8 +150,6 @@ def setup(ctx: "LoopContext") -> None:
     global _ctx
     _ctx = ctx
 
-    from utils.loop_registry import register, get_definition
-
     register(f1_standings_loop, get_definition("f1_standings_loop"))
     register(f1_result_loop, get_definition("f1_result_loop"))
     register(f1_session_result_loop, get_definition("f1_session_result_loop"))
@@ -160,8 +158,6 @@ def setup(ctx: "LoopContext") -> None:
 def _record_standings(
     drivers: list, constructors: list, prev_snap: dict, points_hash: str
 ) -> tuple[dict[str, int | float], dict[str, int | float]]:
-    from utils.context_store import save_snapshot
-
     driver_deltas: dict[str, int | float] = {}
     constructor_deltas: dict[str, int | float] = {}
     try:
@@ -221,14 +217,12 @@ async def f1_standings_loop():
 
     session = _get_session()
     drivers, constructors, round_no, _ = await fetch_f1_standings(session, fresh=True)
-    from utils.failure_alert import record_failure, record_success
-    from utils.f1_fetch import standings_fetch_error
 
     err = standings_fetch_error()
     if err:
-        record_failure("Jolpica standings", after_s=60 * 60, detail=err)
+        failure_alert.record_failure("Jolpica standings", after_s=60 * 60, detail=err)
     else:
-        record_success("Jolpica standings")
+        failure_alert.record_success("Jolpica standings")
 
     if not drivers:
         return
@@ -241,8 +235,6 @@ async def f1_standings_loop():
             if f1_points(e.get("points")) > 0
         )
     )
-
-    from utils.context_store import get_snapshots, save_snapshot
 
     prev = get_snapshots("f1_alerted", 1)
     prev_snap = {k: v for k, v in prev[0].items() if k != "date"} if prev else {}
@@ -303,9 +295,6 @@ _RACE_RESULT_MAX_AGE = timedelta(days=3)
 
 
 async def _check_jolpica_behind_ics(race_data: dict | None) -> None:
-    from utils.f1_format import f1_is_race
-    from utils.failure_alert import record_failure, record_success
-
     try:
         now = datetime.now(KST)
         races = [
@@ -324,7 +313,7 @@ async def _check_jolpica_behind_ics(race_data: dict | None) -> None:
             if _race_result_sent(ics_date):
                 return
             # None also covers a transient network error, so require two ticks in a row.
-            record_failure(
+            failure_alert.record_failure(
                 _RACE_RESULT_SOURCE,
                 after_s=30 * 60,
                 detail=f"Jolpica empty: {ics_race['summary']}"[:120],
@@ -337,13 +326,13 @@ async def _check_jolpica_behind_ics(race_data: dict | None) -> None:
         if jolpica_date is None or jolpica_date < ics_date - timedelta(days=1):
             if _race_result_sent(ics_date):
                 return
-            record_failure(
+            failure_alert.record_failure(
                 _RACE_RESULT_SOURCE,
                 after_s=0,
                 detail=f"Jolpica R{race_data.get('round', '?')} {jolpica_date} < ICS {ics_date}",
             )
         else:
-            record_success(_RACE_RESULT_SOURCE)
+            failure_alert.record_success(_RACE_RESULT_SOURCE)
     except Exception as e:
         logger.warning("f1 race result staleness check failed: %s %s", type(e).__name__, e)
 
@@ -377,21 +366,15 @@ def _top10(snap: dict) -> dict:
 
 
 def _save_result_snapshot(season: str, round_no: str, snap: dict) -> None:
-    from utils.context_store import save_snapshot
-
     save_snapshot(_RESULT_SNAPSHOT_TYPE, f"{season}-R{round_no}", snap)
 
 
 def _load_result_snapshot(season: str, round_no: str) -> dict | None:
-    from utils.context_store import get_snapshots
-
     key = f"{season}-R{round_no}"
     return next((s for s in get_snapshots(_RESULT_SNAPSHOT_TYPE, 30) if s["date"] == key), None)
 
 
 def _race_result_sent(race_date: _date) -> bool:
-    from utils.context_store import get_snapshots
-
     floor = (race_date - timedelta(days=1)).isoformat()
     return any(
         (s.get("race_date") or "") >= floor for s in get_snapshots(_RESULT_SNAPSHOT_TYPE, 30)
@@ -526,7 +509,6 @@ async def f1_result_loop():
         return
 
     state_key = f"f1_result_{season}_{round_no}"
-    from utils.db_storage import has_notification_key
 
     race_date_str = race_data.get("date", "")
     if race_date_str:
@@ -626,10 +608,7 @@ def f1_session_candidates(
 
 
 async def _deliver_session_result(s: dict, ev: dict, uids: list[int], now: datetime) -> None:
-    from utils.failure_alert import record_failure, record_success
-
     key = s.get("session_key")
-    from utils.db_storage import has_notification_key
 
     if has_notification_key("f1_session", f"f1_session_{key}"):
         _session_done.add(key)
@@ -646,7 +625,7 @@ async def _deliver_session_result(s: dict, ev: dict, uids: list[int], now: datet
             logger.warning(
                 "f1_session_result_loop: no result yet for session %s (%s)", key, ev["summary"]
             )
-            record_failure(_SESSION_SOURCE, after_s=0, detail=f"{gp} {session_label}")
+            failure_alert.record_failure(_SESSION_SOURCE, after_s=0, detail=f"{gp} {session_label}")
         return
     drivers = await fetch_session_drivers(key)
     if not drivers:
@@ -656,7 +635,9 @@ async def _deliver_session_result(s: dict, ev: dict, uids: list[int], now: datet
             and key not in _session_alerted
         ):
             _session_alerted.add(key)
-            record_failure(_SESSION_SOURCE, after_s=0, detail=f"{gp} {session_label} drivers")
+            failure_alert.record_failure(
+                _SESSION_SOURCE, after_s=0, detail=f"{gp} {session_label} drivers"
+            )
         return
     text = format_session_result(gp, session_label, results, drivers, s.get("session_name", ""))
     try:
@@ -683,7 +664,7 @@ async def _deliver_session_result(s: dict, ev: dict, uids: list[int], now: datet
     )
     if result.status == "sent":
         _session_done.add(key)
-        record_success(_SESSION_SOURCE)
+        failure_alert.record_success(_SESSION_SOURCE)
         logger.info(
             "f1_session_result_loop: session %s result sent -> %d users", key, result.delivered
         )
@@ -705,7 +686,6 @@ async def f1_session_result_loop():
         return
     if not await _f1_active_window():
         return
-    from utils.failure_alert import record_failure, record_success
 
     uids = get_subscribers_for_source("f1")
     if not uids:
@@ -713,9 +693,11 @@ async def f1_session_result_loop():
     now = datetime.now(timezone.utc)
     sessions = await fetch_openf1_sessions(now.year)
     if sessions is None:
-        record_failure("OpenF1 sessions", after_s=145 * 60, detail="sessions fetch failed")
+        failure_alert.record_failure(
+            "OpenF1 sessions", after_s=145 * 60, detail="sessions fetch failed"
+        )
         return
-    record_success("OpenF1 sessions")
+    failure_alert.record_success("OpenF1 sessions")
     try:
         events = await _f1_ics_events()
     except Exception as e:
@@ -733,10 +715,10 @@ async def f1_session_result_loop():
                 type(e).__name__,
                 e,
             )
-            record_failure(
+            failure_alert.record_failure(
                 "F1 session delivery",
                 after_s=60 * 60,
                 detail=f"{s.get('session_key')}: {type(e).__name__}",
             )
         else:
-            record_success("F1 session delivery")
+            failure_alert.record_success("F1 session delivery")

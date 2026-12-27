@@ -2,7 +2,11 @@ import logging
 import os
 from collections import Counter, deque
 from datetime import datetime, timedelta, timezone
+
+from utils.database import get_db
+from utils.i18n import t as _t
 from utils.tasks import fire_and_forget
+from utils.tg_notify import notify_lockdown
 
 logger = logging.getLogger(__name__)
 
@@ -120,8 +124,6 @@ def _distinct_recent_users() -> int:
 
 def _save_lockdown_to_db(lockdown_until: datetime) -> None:
     try:
-        from utils.database import get_db
-
         with get_db() as conn:
             conn.execute("DELETE FROM notification_state WHERE category = 'lockdown'")
             conn.execute(
@@ -134,8 +136,6 @@ def _save_lockdown_to_db(lockdown_until: datetime) -> None:
 
 def _clear_lockdown_from_db() -> None:
     try:
-        from utils.database import get_db
-
         with get_db() as conn:
             conn.execute("DELETE FROM notification_state WHERE category = 'lockdown'")
     except Exception as e:
@@ -145,8 +145,6 @@ def _clear_lockdown_from_db() -> None:
 def restore_lockdown_from_db() -> None:
     global _lockdown, _lockdown_until
     try:
-        from utils.database import get_db
-
         with get_db() as conn:
             row = conn.execute(
                 "SELECT state_key FROM notification_state WHERE category = 'lockdown' LIMIT 1"
@@ -175,16 +173,12 @@ async def enter_lockdown(reason: str) -> None:
         "guardian: LOCKDOWN entered — %s (auto-unlock in %dm)", reason, LOCKDOWN_DURATION_MIN
     )
     try:
-        from utils.tg_notify import notify_lockdown
-
         fire_and_forget(notify_lockdown(reason, LOCKDOWN_DURATION_MIN), "notify_lockdown")
     except Exception as e:
         logger.warning("guardian: lockdown tg alert failed: %s", e)
 
 
 async def check(interaction) -> bool:
-    from utils.i18n import t as _t
-
     guild_id = interaction.guild_id
     user = interaction.user
     whitelisted = is_whitelisted(guild_id) or _dm_member_whitelisted(interaction)

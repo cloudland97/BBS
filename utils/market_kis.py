@@ -6,9 +6,12 @@ from pathlib import Path
 import aiohttp
 
 from config import KIS_APP_KEY, KIS_APP_SECRET, KST, USER_AGENT
+from utils import failure_alert
 from utils.contracts import MarketQuote
+from utils.database import get_db
 from utils.http_session import T_FAST, get_session
 from utils.log_redact import register_secret
+from utils.market_calendar import is_krx_trading_day
 from utils.storage import load_json, save_json
 
 logger = logging.getLogger(__name__)
@@ -105,8 +108,6 @@ _NAVER_TREND_HEADERS = {
 def _save_investor_daily(
     market: str, trade_date: str, retail: int, foreign_inv: int, institutional: int
 ) -> None:
-    from utils.database import get_db
-
     try:
         with get_db() as conn:
             conn.execute(
@@ -123,8 +124,6 @@ def _save_investor_daily(
 
 
 def _streaks_from_rows(rows: list, today: date, final_today: bool) -> dict:
-    from utils.market_calendar import is_krx_trading_day
-
     today_s = today.strftime("%Y%m%d")
     rows = [r for r in rows if final_today or r[0] != today_s]
     out: dict = {}
@@ -149,8 +148,6 @@ def _streaks_from_rows(rows: list, today: date, final_today: bool) -> dict:
 
 
 def _get_flow_streaks(market: str, today: date, final_today: bool) -> dict:
-    from utils.database import get_db
-
     try:
         with get_db() as conn:
             rows = conn.execute(
@@ -165,14 +162,11 @@ def _get_flow_streaks(market: str, today: date, final_today: bool) -> dict:
 
 
 async def fetch_investor_trends() -> dict:
-
     def _parse(val) -> int | None:
         try:
             return int(str(val).replace(",", "").replace("+", ""))
         except ValueError:
             return None
-
-    from utils.failure_alert import record_failure, record_success
 
     result: dict = {}
     try:
@@ -192,13 +186,13 @@ async def fetch_investor_trends() -> dict:
                 if j.get("bizdate") in (None, ""):
                     missing.append("bizdate")
                 if missing:
-                    record_failure(
+                    failure_alert.record_failure(
                         "NAVER investor flows",
                         after_s=20 * 60,
                         detail=f"missing {','.join(missing)}",
                     )
                     continue
-                record_success("NAVER investor flows")
+                failure_alert.record_success("NAVER investor flows")
                 bizdate = j.get("bizdate", "")
                 date_fmt = (
                     f"{bizdate[2:4]}.{bizdate[4:6]}.{bizdate[6:8]}" if len(bizdate) == 8 else ""
@@ -223,10 +217,14 @@ async def fetch_investor_trends() -> dict:
                     type(e).__name__,
                     e,
                 )
-                record_failure("NAVER investor flows", after_s=20 * 60, detail=type(e).__name__)
+                failure_alert.record_failure(
+                    "NAVER investor flows", after_s=20 * 60, detail=type(e).__name__
+                )
     except Exception as e:
         logger.warning("Investor trend fetch failed: %s %s", type(e).__name__, e)
-        record_failure("NAVER investor flows", after_s=20 * 60, detail=type(e).__name__)
+        failure_alert.record_failure(
+            "NAVER investor flows", after_s=20 * 60, detail=type(e).__name__
+        )
     return result
 
 
@@ -248,8 +246,6 @@ def _next_poll_start(now: datetime) -> datetime:
 
 
 async def fetch_kis_indices() -> dict[str, MarketQuote]:
-    from utils.market_calendar import is_krx_trading_day
-
     global _kis_held
     now = datetime.now(KST)
     weekday = now.weekday() < 5
@@ -279,12 +275,12 @@ _KIS_TARGETS = (("0001", "^KS11"), ("1001", "^KQ11"))
 
 
 async def _fetch_live_indices() -> dict[str, MarketQuote]:
-    from utils.failure_alert import record_failure, record_success
-
     token = await _fetch_kis_token()
     if not token:
         if KIS_APP_KEY and KIS_APP_SECRET:
-            record_failure("KIS index", after_s=20 * 60, detail="token issuance failed")
+            failure_alert.record_failure(
+                "KIS index", after_s=20 * 60, detail="token issuance failed"
+            )
         return {}
 
     url = "https://openapi.koreainvestment.com:9443/uapi/domestic-stock/v1/quotations/inquire-index-price"
@@ -340,8 +336,8 @@ async def _fetch_live_indices() -> dict[str, MarketQuote]:
     except Exception as e:
         logger.warning("KIS index session failed: %s %s", type(e).__name__, e)
     if len(result) == len(_KIS_TARGETS):
-        record_success("KIS index")
+        failure_alert.record_success("KIS index")
     else:
         missing = ",".join(sym for _, sym in _KIS_TARGETS if sym not in result)
-        record_failure("KIS index", after_s=20 * 60, detail=f"no quote for {missing}")
+        failure_alert.record_failure("KIS index", after_s=20 * 60, detail=f"no quote for {missing}")
     return result

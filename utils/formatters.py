@@ -3,9 +3,11 @@ import unicodedata
 from datetime import datetime
 
 from config import FOOTBALL_DATA_TEAM_ID, KST
-
 from utils.cards import ACCENT_SPURS, Card, as_section, heading
-from utils.i18n import t as _t, weekday_ko
+from utils.fotmob import ko_player_name, ko_team_name
+from utils.i18n import t as _t
+from utils.i18n import weekday_ko
+from utils.ics import plain_match_title
 
 _ABBREV_UNITS = ((1_000, "K"), (1_000_000, "M"), (1_000_000_000, "B"))
 
@@ -49,8 +51,6 @@ _COMP_ABBR = {
 
 
 def _ko_side(team: dict | None) -> str:
-    from utils.fotmob import ko_team_name
-
     team = team or {}
     full = team.get("name") or ""
     for raw in (full, re.sub(r"^AFC\s+|\s+A?FC$", "", full), team.get("shortName")):
@@ -210,8 +210,6 @@ def format_pl_scorers(scorers: list, assists: list | None = None) -> str:
     top_assists = sorted(assists or scorers, key=lambda s: s.get("assists") or 0, reverse=True)[:5]
 
     def _line(s: dict, key: str) -> str:
-        from utils.fotmob import ko_player_name
-
         name = ko_player_name((s.get("player") or {}).get("name", "?"))
         team = _ko_side(s.get("team"))
         val = s.get(key) or 0
@@ -233,7 +231,6 @@ def next_fixture_line(fx: dict) -> str:
     start = fx["start_kst"]
     date_fmt = "%m/%d" if start.year == datetime.now(start.tzinfo).year else "%Y/%m/%d"
     when = start.strftime(f"{date_fmt} ({weekday_ko(start)}) %H:%M")
-    from utils.ics import plain_match_title
 
     summary = plain_match_title(fx["summary"])
     return f"⚽ {summary} | {when} KST"
@@ -245,8 +242,6 @@ def format_result_message(
     standings_data: tuple[list, int | None],
     next_fixtures: list,
 ) -> Card:
-    from utils.fotmob import ko_player_name
-
     home_name = _ko_side(match.get("homeTeam"))
     away_name = _ko_side(match.get("awayTeam"))
     home_score, away_score, pens = fd_score(match)

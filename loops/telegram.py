@@ -11,6 +11,7 @@ from utils.cards import Card
 from utils.db_storage import _load_category, get_spurs_transfer_uids, mark_notification_sent
 from utils.decorators import loop_error_handler
 from utils.failure_alert import notify_reseed
+from utils.loop_registry import get_definition, register
 from utils.market_fetch import get_kr_brief_uids, get_us_brief_uids
 from utils.tarkov_fetch import get_tarkov_subscribers
 from utils.tarkov_format import format_tarkov_telegram, telegram_skip_reason
@@ -120,8 +121,6 @@ _ctx: "LoopContext | None" = None
 def setup(ctx: "LoopContext") -> None:
     global _ctx
     _ctx = ctx
-
-    from utils.loop_registry import register, get_definition
 
     register(telegram_channel_loop, get_definition("telegram_channel_loop"))
 

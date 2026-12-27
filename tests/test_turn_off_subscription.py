@@ -1,6 +1,6 @@
 import dataclasses
 
-from commands_subscribe import turn_off_subscription
+from utils.subscriptions import turn_off_subscription
 from utils import subscriptions
 from utils.db_storage import add_subscriber, get_subscriber_mode
 from utils.epic_fetch import add_epic_subscriber, is_epic_subscriber

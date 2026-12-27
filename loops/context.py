@@ -1,12 +1,14 @@
 import logging
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any, Literal
-from collections.abc import Awaitable, Callable
+from typing import Any, Literal
 
-if TYPE_CHECKING:
-    from utils.cards import Card
+from utils import failure_alert
+from utils.cards import Card
+from utils.db_storage import clear_notification_sent, mark_notification_sent
+from utils.delivery import resend_id
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +29,6 @@ def alert_window_ok(
     """Claim the day key for this alert: True when inside the window and not yet sent.
 
     Claimed before the fetch so overlapping ticks cannot both send; release via alert_window_release."""
-    from utils.db_storage import mark_notification_sent
 
     alert_dt = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
     return within_window(now, alert_dt, minutes=minutes) and mark_notification_sent(category, key)
@@ -46,8 +47,6 @@ def within_catchup_horizon(
 
 
 def alert_window_release(category: str, key: str) -> None:
-    from utils.db_storage import clear_notification_sent
-
     clear_notification_sent(category, key)
 
 
@@ -67,9 +66,8 @@ def note_zero_delivery(
         first_at, attempts = now, 0
     attempts += 1
     _zero_delivery_attempts[dict_key] = (first_at, now, attempts)
-    from utils.failure_alert import window_reached
 
-    return not (attempts >= 2 and window_reached(now - first_at, give_up_after_s))
+    return not (attempts >= 2 and failure_alert.window_reached(now - first_at, give_up_after_s))
 
 
 def clear_zero_delivery(category: str, key: str | None) -> None:
@@ -88,7 +86,7 @@ async def deliver_or_release(
     category: str,
     key: str | None,
     uids: list[int],
-    builder: Callable[[], "str | Card"],
+    builder: Callable[[], str | Card],
     label: str,
     claim: bool = True,
     counter_key: str | None = None,
@@ -98,8 +96,6 @@ async def deliver_or_release(
     """Shared claim -> send -> release -> zero-delivery policy (claim=False: caller holds the claim).
     An exception releases the key (send_dms only raises before any delivery); zero deliveries release
     until give_up_after_s (2+ attempts). key=None items in one tick need distinct counter_keys."""
-    from utils.db_storage import mark_notification_sent
-    from utils.delivery import resend_id
 
     zero_key = counter_key if counter_key is not None else key
 

@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 
 import discord
 
+from utils.delivery import split_message
 from utils.ui_helpers import BotLayoutView
 
 ACCENT_MARKET = 0x3BA55D
@@ -46,8 +47,6 @@ def as_section(block: str) -> str:
 
 
 def _pieces(sections: list[str], limit: int) -> list[str]:
-    from utils.delivery import split_message
-
     out: list[str] = []
     for section in sections:
         out.extend([section] if len(section) <= limit else split_message(section, limit))

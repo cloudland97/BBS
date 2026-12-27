@@ -4,19 +4,20 @@ import logging
 import discord
 
 from commands_ark_search import ark_ticker_rows
+from commands_sports import _bbtt_more_rows, _fetch_bbtt_content
 from commands_subscribe import _SubscribeToggleView
 from utils.ark_fetch import stored_ark_recent_tickers, warm_ark_panel_data
-from utils.tasks import fire_and_forget
+from utils.cards import send_card
+from utils.f1_presenters import fetch_bbf1_content
 from utils.i18n import t as _t
-from utils.pubg_fetch import get_pubg_subscription
 from utils.market_presenters import (
     fetch_bbark_content,
     fetch_bbbit_content,
     fetch_bbmk_content,
 )
-from utils.cards import send_card
 from utils.market_views import ark_more_row, market_chart_rows, treasury_more_row
-from utils.f1_presenters import fetch_bbf1_content
+from utils.pubg_fetch import get_pubg_subscription
+from utils.tasks import fire_and_forget
 from utils.ui_helpers import is_handled, reply_error, reply_expired
 from utils.util_presenters import fetch_bbday_content
 from utils.util_views import CMD_NO_DEFER, BBSView, PubgNicknameModal, set_panel_actions
@@ -59,8 +60,6 @@ async def _cmd_bbpg(interaction: discord.Interaction, uid: int) -> None:
 
 
 async def _cmd_bbtt(interaction: discord.Interaction, uid: int) -> None:
-    from commands_sports import _bbtt_more_rows, _fetch_bbtt_content
-
     card, spurs_pos, has_next = await _fetch_bbtt_content()
     rows = _bbtt_more_rows(interaction.user.id, spurs_pos) if has_next else None
     await send_card(interaction.followup, card, rows=rows)

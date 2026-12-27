@@ -5,7 +5,9 @@ from datetime import datetime, timedelta, timezone
 
 import aiohttp
 
-from utils.http_session import BROWSER_HEADERS as _HEADERS, get_json_with_retry
+from utils import failure_alert
+from utils.http_session import BROWSER_HEADERS as _HEADERS
+from utils.http_session import get_json_with_retry
 
 logger = logging.getLogger(__name__)
 
@@ -154,12 +156,13 @@ def _each(label: str, items: list, parse_one) -> list[dict]:
             out.append(ev)
     if errors and errors == len(items):
         raise ValueError(f"all {errors} {label} items malformed")
-    from utils.failure_alert import record_failure, record_success
 
     if errors:
-        record_failure(f"{label} item", after_s=0, detail=f"{errors} malformed items skipped")
+        failure_alert.record_failure(
+            f"{label} item", after_s=0, detail=f"{errors} malformed items skipped"
+        )
     else:
-        record_success(f"{label} item")
+        failure_alert.record_success(f"{label} item")
     return out
 
 
@@ -329,8 +332,6 @@ def _fail_after_s(label: str) -> float:
 
 
 async def _fetch(label: str, urls: list[str], parse) -> list[dict] | None:
-    from utils.failure_alert import record_failure, record_success
-
     payloads = []
     for url in urls:
         data = await get_json_with_retry(
@@ -343,20 +344,20 @@ async def _fetch(label: str, urls: list[str], parse) -> list[dict] | None:
             empty_ok=label == "GDACS",
         )
         if data is None:
-            record_failure(label, after_s=_fail_after_s(label), detail="fetch failed")
+            failure_alert.record_failure(label, after_s=_fail_after_s(label), detail="fetch failed")
             return None
         payloads.append(data)
     try:
         events = parse(payloads)
     except (KeyError, TypeError, ValueError, AttributeError) as e:
         logger.warning("%s parse failed: %s %s", label, type(e).__name__, e)
-        record_failure(
+        failure_alert.record_failure(
             label,
             after_s=_fail_after_s(label),
             detail=f"unexpected payload: {type(e).__name__} {e}",
         )
         return None
-    record_success(label)
+    failure_alert.record_success(label)
     return events
 
 

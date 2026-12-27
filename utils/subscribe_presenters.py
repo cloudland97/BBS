@@ -1,16 +1,42 @@
 import asyncio
 import logging
+from datetime import datetime
 from typing import Any
 
 import discord
 
-from config import KOR_NT_ICS_URL, SPURS_ICS_URL
+from config import (
+    BONGNEWS_LATEST_PATH,
+    KOR_NT_ICS_URL,
+    KST,
+    MORNING_ALERT_HOUR,
+    MORNING_ALERT_MINUTE,
+    SPURS_ICS_URL,
+)
+from utils import market_presenters
+from utils.bluearchive_fetch import fetch_bluearchive_threads
+from utils.bluearchive_format import format_bluearchive_catchup
+from utils.booth_fetch import fetch_booth_events, group_events_by_source
+from utils.booth_format import format_booth_catchup
+from utils.cards import card_embed, card_messages
+from utils.delivery import get_quiet_hours
+from utils.epic_fetch import fetch_epic_free_games
+from utils.epic_format import format_epic_free
+from utils.f1_presenters import fetch_bbf1_content
 from utils.football_data import fetch_spurs_recent_matches
 from utils.formatters import format_previous_result
-from utils.i18n import t as _t, weekday_ko
+from utils.i18n import t as _t
+from utils.i18n import weekday_ko
 from utils.ics import fetch_ics_bytes_cached, find_next_event, parse_events, plain_match_title
 from utils.market_fetch import fetch_market_data
+from utils.market_format import build_market_card
+from utils.market_presenters import fetch_bbark_content, fetch_bbbit_content
+from utils.market_views import treasury_more_view
 from utils.morning_subscribers import get_morning_cities
+from utils.pubg_fetch import get_pubg_subscriptions
+from utils.tarkov_fetch import fetch_tarkov_news
+from utils.tarkov_format import format_tarkov_catchup
+from utils.util_presenters import fetch_bbday_content
 
 logger = logging.getLogger(__name__)
 
@@ -30,8 +56,6 @@ class _SendCounter:
 
 
 async def _send_card(user: Any, card: Any) -> None:
-    from utils.cards import card_embed
-
     for content, embed in card_embed(card):
         await user.send(content=content, embed=embed)
 
@@ -45,13 +69,9 @@ def _next_match_text(ev: dict) -> str:
 
 
 async def _welcome_market(user: Any) -> None:
-    from utils.market_format import build_market_card
-
-    from utils.market_presenters import fetch_market_extras
-
     data, treasury = await asyncio.gather(
         fetch_market_data(max_stale_s=15 * 60),
-        fetch_market_extras(budget=3.0),
+        market_presenters.fetch_market_extras(budget=3.0),
         return_exceptions=True,
     )
     if isinstance(data, BaseException):
@@ -62,8 +82,6 @@ async def _welcome_market(user: Any) -> None:
 
 
 async def _welcome_ark(user: Any) -> None:
-    from utils.market_presenters import fetch_bbark_content
-
     card = await fetch_bbark_content(traded_only=True)
     await _send_card(user, card)
 
@@ -91,18 +109,12 @@ async def _welcome_kor_nt(user: Any) -> None:
 
 
 async def _welcome_f1(user: Any) -> None:
-    from utils.f1_presenters import fetch_bbf1_content
-
     card, _ = await fetch_bbf1_content()
     if card:
         await _send_card(user, card)
 
 
 async def _welcome_treasury(user: Any) -> None:
-    from utils.cards import card_embed
-    from utils.market_presenters import fetch_bbbit_content
-    from utils.market_views import treasury_more_view
-
     card, has_filings = await fetch_bbbit_content()
     parts = card_embed(card)
     for idx, (content, embed) in enumerate(parts):
@@ -114,27 +126,18 @@ async def _welcome_treasury(user: Any) -> None:
 
 
 async def _welcome_bluearchive(user: Any) -> None:
-    from utils.bluearchive_fetch import fetch_bluearchive_threads
-    from utils.bluearchive_format import format_bluearchive_catchup
-
     threads = await fetch_bluearchive_threads()
     if threads:
         await _send_card(user, format_bluearchive_catchup(threads))
 
 
 async def _welcome_tarkov(user: Any) -> None:
-    from utils.tarkov_fetch import fetch_tarkov_news
-    from utils.tarkov_format import format_tarkov_catchup
-
     card = format_tarkov_catchup(await fetch_tarkov_news(record=False))
     if card:
         await _send_card(user, card)
 
 
 async def _welcome_epic(user: Any) -> None:
-    from utils.epic_fetch import fetch_epic_free_games
-    from utils.epic_format import format_epic_free
-
     fetched = await fetch_epic_free_games(record=False)
     card = format_epic_free(*fetched) if fetched else None
     if card:
@@ -142,10 +145,6 @@ async def _welcome_epic(user: Any) -> None:
 
 
 async def _welcome_booth(user: Any) -> None:
-    from utils.booth_fetch import fetch_booth_events, group_events_by_source
-    from utils.booth_format import format_booth_catchup
-    from utils.cards import card_messages
-
     events = await fetch_booth_events()
     card = format_booth_catchup(group_events_by_source(events)) if events else None
     if card:
@@ -154,11 +153,6 @@ async def _welcome_booth(user: Any) -> None:
 
 
 async def _welcome_morning(user: Any) -> None:
-    from datetime import datetime
-
-    from config import KST, MORNING_ALERT_HOUR, MORNING_ALERT_MINUTE
-    from utils.util_presenters import fetch_bbday_content
-
     now = datetime.now(KST)
     if (now.hour, now.minute) < (MORNING_ALERT_HOUR, MORNING_ALERT_MINUTE):
         await user.send(
@@ -171,8 +165,6 @@ async def _welcome_morning(user: Any) -> None:
 
 
 async def _welcome_bongnews(user: Any) -> None:
-    from config import BONGNEWS_LATEST_PATH
-
     text = (await asyncio.to_thread(BONGNEWS_LATEST_PATH.read_text, encoding="utf-8")).strip()
     if text:
         await user.send(f"\U0001f4f0 {text}")
@@ -227,8 +219,6 @@ def describe_quiet(setting: tuple[int, int, str]) -> dict[str, str]:
 
 
 def build_subscribe_panel_sections(uid: int) -> list[str]:
-    from utils.pubg import get_pubg_subscriptions
-
     cities = get_morning_cities(uid)
     pubg_nicks = [s.get("nickname", "?") for s in get_pubg_subscriptions(uid)]
     city_note = f"🌅 {', '.join(cities[:3])}{' …' if len(cities) > 3 else ''}" if cities else ""
@@ -241,7 +231,6 @@ def build_subscribe_panel_sections(uid: int) -> list[str]:
         ("🎮", "panel_sec_game", pubg_note),
     ]
     head = "## " + _t("toggle_title").replace("**", "") + "\n-# " + _t("toggle_subtitle")
-    from utils.delivery import get_quiet_hours
 
     quiet = get_quiet_hours(uid)
     if quiet:

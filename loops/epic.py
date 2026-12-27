@@ -9,6 +9,7 @@ from utils.decorators import loop_error_handler
 from utils.epic_fetch import fetch_epic_free_games, get_epic_subscribers
 from utils.epic_format import format_epic_free, format_epic_reminder
 from utils.failure_alert import notify_reseed
+from utils.loop_registry import get_definition, register
 
 logger = logging.getLogger(__name__)
 
@@ -30,8 +31,6 @@ _recheck = True
 def setup(ctx: "LoopContext") -> None:
     global _ctx
     _ctx = ctx
-
-    from utils.loop_registry import register, get_definition
 
     register(epic_free_loop, get_definition("epic_free_loop"))
 

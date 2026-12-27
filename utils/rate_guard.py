@@ -6,8 +6,11 @@ from datetime import datetime, timedelta, timezone
 
 from config import RATE_LIMIT as _RATE_LIMIT
 from config import RATE_WINDOW as _RATE_WINDOW
+from utils.database import delete_temp_ban, load_temp_bans, record_ban_strike, save_temp_ban
+from utils.guardian import ban_duration_for_strikes
 from utils.i18n import t as _t
 from utils.tasks import fire_and_forget
+from utils.tg_notify import notify_temp_ban
 
 logger = logging.getLogger(__name__)
 
@@ -20,8 +23,6 @@ _BAN_RELOAD_S = 60.0
 def init_temp_bans() -> None:
     global _ban_load_failed_at
     try:
-        from utils.database import load_temp_bans
-
         for uid, expires_at in load_temp_bans().items():
             # A ban issued while the load was failing is newer than its stored row.
             _temp_banned.setdefault(uid, expires_at)
@@ -67,8 +68,6 @@ async def check_user_rate(interaction, count: bool = True) -> bool:
             return False
         del _temp_banned[uid]
         try:
-            from utils.database import delete_temp_ban
-
             fire_and_forget(asyncio.to_thread(delete_temp_ban, uid), "delete_temp_ban")
         except Exception as e:
             logger.warning("delete_temp_ban failed uid=%s: %s", uid, e)
@@ -85,14 +84,10 @@ async def check_user_rate(interaction, count: bool = True) -> bool:
     if len(times) < _RATE_LIMIT:
         return True
 
-    from utils.guardian import ban_duration_for_strikes
-
     # Ban before the await: a click arriving during it would record a second strike.
     _temp_banned[uid] = now + timedelta(seconds=ban_duration_for_strikes(1))
     strikes = 1
     try:
-        from utils.database import record_ban_strike
-
         strikes = await asyncio.to_thread(record_ban_strike, uid)
     except Exception as e:
         logger.warning("record_ban_strike failed uid=%s: %s", uid, e)
@@ -103,14 +98,10 @@ async def check_user_rate(interaction, count: bool = True) -> bool:
     logger.warning("temp ban applied: user=%s strike=%d duration=%ds", uid, strikes, duration)
 
     try:
-        from utils.database import save_temp_ban
-
         fire_and_forget(asyncio.to_thread(save_temp_ban, uid, expires_at), "save_temp_ban")
     except Exception as e:
         logger.warning("save_temp_ban failed uid=%s: %s", uid, e)
     try:
-        from utils.tg_notify import notify_temp_ban
-
         fire_and_forget(notify_temp_ban(uid, duration, strikes), "notify_temp_ban")
     except Exception as e:
         logger.warning("notify_temp_ban failed for user %s: %s", uid, e)

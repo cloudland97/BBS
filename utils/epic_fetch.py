@@ -3,10 +3,11 @@ from datetime import datetime, timezone
 
 import aiohttp
 
+from utils import failure_alert
 from utils.cache import TTLCache
 from utils.db_storage import make_subscriber_crud
-from utils.http_session import BROWSER_HEADERS as _HEADERS, get_json_with_retry
-
+from utils.http_session import BROWSER_HEADERS as _HEADERS
+from utils.http_session import get_json_with_retry
 
 _PATH = "/freeGamesPromotions?locale=ko&country=KR&allowCountries=KR"
 _HOSTS = (
@@ -95,8 +96,6 @@ async def fetch_epic_free_games(record: bool = True) -> tuple[list[dict], list[d
     if cached is not None:
         return cached
 
-    from utils.failure_alert import record_failure, record_success
-
     parsed = None
     for host in _HOSTS:
         data = await get_json_with_retry(
@@ -107,11 +106,11 @@ async def fetch_epic_free_games(record: bool = True) -> tuple[list[dict], list[d
             break
     if parsed is None:
         if record:
-            record_failure(
+            failure_alert.record_failure(
                 "Epic", after_s=20 * 60, detail="freeGamesPromotions failed or bad payload"
             )
         return None
     if record:
-        record_success("Epic")
+        failure_alert.record_success("Epic")
     _cache.set(parsed)
     return parsed

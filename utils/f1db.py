@@ -12,7 +12,9 @@ from pathlib import Path
 
 import aiohttp
 
+from utils import failure_alert
 from utils.http_session import T_NORMAL, get_json_with_retry, get_session
+from utils.i18n import t as _t
 from utils.storage import save_json
 
 logger = logging.getLogger(__name__)
@@ -120,16 +122,16 @@ def _rebuild(blob: bytes, tag: str, year: int) -> int:
 
 
 def _alert_zero_cards(tag: str, next_race: datetime | None) -> None:
-    from utils.failure_alert import record_failure
 
     # Early in the year the newest release has no races for the new season yet.
     if next_race is not None and next_race - datetime.now(timezone.utc) <= _EXPECT_AHEAD:
-        record_failure(_SOURCE, after_s=_ALERT_AFTER_S, detail=f"zero cards built from {tag}")
+        failure_alert.record_failure(
+            _SOURCE, after_s=_ALERT_AFTER_S, detail=f"zero cards built from {tag}"
+        )
 
 
 async def refresh_f1db_cards(next_race: datetime | None = None) -> None:
     global _last_refresh, _empty_build
-    from utils.failure_alert import record_failure, record_success
 
     now = time.monotonic()
     if _last_refresh is not None and now - _last_refresh < _REFRESH_INTERVAL:
@@ -145,7 +147,9 @@ async def refresh_f1db_cards(next_race: datetime | None = None) -> None:
             timeout=T_NORMAL,
         )
         if not isinstance(release, dict):
-            record_failure(_SOURCE, after_s=_ALERT_AFTER_S, detail="release JSON fetch failed")
+            failure_alert.record_failure(
+                _SOURCE, after_s=_ALERT_AFTER_S, detail="release JSON fetch failed"
+            )
             return
         tag = str(release.get("tag_name") or "")
         url = next(
@@ -158,7 +162,7 @@ async def refresh_f1db_cards(next_race: datetime | None = None) -> None:
         )
         if not tag or not url:
             logger.warning("F1DB release %r has no %s asset", tag, _ASSET_NAME)
-            record_failure(
+            failure_alert.record_failure(
                 _SOURCE, after_s=_ALERT_AFTER_S, detail=f"no {_ASSET_NAME} in release {tag!r}"
             )
             return
@@ -166,7 +170,7 @@ async def refresh_f1db_cards(next_race: datetime | None = None) -> None:
         stored = _read_cards_file()
         if stored is not None and stored.get("tag") == tag and stored.get("year") == year:
             _last_refresh = now
-            record_success(_SOURCE)
+            failure_alert.record_success(_SOURCE)
             return
         if _empty_build == (tag, year):
             _alert_zero_cards(tag, next_race)
@@ -188,16 +192,16 @@ async def refresh_f1db_cards(next_race: datetime | None = None) -> None:
             _alert_zero_cards(tag, next_race)
             return
         _last_refresh = now
-        record_success(_SOURCE)
+        failure_alert.record_success(_SOURCE)
         logger.info("F1DB cards refreshed: %s, %d races", tag, count)
     except Exception as e:
         logger.warning("F1DB refresh failed: %s %s", type(e).__name__, e)
-        record_failure(_SOURCE, after_s=_ALERT_AFTER_S, detail=f"{type(e).__name__}: {e}")
+        failure_alert.record_failure(
+            _SOURCE, after_s=_ALERT_AFTER_S, detail=f"{type(e).__name__}: {e}"
+        )
 
 
 def load_circuit_card(race_start_utc: datetime) -> dict | None:
-    from utils.failure_alert import record_failure, record_success
-
     try:
         data = _read_cards_file()
         if data is None:
@@ -210,12 +214,12 @@ def load_circuit_card(race_start_utc: datetime) -> dict | None:
             except (TypeError, ValueError):
                 continue
             if abs((card_day - race_day).days) <= 1 and isinstance(card, dict):
-                record_success(_CARD_SOURCE)
+                failure_alert.record_success(_CARD_SOURCE)
                 return card
         now = datetime.now(timezone.utc)
         if now <= race_start_utc <= now + _EXPECT_AHEAD:
             logger.warning("F1DB: no card for %s", race_day)
-            record_failure(_CARD_SOURCE, after_s=0, detail=f"no card for {race_day}")
+            failure_alert.record_failure(_CARD_SOURCE, after_s=0, detail=f"no card for {race_day}")
         return None
     except Exception as e:
         logger.warning("F1DB card load failed: %s %s", type(e).__name__, e)
@@ -223,8 +227,6 @@ def load_circuit_card(race_start_utc: datetime) -> dict | None:
 
 
 def format_circuit_card(card: dict) -> str:
-    from utils.i18n import t as _t
-
     facts = " · ".join(
         [
             _t("f1_card_first").format(year=card.get("first_year")),

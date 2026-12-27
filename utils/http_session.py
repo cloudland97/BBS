@@ -3,6 +3,7 @@ import logging
 
 import aiohttp
 
+from utils import upstream_samples
 from utils.tasks import fire_and_forget
 
 logger = logging.getLogger(__name__)
@@ -24,7 +25,10 @@ BROWSER_HEADERS = {
 def get_session() -> aiohttp.ClientSession:
     global _session
     if _session is None or _session.closed:
-        _session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30, connect=10))
+        _session = aiohttp.ClientSession(
+            timeout=aiohttp.ClientTimeout(total=30, connect=10),
+            trace_configs=[upstream_samples.trace_config()],
+        )
         logger.debug("aiohttp shared session created")
     return _session
 

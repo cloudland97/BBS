@@ -5,7 +5,7 @@ import time
 from datetime import datetime
 
 from config import KST
-from utils import tg_notify
+from utils import tg_notify, upstream_samples
 from utils.i18n import t as _t
 from utils.log_redact import redact
 from utils.storage import load_json, save_json
@@ -160,6 +160,7 @@ def record_failure(source: str, *, after_s: float, detail: str = "") -> None:
     # BBS-SCV counts bot.log lines matching "upstream '...' failing" / "still failing".
     if crossed:
         logger.warning("upstream '%s' failing (%d consecutive) - telegram alert queued", source, n)
+        upstream_samples.dump(source, detail)
         text = _alert_text("tg_upstream_failing", source, n, detail, minutes=int(elapsed // 60))
         fire_and_forget(_deliver(source, text, alerted=True), f"upstream_alert:{source}")
         return

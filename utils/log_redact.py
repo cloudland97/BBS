@@ -11,7 +11,14 @@ _MIN_SECRET_LEN = 8
 def _variants(value: str) -> list[str]:
     # aiohttp leaves "/", ":" and "@" among others unescaped, so ask its own URL class.
     in_query = URL.build(query={"k": value}).raw_query_string.removeprefix("k=")
-    return list(dict.fromkeys((value, quote(value, safe=""), in_query)))
+    forms = [value, quote(value, safe=""), in_query]
+    if "://" in value:
+        # A secret that is a whole URL is logged the way yarl rewrites it ("%40" becomes "@").
+        try:
+            forms.append(str(URL(value)))
+        except ValueError:
+            pass
+    return list(dict.fromkeys(forms))
 
 
 def _known_secrets() -> list[str]:

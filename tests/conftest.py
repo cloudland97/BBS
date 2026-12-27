@@ -210,9 +210,11 @@ def _clear_result_caches():
 
 @pytest.fixture(autouse=True)
 def _isolate_failure_alert_state(tmp_path, monkeypatch):
-    from utils import failure_alert, tg_notify
+    from utils import failure_alert, tg_notify, upstream_samples
 
     assert tg_notify._TG_TOKEN is None, "the real Telegram token was loaded into a test"
+    monkeypatch.setattr(upstream_samples, "_DIR", tmp_path / "upstream_samples")
+    upstream_samples._recent.clear()
     monkeypatch.setattr(tg_notify, "_OUTBOX_PATH", str(tmp_path / "telegram_outbox.json"))
     monkeypatch.setattr(tg_notify, "_outbox", [])
     monkeypatch.setattr(tg_notify, "_outbox_loaded", False)

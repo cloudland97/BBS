@@ -7,7 +7,7 @@
 - 데이터 소스 → [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md)
 - DB 스키마 → [docs/SCHEMA.md](docs/SCHEMA.md) | 설계 결정 → [docs/DECISIONS.md](docs/DECISIONS.md) | 구현 패턴 → [docs/PATTERNS.md](docs/PATTERNS.md)
 - 확인 절차·값 함정·테스트 가드 → [docs/OPS.md](docs/OPS.md)
-- 런처·감시·재시작·DB 복구·관리봇이 읽는 것 → `C:\DEV\BBS-SCV\docs\BBS-OPS.md`·`BBS-RECOVERY.md`(이 저장소는 공개라 이 PC의 운영 방식은 비공개 쪽에 쓴다)
+- 런처·감시·재시작·DB 복구·Claude Code 훅·관리봇이 읽는 것 → `C:\DEV\BBS-SCV\docs\BBS-OPS.md`·`BBS-RECOVERY.md`(이 저장소는 공개라 이 PC의 운영 방식은 비공개 쪽에 쓴다)
 - 규모 확장 로드맵(미적용) → [docs/SCALING.md](docs/SCALING.md)
 - 한글 문자열 깨짐 복구 → [docs/REGRESSION.md](docs/REGRESSION.md#인코딩-손상-복구)
 - 폐기된 감사 주장·에이전트 보고 판정법 → [docs/REGRESSION.md](docs/REGRESSION.md#감사-보고-검증-기록)
@@ -32,11 +32,11 @@
 
 ## Coding Convention
 
-- **주석·독스트링·logger 메시지는 영어로만 쓴다**(CP949 깨짐 사고). 가드: `scripts/hooks/block_korean_comments.py` — 문자열 리터럴은 통과.
+- **주석·독스트링·logger 메시지는 영어로만 쓴다**(CP949 깨짐 사고). 가드: 훅 `block_korean_comments` — 문자열 리터럴은 통과.
 - **주석·독스트링은 기본이 없음이다**(운영자는 읽지 않는다, 2026-12-23). 상류 API의 함정이나, 지우면 오발송·누락으로 이어질 불변조건만 3줄 안으로 적는다. 이름·코드·git 이력으로 알 수 있으면 쓰지 않는다. docs도 같은 기준이다.
 - **신규 사용자 노출 문자열은 `i18n.json`에 `"key": "한글"`로 추가하고 `_t()`로 표시.**
   - Reason: 한글이 소스 파일 밖 데이터 한 곳에 모여 있어야 CP949 사고 표면이 안 생긴다. `_t()`는 누락 시 키 이름을 반환하고 WARNING을 남긴다. 절차: [docs/PATTERNS.md](docs/PATTERNS.md) "i18n 키 추가 절차".
-- **런타임은 Python 3.14**(`.venv`·CI, 2026-12-17 3.11에서 전환). 저장된 `.py`는 `scripts/hooks/check_py_syntax.py`(PostToolUse Edit|Write)가 `.venv` 인터프리터로 `compile`해 되돌려준다 — 파싱 안 되는 파일은 `run.bat` 아래서 무한 재시작이 된다.
+- **런타임은 Python 3.14**(`.venv`·CI, 2026-12-17 3.11에서 전환). 저장된 `.py`는 훅 `check_py_syntax`가 `.venv` 인터프리터로 `compile`해 되돌려준다 — 파싱 안 되는 파일은 `run.bat` 아래서 무한 재시작이 된다.
 
 ## 제거 전 확인
 

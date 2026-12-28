@@ -1,6 +1,6 @@
 # 확인 절차·값 함정
 
-코드로 못 막는 확인 요령만 모음. 코드 규칙은 [CLAUDE.md](../CLAUDE.md), 루프는 [LOOPS.md](LOOPS.md). 이 봇을 실제로 돌리는 PC의 런처·감시·재시작·DB 복구 절차는 비공개 관리봇 저장소(BBS-SCV)의 `docs/BBS-OPS.md`·`docs/BBS-RECOVERY.md`에 있다 — 그런 내용은 여기에 쓰지 않는다.
+코드로 못 막는 확인 요령만 모음. 코드 규칙은 [CLAUDE.md](../CLAUDE.md), 루프는 [LOOPS.md](LOOPS.md). 이 봇을 실제로 돌리는 PC의 런처·감시·재시작·DB 복구 절차와 Claude Code 훅은 비공개 관리봇 저장소(BBS-SCV)의 `docs/BBS-OPS.md`·`docs/BBS-RECOVERY.md`에 있다 — 그런 내용은 여기에 쓰지 않는다.
 
 ## 관리봇이 읽는 것
 
@@ -19,15 +19,6 @@
 - **금리 속보 결정일**: BOK 결정일은 차트 마지막 점(오늘)이 아니라 현재 금리 구간의 첫 점, Fed 결정일도 최신 성명일이 아니라 현재 금리를 처음 실은 성명일. 새 값이 마지막 기록 금리와 다른데 결정일이 30일 넘게 지났으면 잘못 읽은 행으로 보고 버린다(`market_rates._accept_rate`).
 - **선수 한글 이름표**(`utils/pl_names_ko.json`, 토트넘 우선 `spurs_names_ko.json`): 기준은 ESPN 리그 등록 명단(25인 + U21 등록, 2026-12-20 618명). 여름·겨울 이적시장 마감 뒤 등록 기간이 끝나면 `scripts/pl_roster_new_names.py`로 빠진 선수를 뽑아 한국 통용 표기(성·이름 중 더 많이 불리는 쪽)로 추가한다. 등록 밖 아카데미 유스가 벤치에 들면 영어로 나오는 것은 의도다(운영자 확정 2026-12-20).
 - **외부 데이터 장애는 재현하기 전에 `logs/upstream_samples/`부터 본다.** 장애 알림이 나가는 순간 직전 3분의 요청(주소·상태·본문 앞 64KB)이 파일 하나로 남는다(최근 30개, `utils/upstream_samples.py`). `body`가 `null`이면 코드가 본문을 끝까지 읽지 않은 것이다(200이 아닌 응답 대부분, 읽다가 난 타임아웃) — 빈 응답은 `""`로 남는다. 텔레그램 요청은 담지 않고 토큰 발급 응답 본문은 `<withheld>`다. PUBG 닉네임 같은 개인 정보가 들어갈 수 있으니 파일을 밖으로 옮기지 않는다.
-
-## Claude Code 훅
-
-`scripts/hooks/`의 셋은 user 설정(`~/.claude/settings.json`)에 절대 경로로 걸려 이 PC의 모든 세션에서 돈다. 다른 PC는 따로 등록해야 한다. **stdlib-only**이고 내부 오류는 통과시킨다(fail-open). 차단 기록은 `C:\DEV\.claude\guard_log.jsonl`.
-
-- `block_shell_writes.py` — 셸로 `.md`·`.py`·`i18n.json`을 쓰는 명령 차단(heredoc이 이스케이프와 줄끝을 조용히 망가뜨린다).
-- `block_korean_comments.py` — `.py`의 주석·독스트링·logger 한글 차단. 문자열은 통과.
-- `check_py_syntax.py` — 저장된 `.py`를 가장 가까운 `.venv`로 컴파일해 오류를 돌려준다.
-- 오탐이면 우회하지 말고 `tests/test_hooks.py`에 PASS 케이스를 추가한 뒤 정규식을 좁힌다.
 
 ## 테스트
 

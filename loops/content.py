@@ -246,7 +246,6 @@ async def _send_morning_part(
             builder=_build,
             label="morning",
             source="morning",
-            claim=False,
             give_up_after_s=2 * _MORNING_RETRY_S,
         )
     except Exception as e:
@@ -294,7 +293,6 @@ async def _send_today_schedule(
             uids=uids,
             builder=lambda card=card: card,
             label="today_sched",
-            claim=False,
         )
         if result.status == "released":
             missed.extend(uids)

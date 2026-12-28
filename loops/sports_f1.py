@@ -269,7 +269,6 @@ async def f1_standings_loop():
         ),
         label="f1_standings",
         source="f1",
-        claim=False,
         give_up_after_s=60 * 60,
     )
     if result.status == "sent":

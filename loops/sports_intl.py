@@ -119,7 +119,6 @@ async def _send(fresh: list[tuple[str, str]], uids: list[int]) -> None:
         builder=lambda: card,
         label="spurs_intl",
         source="spurs",
-        claim=False,
         counter_key="batch:" + ",".join(claimed),
         give_up_after_s=3 * 3600,
     )

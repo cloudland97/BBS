@@ -84,7 +84,7 @@ async def booth_loop():
                 evs = group
             else:
                 evs = [e for e in group if kinds.get(e["eventId"]) in (aud, None)]
-            evs = [e for e in evs if not has_notification_key("booth_aud", f"{e['eventId']}:{aud}")]
+            evs = [e for e in evs if not _event_sent(f"{e['eventId']}:{aud}")]
             evs = [e for e in evs if not _item_sent_recently(e, aud)]
             if not aud_uids or not evs:
                 continue
@@ -92,7 +92,6 @@ async def booth_loop():
                 _ctx,
                 category="booth_aud",
                 key=None,
-                claim=False,
                 counter_key=f"{group_key}:{aud}",
                 uids=aud_uids,
                 builder=lambda evs=evs: format_booth_alert(evs),
@@ -101,14 +100,15 @@ async def booth_loop():
                 give_up_after_s=_ZERO_DELIVERY_GIVE_UP_S,
             )
             if result.status in ("sent", "gave_up"):
-                for event in evs:
-                    mark_notification_sent("booth_aud", f"{event['eventId']}:{aud}")
+                keys = [f"{e['eventId']}:{aud}" for e in evs]
+                if result.status == "sent":
+                    keys += [_item_key(e, aud, 0) for e in evs if e.get("boothId")]
+                _sent_keys.update(keys)
+                for key in keys:
+                    mark_notification_sent("booth_aud", key)
             if result.status == "released":
                 settled = False
             elif result.status == "sent":
-                for event in evs:
-                    if event.get("boothId"):
-                        mark_notification_sent("booth_aud", _item_key(event, aud, 0))
                 logger.info(
                     "booth alert sent: source=%s aud=%s items=%d -> %d users",
                     group_key,
@@ -121,6 +121,15 @@ async def booth_loop():
                 mark_notification_sent("booth", event["eventId"])
 
 
+# Marked after the send, so a kill in the middle resends; with the DB marks alone a failing
+# database would resend on every poll.
+_sent_keys: set[str] = set()
+
+
+def _event_sent(key: str) -> bool:
+    return key in _sent_keys or has_notification_key("booth_aud", key)
+
+
 def _item_key(event: dict, aud: str, days_ago: int) -> str:
     day = datetime.now(KST).date() - timedelta(days=days_ago)
     return f"item:{event['boothId']}:{aud}:{day.isoformat()}"
@@ -129,10 +138,7 @@ def _item_key(event: dict, aud: str, days_ago: int) -> str:
 def _item_sent_recently(event: dict, aud: str) -> bool:
     if not event.get("boothId"):
         return False
-    return any(
-        has_notification_key("booth_aud", _item_key(event, aud, n))
-        for n in range(_ITEM_DEDUPE_DAYS)
-    )
+    return any(_event_sent(_item_key(event, aud, n)) for n in range(_ITEM_DEDUPE_DAYS))
 
 
 def _audiences(uids: list[int]) -> dict[str, list[int]]:

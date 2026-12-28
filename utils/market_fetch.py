@@ -209,13 +209,13 @@ async def _fetch_yf(session: aiohttp.ClientSession, symbol: str) -> MarketQuote 
                 return None
             meta = result[0].get("meta", {})
             price = meta.get("regularMarketPrice")
-            if price is None:
+            if not price:
                 return None
             prev = None
             contract = _front_contract_symbol(symbol, meta)
             if contract:
                 contract_price, prev = await _contract_quote(session, contract)
-                if prev is not None and contract_price is not None:
+                if prev is not None and contract_price:
                     price = contract_price
             if prev is None:
                 prev = _yf_previous_close(result[0])
@@ -250,7 +250,7 @@ async def fetch_yf_history(
             _quote = r0.get("indicators", {}).get("quote", [])
             closes = _quote[0].get("close", []) if _quote else []
             currency = r0.get("meta", {}).get("currency", "")
-            pairs = [(t, c) for t, c in zip(timestamps, closes) if c is not None]
+            pairs = [(t, c) for t, c in zip(timestamps, closes) if c]
             if not pairs:
                 return None
             ts, cs = zip(*pairs)

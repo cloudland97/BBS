@@ -62,7 +62,6 @@ async def _remind_ending(games: list[dict]) -> bool:
         builder=lambda: format_epic_reminder(claimed_games),
         label="epic reminder",
         source="epic",
-        claim=False,
         counter_key="remind:" + ",".join(keys),
         give_up_after_s=20 * 60,
     )
@@ -139,7 +138,6 @@ async def _check_free_games() -> bool:
         builder=lambda: format_epic_free(claimed_games, later),
         label="epic free",
         source="epic",
-        claim=False,
         counter_key="batch:" + ",".join(claimed),
         give_up_after_s=20 * 60,
     )

@@ -152,6 +152,21 @@ def test_a_legacy_only_database_seeds_instead_of_sending(monkeypatch):
     assert ctx.sent == []
 
 
+def _database_fails_once_after_a_send(ctx, monkeypatch, *modules):
+    from utils.db_storage import mark_notification_sent
+
+    failed = []
+
+    def _mark(category, key):
+        if ctx.sent and not failed:
+            failed.append(key)
+            raise RuntimeError("database is locked")
+        return mark_notification_sent(category, key)
+
+    for module in modules:
+        monkeypatch.setattr(module, "mark_notification_sent", _mark)
+
+
 class TestBoothBurst:
     @pytest.fixture(autouse=True)
     def _stub(self, monkeypatch):
@@ -174,12 +189,6 @@ class TestBoothBurst:
         monkeypatch.setattr(booth, "_ctx", self.ctx)
         yield
 
-    def test_nineteen_items_in_one_post_are_sent(self):
-        self.events = [{"eventId": f"e{i}", "sourcePageId": "p1"} for i in range(19)]
-        asyncio.run(self.booth.booth_loop())
-        assert [m for _u, m, _l in self.ctx.sent] == ["19 items"]
-        assert self.failures == []
-
     def test_eleven_posts_reseed_without_dms(self):
         from utils.db_storage import _load_category
 
@@ -188,6 +197,20 @@ class TestBoothBurst:
         assert self.ctx.sent == []
         assert self.failures == ["Booth feed"]
         assert {f"e{i}" for i in range(11)} <= set(_load_category("booth"))
+
+    def test_nineteen_items_in_one_post_go_out_once_even_if_the_database_fails(self, monkeypatch):
+        import utils.failure_alert as failure_alert
+
+        _database_fails_once_after_a_send(self.ctx, monkeypatch, self.booth)
+        self.events = [
+            {"eventId": f"e{i}", "sourcePageId": "p1", "boothId": str(i)} for i in range(19)
+        ]
+        asyncio.run(self.booth.booth_loop())
+        assert failure_alert._alerted == {"Loop booth_loop"}
+        self.events.append({"eventId": "e19", "sourcePageId": "p2", "boothId": "0"})
+        asyncio.run(self.booth.booth_loop())
+        assert [m for _u, m, _l in self.ctx.sent] == ["19 items"]
+        assert self.failures == []
 
 
 class TestKospiCloseCatchup:
@@ -245,14 +268,28 @@ class TestKospiCloseCatchup:
         self._tick(16, 41)
         assert len(self.ctx.sent) == 1
 
+    def test_a_database_error_after_the_send_does_not_send_it_twice(self):
+        import loops.context as context
+
+        _database_fails_once_after_a_send(self.ctx, self.monkeypatch, context, self.market)
+        for hour, minute in ((15, 35), (15, 36), (16, 40)):
+            self._tick(hour, minute)
+        assert len(self.ctx.sent) == 1
+
+    def test_a_kill_while_the_quotes_load_does_not_lose_the_alert(self):
+        async def _killed(**_kw):
+            raise asyncio.CancelledError
+
+        with self.monkeypatch.context() as patched:
+            patched.setattr(self.market, "fetch_market_data", _killed)
+            with pytest.raises(asyncio.CancelledError):
+                self._tick(15, 35)
+        self._tick(15, 36)
+        assert len(self.ctx.sent) == 1
+
     def test_nothing_is_sent_after_the_catchup_horizon(self):
         self._tick(18, 1)
         assert self.ctx.sent == []
-
-    def test_a_close_sent_on_time_is_not_resent_by_catchup(self):
-        self._tick(15, 35)
-        self._tick(16, 40)
-        assert len(self.ctx.sent) == 1
 
     def test_zero_delivery_give_up_leaves_the_close_to_catchup(self):
         sent_ok = []

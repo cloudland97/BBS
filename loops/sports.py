@@ -612,7 +612,6 @@ async def _deliver_postponed(items: list[_Postponed], spurs_uids: list):
         _ctx,
         category="notify",
         key=None,
-        claim=False,
         counter_key="postpone_batch:" + "|".join(sorted(it.key for it in items)),
         uids=spurs_uids,
         builder=lambda card=card: card,
@@ -946,24 +945,17 @@ async def _send_result(match: _ResultMatch, msg, via: str) -> None:
     if isinstance(msg, Card):
         await _add_match_stats(match.kickoff, msg)
 
-    try:
-        uids = get_subscribers_for_source("spurs")
-    except Exception:
-        alert_window_release("result", match.state_key)
-        raise
     result = await deliver_or_release(
         _ctx,
         category="result",
         key=match.state_key,
-        uids=uids,
+        uids=get_subscribers_for_source("spurs"),
         builder=lambda: msg,
         label="result",
         source="spurs",
-        claim=False,
         give_up_after_s=10 * 60,
     )
     if result.status == "released":
-        alert_window_release("result", match.state_key)
         return
     if result.status == "gave_up":
         logger.warning("result notification reached nobody after retries%s: %s", via, match.summary)
@@ -976,15 +968,9 @@ async def _send_result(match: _ResultMatch, msg, via: str) -> None:
 
 
 async def _send_settled_pulselive(match: _ResultMatch, pl_result: dict | None, via: str) -> bool:
-    if not _pulselive_settled(pl_result, match.kickoff) or not mark_notification_sent(
-        "result", match.state_key
-    ):
+    if not _pulselive_settled(pl_result, match.kickoff):
         return False
-    try:
-        msg = format_matchcentre_result_message(pl_result, "", match.next_fixture())
-    except Exception:
-        alert_window_release("result", match.state_key)
-        raise
+    msg = format_matchcentre_result_message(pl_result, "", match.next_fixture())
     await _send_result(match, msg, via)
     return True
 
@@ -993,12 +979,10 @@ async def _matchcentre_result(kickoff: datetime, match_detail: dict) -> dict | N
     result = None
     try:
         result = await fetch_pulselive_result(kickoff)
-        if result and not result["is_finished"]:
+        if result and (
+            not result["is_finished"] or min(result["home_score"], result["away_score"]) < 0
+        ):
             result = None
-        if result and (result["home_score"] < 0 or result["away_score"] < 0):
-            home, away, _pens = fd_score(match_detail)
-            result["home_score"] = home or 0
-            result["away_score"] = away or 0
     except Exception as e:
         logger.warning("pulselive result fetch failed, fallback: %s %s", type(e).__name__, e)
     if not result:
@@ -1019,10 +1003,13 @@ async def _matchcentre_result(kickoff: datetime, match_detail: dict) -> dict | N
     return result
 
 
-async def _build_fd_result(match: _ResultMatch, match_detail: dict, is_home: bool):
+async def _build_fd_result(match: _ResultMatch, match_detail: dict, is_home: bool) -> Card | None:
+    """None: the match is over but no source has its score yet."""
+    mc_result = await _matchcentre_result(match.kickoff, match_detail)
+    if not mc_result and None in fd_score(match_detail)[:2]:
+        return None
     standings = await fetch_standings_mini(match_detail, n=3, after_match=True)
     next_fixture = match.next_fixture()
-    mc_result = await _matchcentre_result(match.kickoff, match_detail)
     if not mc_result:
         return format_result_message(match_detail, is_home, standings, next_fixture)
     return format_matchcentre_result_message(
@@ -1032,16 +1019,11 @@ async def _build_fd_result(match: _ResultMatch, match_detail: dict, is_home: boo
 
 async def _check_fd_result(match: _ResultMatch, fd_match: dict) -> None:
     is_home = fd_match.get("homeTeam", {}).get("id") == FOOTBALL_DATA_TEAM_ID
-    building = False
     try:
         match_detail = await fetch_fd_match(fd_match["id"])
         status = match_detail.get("status", "")
-        if status == "FINISHED":
-            if mark_notification_sent("result", match.state_key):
-                building = True
-                msg = await _build_fd_result(match, match_detail, is_home)
-                building = False
-                await _send_result(match, msg, "")
+        if status == "FINISHED" and (msg := await _build_fd_result(match, match_detail, is_home)):
+            await _send_result(match, msg, "")
         elif datetime.now(KST) >= match.kickoff + _RESULT_SETTLED_AFTER:
             # FD can stay non-FINISHED past the result window (2026-10-25 Chelsea v
             # Tottenham), so a settled Pulselive result is sent in its place.
@@ -1061,14 +1043,8 @@ async def _check_fd_result(match: _ResultMatch, fd_match: dict) -> None:
                 )
         failure_alert.record_success("Spurs result check")
     except Exception as e:
-        if building:
-            alert_window_release("result", match.state_key)
-            logger.error("result build failed, key released: %s %s", type(e).__name__, e)
-        else:
-            logger.warning("result status check failed: %s %s", type(e).__name__, e)
-            failure_alert.record_failure(
-                "Spurs result check", after_s=30 * 60, detail=type(e).__name__
-            )
+        logger.warning("result status check failed: %s %s", type(e).__name__, e)
+        failure_alert.record_failure("Spurs result check", after_s=30 * 60, detail=type(e).__name__)
 
 
 async def _check_pulselive_only_result(match: _ResultMatch) -> None:

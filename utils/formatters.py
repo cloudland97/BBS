@@ -107,11 +107,11 @@ def format_previous_result(match: dict) -> str:
     tournament = match.get("competition", {}).get("name", "?")
     comp_abbr = _COMP_ABBR.get(tournament, tournament)
     date_short = _kst_date(match.get("utcDate"), "%m/%d")
-    icon = _OUTCOME_ICON[_spurs_outcome(match) or "D"]
+    icon = _OUTCOME_ICON[_spurs_outcome(match)]
 
     return (
         f"{_t('prev_result')} **{comp_abbr}** \u00b7 {date_short}\n"
-        f"**{home_name} {h or 0} - {a or 0} {away_name}**{pens_suffix(pens)} {icon}"
+        f"**{home_name} {h} - {a} {away_name}**{pens_suffix(pens)} {icon}"
     )
 
 
@@ -269,7 +269,7 @@ def format_result_message(
     away_name = _ko_side(match.get("awayTeam"))
     home_score, away_score, pens = fd_score(match)
     tournament = match.get("competition", {}).get("name", "?")
-    result_str = _t({"W": "win", "D": "draw", "L": "loss"}[_spurs_outcome(match) or "D"])
+    result_str = _t({"W": "win", "D": "draw", "L": "loss"}[_spurs_outcome(match)])
 
     goal_lines = []
     scorers = fd_scorers(match)
@@ -292,7 +292,7 @@ def format_result_message(
 
     return result_card(
         result_str,
-        f"{home_name} {home_score or 0} - {away_score or 0} {away_name}{pens_suffix(pens)}",
+        f"{home_name} {home_score} - {away_score} {away_name}{pens_suffix(pens)}",
         tournament,
         goal_lines,
         standings_section,

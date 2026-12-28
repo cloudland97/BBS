@@ -69,6 +69,10 @@ def test_released_audience_retry_never_resends_the_other(monkeypatch):
     assert [(u, m) for u, m, _l in ctx.sent] == [([1], ["e1"])]
     assert "e1" not in _load_category("booth")
 
+    booth._sent_keys.clear()  # a restart
+    asyncio.run(booth.booth_loop())
+    assert [(u, m) for u, m, _l in ctx.sent] == [([1], ["e1"])]
+
     fail_world["on"] = False
     asyncio.run(booth.booth_loop())
     assert [(u, m) for u, m, _l in ctx.sent] == [([1], ["e1"]), ([2], ["e2"])]
@@ -97,6 +101,7 @@ def test_item_in_a_second_post_is_not_sent_again(monkeypatch):
         {"eventId": "e2", "sourcePageId": "p2", "boothId": "9410244", "url": "u/9410244"},
         {"eventId": "e3", "sourcePageId": "p2", "boothId": "9424414", "url": "u/9424414"},
     ]
+    booth._sent_keys.clear()  # a restart
     asyncio.run(booth.booth_loop())
 
     assert [m for _u, m, _l in ctx.sent] == [["e1"], ["e3"]]

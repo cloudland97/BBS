@@ -422,19 +422,16 @@ async def _kma_fetch_base(
                 if item.get("fcstDate") != today:
                     continue
                 cat = item.get("category", "")
-                val = item.get("fcstValue", "")
                 ftime = item.get("fcstTime", "")
+                # KMA sends a missing value as +900 and up or -900 and down.
+                val = _numeric_or_none(item.get("fcstValue"))
+                if val is None or not -900 < val < 900:
+                    continue
 
-                if cat in ("TMN", "TMX") and cat.lower() not in result:
-                    try:
-                        result[cat.lower()] = float(val)
-                    except (ValueError, TypeError):
-                        pass
+                if cat in ("TMN", "TMX"):
+                    result.setdefault(cat.lower(), val)
                 elif cat in ("TMP", "POP", "SKY", "PTY") and ftime >= target_time:
-                    try:
-                        num = int(float(val))
-                    except (ValueError, TypeError):
-                        continue
+                    num = int(val)
                     result.setdefault(cat.lower(), num)
                     if cat == "POP":
                         result["day_pop"] = max(num, result.get("day_pop", 0))

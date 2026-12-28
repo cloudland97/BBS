@@ -82,18 +82,17 @@ async def deliver_or_release(
     uids: list[int],
     builder: Callable[[], str | Card],
     label: str,
-    claim: bool = True,
     counter_key: str | None = None,
     source: str | None = None,
     give_up_after_s: float = ZERO_DELIVERY_GIVE_UP_S,
 ) -> Delivery:
-    """Shared claim -> send -> release -> zero-delivery policy (claim=False: caller holds the claim).
+    """Shared claim -> send -> release -> zero-delivery policy (key=None: caller holds the claim).
     An exception releases the key (send_dms only raises before any delivery); zero deliveries release
     until give_up_after_s (2+ attempts). key=None items in one tick need distinct counter_keys."""
 
     zero_key = counter_key if counter_key is not None else key
 
-    if claim and key is not None and not mark_notification_sent(category, key):
+    if key is not None and not mark_notification_sent(category, key):
         return Delivery("duplicate", 0)
 
     if not uids:
@@ -105,7 +104,7 @@ async def deliver_or_release(
         total_delivered = total_delivered or 0
     except Exception as e:
         logger.error("%s send failed (key=%s): %s %s", label, key, type(e).__name__, e)
-        if claim and key is not None:
+        if key is not None:
             alert_window_release(category, key)
         return Delivery("released", 0)
     finally:
@@ -113,7 +112,7 @@ async def deliver_or_release(
 
     if total_delivered == 0:
         if note_zero_delivery(category, zero_key, give_up_after_s):
-            if claim and key is not None:
+            if key is not None:
                 alert_window_release(category, key)
             logger.warning(
                 "%s delivered to 0 users (key=%s) - releasing the dedupe key", label, key
@@ -125,14 +124,10 @@ async def deliver_or_release(
             give_up_after_s,
             key,
         )
-        if not claim and key is not None:
-            mark_notification_sent(category, key)
         clear_zero_delivery(category, zero_key)
         return Delivery("gave_up", 0)
 
     clear_zero_delivery(category, zero_key)
-    if not claim and key is not None:
-        mark_notification_sent(category, key)
     return Delivery("sent", total_delivered)
 
 

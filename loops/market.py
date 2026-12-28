@@ -234,7 +234,7 @@ async def market_loop():
             continue
 
         state_key = f"{today_key}:{alert_hm}"
-        if in_catchup and has_notification_key("market", state_key):
+        if has_notification_key("market", state_key):
             continue
         if not discord_up(_ctx):
             logger.debug("market_loop: discord down, deferring %s", label_key)
@@ -244,9 +244,6 @@ async def market_loop():
             not_yet = time.monotonic() < _catchup_next_try.get(state_key, 0)
             if tries >= _CATCHUP_MAX_ATTEMPTS or not_yet:
                 continue
-        if not mark_notification_sent("market", state_key):
-            continue
-        if in_catchup:
             _catchup_attempts[state_key] = tries + 1
             _catchup_next_try[state_key] = time.monotonic() + _CATCHUP_RETRY_SEC
             logger.info("market_loop: catch-up sending %s for %s", label_key, today_key)
@@ -265,17 +262,14 @@ async def market_loop():
                 builder=lambda: build_market_card(data, _t(label_key), treasury=treasury),
                 label="market_scheduled",
                 source=f"market_{time_type}",
-                claim=False,
                 give_up_after_s=_ZERO_DELIVERY_GIVE_UP_S,
             )
         except Exception as e:
             logger.error("market_loop send failed: %s %s", type(e).__name__, e)
-            alert_window_release("market", state_key)
             _note_close_failure(label_key, state_key, in_catchup)
             continue
 
         if result.status == "released":
-            alert_window_release("market", state_key)
             _note_close_failure(label_key, state_key, in_catchup)
             continue
         if result.status == "gave_up" and label_key == _CLOSE_LABEL and not discord_up(_ctx):

@@ -14,6 +14,7 @@ class TestResultFallback:
 
         self.sports = sports
         self.fd_status = "IN_PLAY"
+        self.fd_score = {"home": 1, "away": 2}
         kickoff = datetime.now(KST) - timedelta(hours=3)
         match = {"uid": "m1", "start_kst": kickoff, "summary": "Chelsea v Tottenham"}
 
@@ -24,7 +25,7 @@ class TestResultFallback:
             return {"id": 1, "homeTeam": {"id": 0}}
 
         async def _fd_match(_match_id):
-            return {"status": self.fd_status, "score": {"fullTime": {"home": 1, "away": 2}}}
+            return {"status": self.fd_status, "score": {"fullTime": self.fd_score}}
 
         async def _pl_result(_kickoff):
             return {
@@ -32,6 +33,8 @@ class TestResultFallback:
                 "went_to_et": False,
                 "home_score": 1,
                 "away_score": 2,
+                "home_scorers": ["a"],
+                "away_scorers": ["b", "c"],
                 "is_home_tot": False,
             }
 
@@ -70,3 +73,28 @@ class TestResultFallback:
         self.fd_status = "FINISHED"
         self._tick()
         assert len(self.ctx.sent) == 1
+
+    def test_a_kill_while_the_card_is_built_does_not_lose_the_result(self, monkeypatch):
+        async def _killed(*_a, **_kw):
+            raise asyncio.CancelledError
+
+        self.fd_status = "FINISHED"
+        with monkeypatch.context() as patched:
+            patched.setattr(self.sports, "fetch_standings_mini", _killed)
+            with pytest.raises(asyncio.CancelledError):
+                self._tick()
+        self._tick()
+        assert len(self.ctx.sent) == 1
+
+    def test_a_finished_match_without_a_score_waits_for_one(self, monkeypatch):
+        async def _no_pulselive(_kickoff):
+            return None
+
+        monkeypatch.setattr(self.sports, "fetch_pulselive_result", _no_pulselive)
+        self.fd_status, self.fd_score = "FINISHED", {"home": None, "away": None}
+        self._tick()
+        assert self.ctx.sent == []
+
+        self.fd_score = {"home": 1, "away": 2}
+        self._tick()
+        assert [m for _u, m, _label in self.ctx.sent] == ["football-data"]

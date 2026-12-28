@@ -233,11 +233,6 @@ async def tarkov_status_loop():
     for msg, mode, solved_at in todo:
         key = f"status:{msg['_id']}"
         send_key = f"{key}:solved" if mode == "solved" else key
-        if not uids:
-            mark_notification_sent(_CATEGORY, send_key)
-            if mode == "both":
-                mark_notification_sent(_CATEGORY, f"{key}:solved")
-            continue
         result = await deliver_or_release(
             _ctx,
             category=_CATEGORY,

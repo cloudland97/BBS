@@ -159,6 +159,7 @@ def _refuse_the_live_database(monkeypatch):
 
 
 def _clear_result_caches():
+    from loops import booth as loops_booth
     from loops import content as loops_content
     from utils import (
         ark_fetch,
@@ -187,6 +188,7 @@ def _clear_result_caches():
     morning_fetch._kma_cache.clear()
     morning_fetch._kr_air_cache.clear()
     morning_fetch._openmeteo_stale.clear()
+    loops_booth._sent_keys.clear()
     loops_content._morning_retry.clear()
     morning_fetch._special_date_cache.clear()
     morning_fetch._special_date_unclean.clear()

@@ -14,6 +14,7 @@ from config import (
 )
 from utils.cache import _MISSING, SingleFlight, TTLCache, TTLKeyCache
 from utils.failure_alert import record_failure, record_success
+from utils.formatters import fd_score
 from utils.http_session import T_NORMAL, get_session
 from utils.rate_limit import WindowRateLimiter
 from utils.tasks import fire_and_forget
@@ -176,7 +177,7 @@ async def fetch_spurs_recent_matches(n: int = 5, fresh: bool = False) -> list[di
         to_date = today.strftime("%Y-%m-%d")
         url = f"{FOOTBALL_DATA_BASE}/teams/{FOOTBALL_DATA_TEAM_ID}/matches?status=FINISHED&dateFrom={from_date}&dateTo={to_date}"
         data = await fetch_football_data(url)
-        matches = data.get("matches", [])
+        matches = [m for m in data.get("matches", []) if None not in fd_score(m)[:2]]
         matches.sort(key=lambda m: m.get("utcDate", ""), reverse=True)
         _recent_matches_cache.set(matches)
         return matches[:n]

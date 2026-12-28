@@ -41,22 +41,23 @@ class TestTracebackIsRedacted:
         stream = io.StringIO()
         stream_handler = logging.StreamHandler(stream)
         stream_handler.setFormatter(logging.Formatter("%(message)s"))
-        tg_records = []
-        tg_handler = logging.Handler()
-        tg_handler.emit = tg_records.append
         logger = logging.getLogger("test_log_redact.traceback")
         logger.propagate = False
-        for handler in (stream_handler, tg_handler):
+        for handler in (stream_handler, tg.TelegramLogHandler()):
             handler.addFilter(f)
             logger.addHandler(handler)
-        try:
+
+        async def _fail():
             try:
                 raise RuntimeError(f"GET https://x/?key={self.SECRET} failed")
             except RuntimeError:
                 logger.exception("fetch failed", stack_info=True)
+            await asyncio.sleep(0)
+
+        try:
+            asyncio.run(_fail())
         finally:
             logger.handlers.clear()
-        asyncio.run(tg.TelegramLogHandler()._handle(tg_records[0]))
 
         output = stream.getvalue()
         assert "RuntimeError" in output and "<redacted>" in output

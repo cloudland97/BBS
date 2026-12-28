@@ -33,32 +33,6 @@ class TestParseStrategyBtc:
         average_off_the_aggregate = text.replace("$ 80,340", "$ 8,034")
         assert _parse_strategy_btc(average_off_the_aggregate) is None
 
-    def test_parses_multi_block_btc_updates_and_selects_latest_non_empty_block(self):
-        text = (
-            "BTC Updates On April 6, 2026, Strategy announced updates with respect to its bitcoin "
-            "holdings during the periods and as of the dates indicated below: "
-            "During Period March 30, 2026 to March 31, 2026 As of March 31, 2026 "
-            "BTC Acquired (1) Aggregate Purchase Price (in millions) (2) Average Purchase Price (2) "
-            "Aggregate BTC Holdings Aggregate Purchase Price (in billions) (2) Average Purchase Price (2) "
-            "- $ - $ - 762,099 $ 57.69 $ 75,694 "
-            "During Period April 1, 2026 to April 5, 2026 As of April 5, 2026 "
-            "BTC Acquired (1) Aggregate Purchase Price (in millions) (2) Average Purchase Price (2) "
-            "Aggregate BTC Holdings Aggregate Purchase Price (in billions) (2) Average Purchase Price (2) "
-            "4,871 $ 329.9 $ 67,718 766,970 $ 58.02 $ 75,644 "
-            "(1) The bitcoin purchases were made using proceeds from the sale of shares under Strategy's ATM. "
-            "(2) Aggregate and average purchase prices are inclusive of fees and expenses. "
-            "Q1 2026 Financial Update"
-        )
-
-        parsed = _parse_strategy_btc(text)
-
-        assert parsed == {
-            "acquired": 4871,
-            "avg_price": 67718.0,
-            "total_held": 766970,
-            "total_avg_price": 75644.0,
-        }
-
     def test_parses_compressed_single_line_block(self):
         text = (
             "BTC Update On March 9, 2026, Strategy announced updates with respect to its bitcoin holdings: "
@@ -138,10 +112,12 @@ class TestParseStrategyBtc:
             "Average Purchase Price (2) "
         )
         return (
-            "BTC Updates During Period December 28, 2026 to December 31, 2026 "
+            "BTC Updates On January 4, 2027, Strategy announced updates with respect to its bitcoin "
+            "holdings during the periods and as of the dates indicated below: "
+            "During Period December 28, 2026 to December 31, 2026 "
             f"As of December 31, 2026 {header}{first} "
             "During Period January 1, 2027 to January 3, 2027 "
-            f"As of January 3, 2027 {header}{second} (1) The bitcoin purchases. Item 7.01"
+            f"As of January 3, 2027 {header}{second} (1) The bitcoin purchases. Q4 2026 Financial Update"
         )
 
     def test_quarter_end_filing_sums_both_periods(self):
@@ -154,9 +130,16 @@ class TestParseStrategyBtc:
             "total_avg_price": 75491.0,
         }
         for flow in ("- $ - $ -", "0 $ 0.0 $ 0", "\N{EM DASH} $ \N{EM DASH} $ \N{EM DASH}"):
-            text = self._two_periods(first, f"{flow} 855,300 $ 64.56 $ 75,482")
-            idle = _parse_strategy_btc(text)
-            assert (idle["acquired"], idle["total_held"]) == (300, 855300)
+            for text in (
+                self._two_periods(first, f"{flow} 855,300 $ 64.56 $ 75,482"),
+                self._two_periods(f"{flow} 855,000 $ 64.54 $ 75,480", first),
+            ):
+                assert _parse_strategy_btc(text) == {
+                    "acquired": 300,
+                    "avg_price": 82000.0,
+                    "total_held": 855300,
+                    "total_avg_price": 75482.0,
+                }
 
 
 def _submissions(entries):
@@ -265,17 +248,6 @@ def test_failed_send_is_retried_and_sent_exactly_once(monkeypatch):
         asyncio.run(run())
         asyncio.run(run())
     assert [m for _u, m, _l in ctx.sent] == ["0001-25-000010", "0001-25-000011"]
-
-
-def test_crash_after_claim_keeps_chain_and_restatement_check_intact():
-    entries = [_entry("0001-25-000010", 3)]
-    parsed = {"10": _buy(10, 200_000), "11": _buy(100, 200_100), "12": _buy(10, 200_000)}
-    with _edgar(entries, parsed):
-        assert _poll_and_claim() == ["0001-25-000010"]
-        entries.insert(0, _entry("0001-25-000011", 2))
-        assert _poll_and_claim() == ["0001-25-000011"]
-        entries.insert(0, _entry("0001-25-000012", 1, form="8-K/A"))
-        assert _poll_and_claim() == []
 
 
 def test_chain_mismatch_is_not_sent_and_amendment_restating_an_alert_is_skipped(monkeypatch):

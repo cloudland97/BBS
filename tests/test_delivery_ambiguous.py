@@ -34,8 +34,8 @@ def discord_dm(tmp_path, monkeypatch):
     monkeypatch.setattr(delivery.discord, "Forbidden", _Forbidden)
     monkeypatch.setattr(delivery, "aiohttp", types.SimpleNamespace(ClientError=_ClientError))
     monkeypatch.setattr(delivery, "_FANOUT_DIR", tmp_path)
-    monkeypatch.setattr(delivery, "_ensure_dm_cache", lambda: {})
-    monkeypatch.setattr(delivery, "_ensure_forbidden_cache", lambda: {})
+    monkeypatch.setattr(delivery, "_dm_cache", None)
+    monkeypatch.setattr(delivery, "_forbidden_cache", None)
     real_sleep = asyncio.sleep
     monkeypatch.setattr(delivery.asyncio, "sleep", lambda _s: real_sleep(0))
 
@@ -56,11 +56,7 @@ def discord_dm(tmp_path, monkeypatch):
     async def _resolve(*_a):
         return channel
 
-    async def _noop(*_a):
-        return None
-
     monkeypatch.setattr(delivery, "_resolve_dm_channel", _resolve)
-    monkeypatch.setattr(delivery, "_note_dm_success", _noop)
     return channel
 
 
@@ -68,16 +64,21 @@ def _send(msg, uids=(7,)):
     return asyncio.run(delivery.send_dms(object(), list(uids), msg, "t"))
 
 
-def _deliver(key, msg):
+def _deliver(key, msg, uids=(7,)):
     async def _send_dms(uids, text, label, source=None):
         return await delivery.send_dms(object(), uids, text, label, source)
 
     ctx = types.SimpleNamespace(send_dms=_send_dms)
     return asyncio.run(
         deliver_or_release(
-            ctx, category="t_nonce", key=key, uids=[7], builder=lambda: msg, label="t"
+            ctx, category="t_nonce", key=key, uids=list(uids), builder=lambda: msg, label="t"
         )
     )
+
+
+def test_an_alert_nobody_subscribed_to_is_not_sent_to_a_later_subscriber(discord_dm):
+    assert _deliver("old news", "hi", uids=()).status == "skipped"
+    assert _deliver("old news", "hi").status == "duplicate"
 
 
 def test_a_later_part_failing_still_counts_as_delivered(discord_dm):
@@ -98,6 +99,28 @@ def test_a_retry_repeats_the_nonce_so_discord_can_drop_the_duplicate(discord_dm,
     first, second = discord_dm.nonces
     assert first == second
     assert 0 < len(first) <= 25
+
+
+def test_five_refusals_stop_the_dms_for_a_week_and_one_delivery_clears_them(
+    discord_dm, monkeypatch
+):
+    discord_dm.outcomes = [_Forbidden(403)] * delivery._DM_FORBIDDEN_LIMIT
+    for _ in range(delivery._DM_FORBIDDEN_LIMIT + 1):
+        assert _send("hi") == 0
+    monkeypatch.setattr(delivery, "_forbidden_cache", None)
+    assert _send("after a restart") == 0
+    assert len(discord_dm.nonces) == delivery._DM_FORBIDDEN_LIMIT
+
+    monkeypatch.setattr(delivery, "_DM_RETRY_AFTER_SEC", 0)
+    assert _send("a week later") == 1
+    monkeypatch.setattr(delivery, "_forbidden_cache", None)
+    assert delivery._ensure_forbidden_cache() == {}
+
+
+def test_a_discord_outage_never_counts_as_a_refusal(discord_dm):
+    failed_sends = delivery._DM_FORBIDDEN_LIMIT
+    discord_dm.outcomes = [_HTTPException(503)] * failed_sends * delivery._DM_MAX_ATTEMPTS
+    assert [_send("hi") for _ in range(failed_sends + 1)] == [0] * failed_sends + [1]
 
 
 def test_different_alerts_never_share_a_nonce(discord_dm):

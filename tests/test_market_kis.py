@@ -77,10 +77,8 @@ class TestIndexChangePctParsing:
         ):
             return asyncio.run(mk._fetch_live_indices())
 
-    def test_a_present_change_field_is_parsed(self):
-        result = self._indices({"bstp_nmix_prpr": "2,500.10", "bstp_nmix_prdy_ctrt": "-1.25"})
-        assert result["^KS11"]["change_pct"] == -1.25
-
     def test_a_missing_change_field_reads_as_none(self):
-        result = self._indices({"bstp_nmix_prpr": "2,500.10"})
-        assert result["^KS11"] == {"price": 2500.10, "change_pct": None}
+        output = {"bstp_nmix_prpr": "2,500.10"}
+        assert self._indices(output)["^KS11"] == {"price": 2500.10, "change_pct": None}
+        output["bstp_nmix_prdy_ctrt"] = "-1.25"
+        assert self._indices(output)["^KS11"]["change_pct"] == -1.25

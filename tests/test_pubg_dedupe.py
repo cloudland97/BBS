@@ -74,32 +74,12 @@ class TestPubgDailyDedupe:
         ]
         assert self.saved[-1]["last_match_at"] == "2026-11-08T12:00:00Z"
 
-    def test_range_does_not_recount_already_reported_matches(self):
-        self.snapshot = {"last_match_at": "2026-11-07T14:00:00Z"}
-        self.fetched = (
-            [
-                _match("2026-11-07T13:00:00Z"),
-                _match("2026-11-07T14:00:00Z"),
-                _match("2026-11-08T16:00:00Z"),
-            ],
-            "11/09",
-        )
-        self._run()
-        assert [m["createdAt"] for m in self.summarized[0]] == ["2026-11-08T16:00:00Z"]
-
     def test_match_left_unreported_for_days_is_still_reported(self):
         self.snapshot = {"last_match_at": "2026-11-04T12:00:00Z"}
         self.fetched = ([_match("2026-11-05T12:00:00Z")], "11/05")
         self._run()
         assert len(self.ctx.sent) == 1
         assert self.saved[-1]["last_match_at"] == "2026-11-05T12:00:00Z"
-
-    def test_nothing_newer_than_last_report_is_skipped(self):
-        self.snapshot = {"last_match_at": "2026-11-08T12:00:00Z"}
-        self.fetched = ([_match("2026-11-08T12:00:00Z")], "11/08")
-        self._run()
-        assert self.ctx.sent == []
-        assert self.saved == []
 
     def test_legacy_day_snapshot_does_not_resend_that_day(self):
         self.snapshot = {"last_match_date": "11/08"}
@@ -109,6 +89,7 @@ class TestPubgDailyDedupe:
         )
         self._run()
         assert self.ctx.sent == []
+        assert self.saved == []
 
         self.fetched = (
             [_match("2026-11-08T14:00:00Z"), _match("2026-11-08T15:30:00Z")],

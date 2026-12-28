@@ -38,21 +38,27 @@ class TestSendMarkupFallback:
         assert plain["text"] == "ERROR\nboom"
 
 
-def test_alerts_raised_offline_survive_a_restart_and_arrive_in_order(wired, monkeypatch):
+def test_alerts_raised_offline_survive_restarts_and_arrive_in_order(wired, monkeypatch):
     import utils.http_session as hs
 
     def _offline():
         raise OSError("network unreachable")
 
+    async def _back_online():
+        tg.resume_outbox()
+        await asyncio.wait_for(tg._outbox_task, 5)
+
     wired([])
     monkeypatch.setattr(hs, "get_session", _offline)
-    assert asyncio.run(tg._send("first")) is True
+    for text in ("first", "second"):
+        assert asyncio.run(tg._send(text)) is True
+        monkeypatch.setattr(tg, "_outbox", [])
+        monkeypatch.setattr(tg, "_outbox_loaded", False)
 
-    monkeypatch.setattr(tg, "_outbox", [])
-    monkeypatch.setattr(tg, "_outbox_loaded", False)
+    monkeypatch.setattr(tg, "_OUTBOX_RETRY_S", 0)
     session = wired([200])
-    assert asyncio.run(tg._send("second")) is True
+    asyncio.run(_back_online())
     [post] = _posts(session)
     text = post["text"]
     assert 0 < text.index("first") < text.index("second")
-    assert tg._outbox == []
+    assert tg.load_json(tg._OUTBOX_PATH, {})["items"] == []

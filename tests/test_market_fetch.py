@@ -103,35 +103,22 @@ class TestFetchCoinData:
         assert result[self._first_symbol()]["change_pct"] is None
 
 
-class TestDecisionDate:
-    def test_an_earlier_visit_to_the_same_rate_is_not_absorbed(self):
-        pairs = [
+class TestFetchBokRateFromWeb:
+    def test_the_decision_date_is_the_last_change_to_the_current_rate(self):
+        points = (
             ("2026/01/15", "3.00"),
             ("2026/02/25", "2.75"),
             ("2026/05/29", "3.00"),
-            ("2026/09/06", "3.00"),
-        ]
-        assert mr._decision_date(pairs, 3.00) == "2026/05/29"
+            ("2026/09/06 13", "3.00"),
+        )
+        rows = ", ".join(f'["{d}", {r}]' for d, r in points)
+        html = f"<html><script>var data = [{rows}];</script></html>"
 
-
-def _bok_html(points):
-    rows = ", ".join(f'["{d}", {r}]' for d, r in points)
-    return f"<html><script>var data = [{rows}];</script></html>"
-
-
-class TestFetchBokRateFromWeb:
-    def _run(self, html):
         async def _go():
             with patch.object(mr, "get_session", lambda: HttpSession(html)):
                 return await mr._fetch_bok_rate_from_web()
 
-        return asyncio.run(_go())
-
-    def test_the_reported_regression_case(self):
-        html = _bok_html(
-            [("2026/02/25", "2.75"), ("2026/05/29", "3.00"), ("2026/09/06 13", "3.00")]
-        )
-        assert self._run(html) == (3.00, 2.75, "26.05.29")
+        assert asyncio.run(_go()) == (3.00, 2.75, "26.05.29")
 
 
 FOMC_HOLD_20240131 = (
@@ -176,21 +163,18 @@ class TestFetchFedRateFromFomc:
         ).run()
         assert result == (5.0, 5.5, "24.09.18")
 
-    def test_markup_inside_the_operative_sentence_still_parses(self):
-        page = (
+    def test_the_decision_date_is_where_the_current_rate_began(self):
+        hold_4 = "maintain the target range for the federal funds rate at 3-3/4 to 4 percent"
+        raise_to_4 = (
             "<p>the Committee decided to raise the target range for the federal funds rate "
             "by 1/4 percentage point<strong> </strong>to 3-3/4<strong> </strong>to 4 "
             "percent.</p>"
         )
-        assert mr._fomc_statement_upper(page) == 4.0
-
-    def test_the_decision_date_is_where_the_current_rate_began(self):
-        hold_4 = "maintain the target range for the federal funds rate at 3-3/4 to 4 percent"
         hold_375 = "maintain the target range for the federal funds rate at 3-1/2 to 3-3/4 percent"
         result = _FomcHarness(
             {
                 "20261028": hold_4,
-                "20260916": hold_4,
+                "20260916": raise_to_4,
                 "20260729": hold_375,
             }
         ).run()

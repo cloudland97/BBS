@@ -120,14 +120,10 @@ class TestLiveDedupe:
         )
         assert len(self.ctx.sent) == 2
 
-    def test_a_brace_in_one_minute_both_alert(self):
+    @pytest.mark.parametrize("stamps", [("t1", "t2"), ("t2", "t1")], ids="-".join)
+    def test_a_brace_in_one_minute_both_alert_in_either_feed_order(self, stamps):
         self._tick([_ev("goal", "79", "p7", "Noah Okafor", "t1")])
-        self._tick(
-            [
-                _ev("goal", "79", "p7", "Noah Okafor", "t1"),
-                _ev("goal", "79", "p7", "Noah Okafor", "t2"),
-            ]
-        )
+        self._tick([_ev("goal", "79", "p7", "Noah Okafor", stamp) for stamp in stamps])
         assert len(self.ctx.sent) == 2
 
     def test_a_named_card_re_stamped_without_a_name_is_not_resent(self):
@@ -222,13 +218,3 @@ class TestLiveDedupe:
             ([1], "sub_alert"),
             ([1, 2], "goal_alert"),
         ]
-
-    def test_a_new_goal_listed_before_the_sent_one_still_alerts(self):
-        self._tick([_ev("goal", "79", "p7", "Noah Okafor", "t1")])
-        self._tick(
-            [
-                _ev("goal", "79", "p7", "Noah Okafor", "t2"),
-                _ev("goal", "79", "p7", "Noah Okafor", "t1"),
-            ]
-        )
-        assert len(self.ctx.sent) == 2

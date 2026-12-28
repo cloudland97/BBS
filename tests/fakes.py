@@ -71,12 +71,10 @@ class FakeResponse:
 
 
 class FakeInteraction:
-    def __init__(self, *, uid=1, guild=None, admin=False):
-        self.guild = guild
+    def __init__(self, *, uid=1):
         self.response = FakeResponse()
         self.followup = FakeFollowup()
-        perms = type("_Perms", (), {"administrator": admin})()
-        self.user = type("_User", (), {"id": uid, "guild_permissions": perms})()
+        self.user = type("_User", (), {"id": uid})()
 
 
 def frozen_datetime(moment):

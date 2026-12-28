@@ -4,7 +4,7 @@ from datetime import datetime
 import discord
 from discord import app_commands
 
-from config import GUILD, KST
+from config import KST
 from utils.db_storage import (
     clear_notification_sent,
     get_guild_channel_id,
@@ -62,42 +62,3 @@ def setup_admin(bot) -> None:
                     pass
                 except discord.HTTPException as e:
                     logger.warning("bbset: old feed delete failed: %s %s", type(e).__name__, e)
-
-    @app_commands.guild_only()
-    @app_commands.default_permissions(administrator=True)
-    @bot.tree.command(name="bbsync", description=_t("cmd_bbsync_desc"))
-    async def bbsync(interaction: discord.Interaction):
-        if interaction.guild is None:
-            try:
-                await interaction.response.send_message(
-                    _t("admin_bbsync_guild_only"), ephemeral=True
-                )
-            except discord.HTTPException:
-                pass
-            return
-        if not interaction.user.guild_permissions.administrator:
-            try:
-                await interaction.response.send_message(_t("admin_no_perm"), ephemeral=True)
-            except discord.HTTPException:
-                pass
-            return
-        try:
-            await interaction.response.defer(thinking=True, ephemeral=True)
-        except discord.HTTPException as e:
-            logger.error("bbsync defer failed: %s %s", type(e).__name__, e)
-            return
-        try:
-            if GUILD:
-                bot.tree.copy_global_to(guild=GUILD)
-                synced = await bot.tree.sync(guild=GUILD)
-            else:
-                synced = await bot.tree.sync()
-            names = [c.name for c in synced]
-            logger.info("bbsync: synced %d commands: %s", len(names), names)
-            await interaction.followup.send(
-                _t("admin_bbsync_done").format(count=len(names), names=", ".join(names)),
-                ephemeral=True,
-            )
-        except Exception as e:
-            logger.error("bbsync failed: %s %s", type(e).__name__, e)
-            await interaction.followup.send(_t("cmd_error"), ephemeral=True)

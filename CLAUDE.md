@@ -26,7 +26,7 @@
 
 시황 카드의 MSTR 줄(보유량·공시) fetch는 공유 헬퍼 `market_presenters.fetch_market_extras()`로 일원화돼 있다. `/bbs` 패널의 시황 버튼과 정시 알림 루프가 같은 헬퍼를 쓰므로 MSTR 줄의 treasury fetch 로직은 **헬퍼 한 곳만** 고치면 양쪽에 반영된다.
 
-슬래시 커맨드는 `/bbs` `/bbdm` `/bbset` `/bbsync` 넷뿐이다(2026-11-02 축소, `/bbup`→`/bbdm` 개명 2026-11-10 — 코드 안 패널·버튼 키는 여전히 `bbup`). 나머지 기능은 `/bbs` 패널 버튼이 공유 함수(`spurs_presenters.fetch_bbtt_content` 등)를 호출한다. 신규 기능은 공유 함수를 먼저 만들고 패널 버튼으로 붙인다.
+슬래시 커맨드는 `/bbs` `/bbdm` `/bbset` 셋뿐이고 Discord 동기화는 봇이 켜질 때 저절로 된다(코드 안에서 `/bbdm`의 패널·버튼 키는 `bbup`). 나머지 기능은 `/bbs` 패널 버튼이 공유 함수(`spurs_presenters.fetch_bbtt_content` 등)를 호출한다. 신규 기능은 공유 함수를 먼저 만들고 패널 버튼으로 붙인다.
 
 화면은 카드 디자인이다(`utils/cards.py`): 명령·패널 응답은 V2 카드(`card_layout`), 구독 DM은 요약 한 줄 + 임베드(`send_dms`에 `Card`; 실시간 골·카드·교체와 미국 휴장 안내는 한 줄 텍스트) — V2 메시지는 휴대폰 푸시 미리보기가 빈칸이라서다(2026-11-02 실측). 화면을 바꿨으면 재시작 뒤 크롬(claude-in-chrome)으로 Discord 실화면을 확인한다 — 테스트는 실제 폭·줄바꿈을 못 본다(운영자 확정 2026-12-27). 구독 토글처럼 상태를 바꾸는 버튼은 누르지 않는다. 알림 DM 카드는 그 시각을 기다리지 않고 `scripts/preview_card.py`로 본다([docs/OPS.md](docs/OPS.md) "테스트").
 
@@ -41,7 +41,7 @@
 ## 제거 전 확인
 
 - **외부 등록 상태에 의존하는 기능**: Discord slash command sync, persistent view registration, webhook·구독 등록처럼 외부에 상태가 따로 있는 동작은 대체 경로를 실제 대상 표면에서 실증한 뒤에 제거한다. 코드상 동작 확인만으로는 부족하다.
-- **슬래시 커맨드를 바꿨으면 Discord 노출을 실제로 확인한다**: ①봇 재시작 또는 명시적 sync 실행 ②새 커맨드가 Discord에 뜨는지 확인 ③기존 자동 sync를 끄려면 운영자 확인을 받는다.
+- **슬래시 커맨드를 바꿨으면 Discord 노출을 실제로 확인한다**: ①봇 재시작 ②새 커맨드가 Discord에 뜨는지 확인 ③기존 자동 sync를 끄려면 운영자 확인을 받는다.
 - **기존 정상 동작 제거 + 기능 손실 가능성** 조합이면 ask-first로 취급. 부팅 sync 경로는 `tests/test_startup_and_sync.py`가 지킨다.
 
 ## 기타

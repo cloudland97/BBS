@@ -3,36 +3,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 from config import KST
-from tests.fakes import FakeInteraction
 from utils.loop_registry import LOOP_REGISTRY, check_loop_health, missed_daily_loops
-
-
-class _Tree:
-    def __init__(self):
-        self.commands = {}
-        self.sync_calls = []
-
-    def command(self, **kwargs):
-        return lambda func: self.commands.setdefault(kwargs["name"], func)
-
-    async def sync(self, guild=None):
-        self.sync_calls.append(guild)
-        return []
-
-
-def _bbsync(*, guild, admin):
-    import commands_admin
-
-    tree = _Tree()
-    commands_admin.setup_admin(SimpleNamespace(tree=tree))
-    asyncio.run(tree.commands["bbsync"](FakeInteraction(guild=guild, admin=admin)))
-    return tree.sync_calls
-
-
-def test_bbsync_syncs_only_for_a_server_admin():
-    assert _bbsync(guild=object(), admin=True) == [None]
-    assert _bbsync(guild=object(), admin=False) == []
-    assert _bbsync(guild=None, admin=True) == []
 
 
 class _Recorder:

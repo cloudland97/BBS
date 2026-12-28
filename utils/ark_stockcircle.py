@@ -117,7 +117,7 @@ def _parse_abbrev_amount(raw: str) -> tuple[float, float]:
 
 
 def _parse_cathiesark_combined(html: str) -> dict[str, dict]:
-    text = re.sub(r"(?is)<script.*?</script>|<style.*?</style>", " ", html)
+    text = re.sub(r"(?is)<script.*?</script[^<>]*>|<style.*?</style[^<>]*>", " ", html)
     text = re.sub(r"(?s)<[^>]+>", " ", text)
     text = re.sub(r"&nbsp;|&#160;", " ", text)
     text = re.sub(r"\s+", " ", text).strip()

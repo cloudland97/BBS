@@ -8,7 +8,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-_GIT_COMMIT = re.compile(r"\bgit\s+(?:-\S+\s+(?:\S+\s+)?)*commit\b")
+_GIT_COMMIT = re.compile(r"\bgit\s+(?:-\S+\s+(?:[^-\s]\S*\s+)?)*commit\b")
 _HEREDOC_BODY = re.compile(r"<<-?\s*['\"]?(\w+)['\"]?\n.*?\n\1\s*$", re.S | re.M)
 HANGUL = re.compile("[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3]")
 GUARD_LOG = Path(os.environ.get("CLAUDE_GUARD_LOG", "C:/DEV/.claude/guard_log.jsonl"))

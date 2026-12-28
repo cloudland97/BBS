@@ -549,8 +549,6 @@
   "tg_reseeded": "📦 <b>새 글이 한꺼번에 몰려 발송 안 함</b>\n소스: <code>{source}</code>\n{detail}시각: {time}",
   "tg_upstream_detail":"상세: <code>{detail}</code>\n",
   "tg_ark_name_missing": "ARK 종목 한글 이름 없음 — utils/ark_names_ko.json에 추가 필요",
-  "tg_bridge_killed": "브리지가 멈춰 있어 프로세스를 종료했습니다. 감시 배치가 다시 띄웁니다.",
-  "tg_bridge_title": "⚠️ <b>텔레그램 브리지</b>\n",
   "tg_bridge_down": "⚠️ <b>텔레그램 브리지 멈춤</b>\nBBS-SCV 브리지가 꺼졌거나 {minutes}분 넘게 생존 신호가 없음.\n시각: {time}",
   "tg_loops_down": "🛑 <b>루프 멈춤</b>\n{lines}\n시각: {time}",
   "tg_loop_not_running": "[{id}] 돌고 있지 않음",

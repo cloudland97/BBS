@@ -1,10 +1,7 @@
 import asyncio
-import ctypes
 import html
 import logging
 import os
-import subprocess
-import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -37,12 +34,11 @@ _KEEP_ALIVE_WARN_AFTER_S = 2 * 2 * 60
 # reconnect is stuck (2026-10-13: 8+ minutes); a fresh login clears it.
 _GATEWAY_STUCK_SEC = 180
 
-_BRIDGE_PID_PATH = Path(__file__).resolve().parents[2] / "BBS-SCV" / "logs" / "bridge.pid"
-_BRIDGE_HEARTBEAT_PATH = _BRIDGE_PID_PATH.with_name("bridge.heartbeat")
-_BRIDGE_HEARTBEAT_STALE_S = 20 * 60
-_BRIDGE_DOWN_AFTER_S = 60 * 60
-_bridge_down_checks = 0
-_bridge_down_since: float | None = None
+# The admin bot touches this every 5 minutes and cannot report its own death.
+_BRIDGE_HEARTBEAT_PATH = (
+    Path(__file__).resolve().parents[2] / "BBS-SCV" / "logs" / "bridge.heartbeat"
+)
+_BRIDGE_SILENT_S = 60 * 60
 
 
 def _log_loop_health() -> list[tuple[str, str]] | None:
@@ -76,91 +72,15 @@ def _log_loop_health() -> list[tuple[str, str]] | None:
     return paged
 
 
-def _pid_running(pid: int) -> bool:
-    if sys.platform != "win32":
-        return True
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
-    kernel32.OpenProcess.restype = ctypes.c_void_p
-    kernel32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
-    kernel32.WaitForSingleObject.restype = ctypes.c_uint32
-    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
-    handle = kernel32.OpenProcess(0x00100000 | 0x1000, 0, pid)
-    if not handle:
-        # Only ERROR_INVALID_PARAMETER means "no such pid"; ACCESS_DENIED is a live process.
-        return ctypes.get_last_error() != 87
+def _bridge_page_due() -> bool:
     try:
-        return kernel32.WaitForSingleObject(handle, 0) == 0x102
-    finally:
-        kernel32.CloseHandle(handle)
-
-
-def _bridge_liveness() -> tuple[int | None, bool]:
-    try:
-        raw = _BRIDGE_PID_PATH.read_text(encoding="utf-8").strip()
-        pid = int(raw) if raw.isascii() and raw.isdigit() and _pid_running(int(raw)) else None
+        silent_s = time.time() - _BRIDGE_HEARTBEAT_PATH.stat().st_mtime
     except OSError:
-        pid = None
-    try:
-        age = time.time() - _BRIDGE_HEARTBEAT_PATH.stat().st_mtime
-        fresh = age < _BRIDGE_HEARTBEAT_STALE_S
-    except OSError:
-        fresh = False
-    return pid, fresh
-
-
-_BRIDGE_KILL_PS = (
-    "Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -eq [int]$env:BBS_BRIDGE_PID "
-    "-and $_.Name -eq 'python.exe' -and $_.CommandLine -like '*telegram_bridge.py*' } | "
-    "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop; 'killed' }"
-)
-
-
-def _kill_bridge(pid: int) -> bool:
-    try:
-        proc = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", _BRIDGE_KILL_PS],
-            capture_output=True,
-            text=True,
-            timeout=20,
-            env={**os.environ, "BBS_BRIDGE_PID": str(pid)},
-        )
-    except Exception as e:
-        logger.warning("telegram bridge kill failed (pid %d): %s %s", pid, type(e).__name__, e)
+        silent_s = float("inf")
+    if silent_s < _BRIDGE_SILENT_S:
         return False
-    if "killed" in proc.stdout:
-        logger.warning("telegram bridge hung: killed pid %d for start_bot.bat to restart", pid)
-        return True
-    logger.warning(
-        "telegram bridge kill skipped: pid %d did not match (rc=%d) %s",
-        pid,
-        proc.returncode,
-        proc.stderr.strip()[:200],
-    )
-    return False
-
-
-def _bridge_page_due() -> tuple[bool, bool]:
-    global _bridge_down_checks, _bridge_down_since
-    pid, fresh = _bridge_liveness()
-    if pid is not None and fresh:
-        _bridge_down_checks = 0
-        _bridge_down_since = None
-        return False, False
-    now = time.monotonic()
-    if _bridge_down_since is None:
-        _bridge_down_since = now
-    _bridge_down_checks += 1
-    logger.warning("telegram bridge not running (%d consecutive checks)", _bridge_down_checks)
-    if not window_reached(now - _bridge_down_since, _BRIDGE_DOWN_AFTER_S):
-        return False, False
-    if pid is not None:
-        _bridge_down_checks = 0
-        _bridge_down_since = None
-        if _kill_bridge(pid):
-            return False, True
-
-    return mark_notification_sent("ops", _bridge_key()), False
+    logger.warning("admin bot heartbeat is %.0f min old", silent_s / 60)
+    return mark_notification_sent("ops", _bridge_key())
 
 
 def _bridge_key() -> str:
@@ -198,12 +118,10 @@ async def wal_checkpoint_loop():
         if not await tg_notify._send(_t("tg_loops_down").format(lines=lines, time=now_txt)):
             for key, _ in paged:
                 clear_notification_sent("ops", key)
-    page_due, killed = await asyncio.to_thread(_bridge_page_due)
-    if killed:
-        await tg_notify._send(_t("tg_bridge_title") + _t("tg_bridge_killed"))
-    if page_due:
+    # Not on the first run: after a boot the file is as old as the time the PC was off.
+    if wal_checkpoint_loop.current_loop and await asyncio.to_thread(_bridge_page_due):
         sent = await tg_notify._send(
-            _t("tg_bridge_down").format(minutes=_BRIDGE_DOWN_AFTER_S // 60, time=now_txt)
+            _t("tg_bridge_down").format(minutes=_BRIDGE_SILENT_S // 60, time=now_txt)
         )
         if not sent:
             clear_notification_sent("ops", _bridge_key())

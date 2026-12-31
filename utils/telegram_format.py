@@ -13,7 +13,8 @@ _SPURS_RE = re.compile(r"\btottenham\b|\bspurs\b|#thfc\b", re.I)
 _DEAL_RE = re.compile(
     r"here we go|\b(?:deals?|sign(?:s|ed|ing)?|contracts?|loan|bids?|clause|fee|medical|transfer|"
     r"appoint(?:s|ed|ment)?|talks|negotiations?|proposals?|personal terms|release|sack(?:s|ed)?|"
-    r"agree(?:d|ment)?|join(?:s|ed|ing)?|targeting|targeted|interested)\b",
+    r"agree(?:d|ment)?|join(?:s|ed|ing)?|targeting|targeted|interested)\b|"
+    r"\bto (?:tottenham|spurs),",
     re.I,
 )
 _TRANSFER_TEXT_MAX = 1200

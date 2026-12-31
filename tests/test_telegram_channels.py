@@ -102,6 +102,7 @@ def test_each_channel_sends_only_its_own_new_posts_once_to_users_who_kept_it(loo
     ("text", "relevant"),
     [
         (_DEAL, True),
+        ("Piero Ausilio to Tottenham, soon. #thfc", True),
         ("FT: Liverpool-Tottenham 2-1.", False),
         ("RT @SomeoneElse: " + _DEAL, False),
         ("🚨 Chelsea agree deal to sign the winger, here we go!", False),

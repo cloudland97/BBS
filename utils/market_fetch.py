@@ -178,7 +178,7 @@ async def _contract_quote(
 ) -> tuple[float | None, float | None]:
     # The continuous series splices the old contract's closes in on roll day (2026-10-21
     # CL=F: -4.56% shown, -0.68% on CLZ26), so price and base come from the contract itself.
-    url = f"https://query2.finance.yahoo.com/v8/finance/chart/{url_quote(contract, safe='-.')}?interval=1d&range=5d"
+    url = f"https://query2.finance.yahoo.com/v8/finance/chart/{url_quote(contract, safe='-.')}?interval=1d&range=1mo"
     source = f"YF futures {contract.split('.')[0][:-3]}"
     try:
         async with session.get(url, headers=YF_HEADERS, timeout=T_FAST) as r:
@@ -197,9 +197,8 @@ async def _contract_quote(
 
 async def _fetch_yf(session: aiohttp.ClientSession, symbol: str) -> MarketQuote | None:
     encoded = url_quote(symbol, safe="-.")
-    # range=5d, not 2d: a 2-day window on a Monday morning holds only one bar
-    # before the US open, leaving no previous close to compare against.
-    url = f"https://query2.finance.yahoo.com/v8/finance/chart/{encoded}?interval=1d&range=5d"
+    # range=1mo: since 2026-12-31 Yahoo answers futures with a price but no bars for 5d and less.
+    url = f"https://query2.finance.yahoo.com/v8/finance/chart/{encoded}?interval=1d&range=1mo"
     try:
         async with session.get(url, headers=YF_HEADERS, timeout=T_FAST) as r:
             r.raise_for_status()
@@ -233,9 +232,11 @@ async def fetch_yf_history(
     symbol: str, range_str: str = "3mo", interval: str = "1d"
 ) -> dict | None:
     encoded = url_quote(symbol, safe="-.")
+    # Futures have no bars for 5d (see _fetch_yf), so take a week out of the month.
+    week_of_month = symbol.endswith("=F") and range_str == "5d"
     url = (
         f"https://query2.finance.yahoo.com/v8/finance/chart/{encoded}"
-        f"?interval={interval}&range={range_str}"
+        f"?interval={interval}&range={'1mo' if week_of_month else range_str}"
     )
     try:
         session = get_session()
@@ -253,6 +254,8 @@ async def fetch_yf_history(
             pairs = [(t, c) for t, c in zip(timestamps, closes) if c]
             if not pairs:
                 return None
+            if week_of_month:
+                pairs = [p for p in pairs if p[0] > pairs[-1][0] - 7 * 86400]
             ts, cs = zip(*pairs)
             return {"timestamps": list(ts), "closes": list(cs), "currency": currency}
     except Exception as e:
@@ -273,8 +276,9 @@ async def _fetch_yf_all() -> list:
     else:
         failure_alert.record_success("Yahoo Finance")
         for sym, quote in zip(MARKET_YF_SYMBOLS, results):
-            if quote is None:
-                failure_alert.record_failure(f"YF {sym}", after_s=6 * 3600, detail="no quote")
+            if quote is None or quote["change_pct"] is None:
+                detail = "no quote" if quote is None else "no previous close"
+                failure_alert.record_failure(f"YF {sym}", after_s=6 * 3600, detail=detail)
             else:
                 failure_alert.record_success(f"YF {sym}")
     return results

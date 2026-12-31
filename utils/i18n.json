@@ -558,7 +558,6 @@
   "tg_user_dm_dropped": "\n(DM {n}건은 전달하지 않음 — user_dm 테이블에 있음)",
   "tg_ko_name_missing": "대표팀 선수 한글 이름 없음 — utils/kor_nt_names_espn.json에 추가 필요",
   "tg_f1_ics_stale": "🏎 <b>F1 달력(ICS)에 남은 세션이 없음</b>\nOpenF1에는 <code>{first}</code> 세션이 있음.\nbss.env의 <code>F1_ICS_URL</code>을 새 시즌 주소로 바꾸고 봇을 재시작할 것.",
-  "tg_restart_storm": "⚠️ <b>봇 재시작 폭주</b>\n최근 {minutes}분 동안 <b>{count}</b>번 재시작함.\n시각: {time}",
   "tg_missed_windows": "📭 <b>꺼져 있는 동안 놓친 정시 알림</b>\n놓친 알림: <code>{labels}</code>\n시각: {time}\n다시 보내지 않음.",
   "tg_fanout_interrupted": "📮 <b>DM 발송이 중간에 끊김</b>\n{label} {done}/{total}명까지 보냄 (시작 {started})",
   "tg_detail_meeting_list_empty": "config.py 회의 일정에 남은 날짜가 없음. 다음 해 일정을 넣어야 함",

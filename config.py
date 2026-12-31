@@ -63,10 +63,9 @@ ARK_ETFS = ["ARKK", "ARKW", "ARKG", "ARKQ", "ARKF", "ARKX"]
 ARK_TOP_ROWS = 40
 ARK_PANEL_ROWS = 25
 
-# BOK Monetary Policy Board rate decisions: 2027 from the BOK release of 2026-10-29 as carried by
-# the press (verified 2026-12-20; https://www.bok.or.kr/eng/main/contents.do?menuNo=400020 still
-# ended at 2026). BOK publishes the next year in late October. rate_alert_loop alerts when no
-# future date is left.
+# BOK rate decisions, verified 2027-01-01 against
+# https://www.bok.or.kr/portal/singl/crncyPolicyDrcMtg/listYear.do?menuNo=200755&mtgSe=A&pYear=2027
+# (the next year appears in late October). rate_alert_loop alerts when no future date is left.
 BOK_MEETINGS = [
     date(2027, 1, 14),
     date(2027, 2, 25),

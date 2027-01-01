@@ -238,6 +238,8 @@ async def fetch_kr_air(station_name: str, session: aiohttp.ClientSession) -> Mor
 _AQICN_BACKUPS = {
     "kyoto": ("@1959", "@2119"),
     "qingdao": ("@512", "@513"),
+    # The Seoul district stations: 1667, 1672 and 1689 were all stale at 08:30 on 2027-01-01.
+    **{f"@{uid}": ("seoul",) for uid in (1689, 1667, 1679, 1682, 1672, 1675, 1670, 1684)},
 }
 
 
